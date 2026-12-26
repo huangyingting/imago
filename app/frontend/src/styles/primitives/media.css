@@ -1,0 +1,96 @@
+/* ------------------------------------------------------------- media stage */
+/* Unified dark-mat canvas and floating translucent HUD controls shared across
+   Lightbox, Compare viewer, Edit, and Redraw stages. */
+
+.media-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  background: var(--media-canvas);
+  overflow: hidden;
+}
+
+.media-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 4px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--media-line);
+  background: var(--media-control);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--media-shadow);
+  opacity: 0.86;
+  transition:
+    opacity var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-med) var(--ease-out-expo);
+}
+
+.media-hud:hover,
+.media-hud:focus-within {
+  opacity: 1;
+  border-color: var(--media-line-strong);
+}
+
+.media-hud__btn,
+.media-hud__chip,
+.media-hud__readout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--media-ink);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    opacity var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-instant) var(--ease-spring);
+}
+
+.media-hud__btn {
+  width: 26px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.media-hud__chip {
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.media-hud__readout {
+  min-width: 46px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.media-hud__btn:hover:not(:disabled),
+.media-hud__chip:hover:not(:disabled) {
+  background: var(--media-control-hover);
+}
+
+.media-hud__btn:active:not(:disabled),
+.media-hud__chip:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.media-hud__btn:disabled,
+.media-hud__chip:disabled {
+  opacity: 0.35;
+  cursor: default;
+}

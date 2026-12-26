@@ -151,6 +151,7 @@ export function GalleryPickerModal({
       onClose={onClose}
       closeLabel={t("Close")}
       closeDisabled={importing}
+      size="xl"
       className="workflow-gallery-picker"
     >
 

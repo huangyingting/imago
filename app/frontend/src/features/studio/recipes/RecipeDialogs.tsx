@@ -66,10 +66,11 @@ export function RecipeDialogs({
           onClose={actions.closeEditor}
           closeLabel={text("Close recipe editor")}
           closeDisabled={state.busy}
+          size="sm"
           className="recipe-switch-modal"
           initialFocusRef={focus.nameRef}
         >
-          <div className="recipe-editor-dialog">
+          <div className="modal__body recipe-editor-dialog">
             <label className="recipe-switch-dialog__field">
               <span>{text("Recipe name")}</span>
               <input
@@ -138,10 +139,11 @@ export function RecipeDialogs({
           onClose={actions.closeDelete}
           closeLabel={text("Close recipe dialog")}
           closeDisabled={state.busy}
+          size="sm"
           className="recipe-switch-modal"
           initialFocusRef={focus.managementCancelRef}
         >
-          <div className="recipe-switch-dialog">
+          <div className="modal__body recipe-switch-dialog">
             <p className="recipe-switch-dialog__message">
               {text("Delete {name}?", {
                 name: displayName(state.deletingRecipe),

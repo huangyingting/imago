@@ -2,6 +2,7 @@ import { CircleAlert, Images, LoaderCircle, RefreshCw, X } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
 import { GalleryCard } from "../../../components/GalleryCard";
+import { EmptyState } from "../../../components/ui";
 import type { useGalleryWindow } from "../../../hooks/useGalleryWindow";
 import type { useJustifiedGalleryWindow } from "../../../hooks/useJustifiedGalleryWindow";
 import { useI18n } from "../../../i18n";
@@ -231,53 +232,55 @@ export function GalleryGridStage({
 
   if (error) {
     return (
-      <section className="empty-state panel">
-        <span className="empty-state__icon">
-          <CircleAlert size={24} aria-hidden="true" />
-        </span>
-        <h2>{t("Gallery unavailable")}</h2>
-        <p>{errorMessage(error, locale)}</p>
-        <button
-          type="button"
-          className="button button--secondary"
-          onClick={onRetry}
-        >
-          <RefreshCw size={16} aria-hidden="true" />
-          {t("Try again")}
-        </button>
-      </section>
+      <EmptyState
+        panel
+        icon={<CircleAlert size={24} />}
+        title={t("Gallery unavailable")}
+        description={errorMessage(error, locale)}
+        action={
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={onRetry}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            {t("Try again")}
+          </button>
+        }
+      />
     );
   }
 
   return (
-    <section className="empty-state panel">
-      <span className="empty-state__icon">
-        <Images size={24} aria-hidden="true" />
-      </span>
-      <h2>
-        {favoritesOnly
+    <EmptyState
+      panel
+      icon={<Images size={24} />}
+      title={
+        favoritesOnly
           ? t("Nothing saved yet")
           : filtersActive
             ? t("No images match")
-            : t("Your visual library starts here")}
-      </h2>
-      <p>
-        {favoritesOnly
+            : t("Your visual library starts here")
+      }
+      description={
+        favoritesOnly
           ? t("Use the heart on a tile to keep the frames worth returning to.")
           : filtersActive
             ? t("Try a different prompt, filename, model, or image source.")
-            : t("Generated and imported images will appear in this local gallery.")}
-      </p>
-      {filtersActive && (
-        <button
-          type="button"
-          className="button button--secondary"
-          onClick={onClearFilters}
-        >
-          <X size={16} aria-hidden="true" />
-          {t("Clear filters")}
-        </button>
-      )}
-    </section>
+            : t("Generated and imported images will appear in this local gallery.")
+      }
+      action={
+        filtersActive ? (
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={onClearFilters}
+          >
+            <X size={16} aria-hidden="true" />
+            {t("Clear filters")}
+          </button>
+        ) : undefined
+      }
+    />
   );
 }

@@ -1,0 +1,203 @@
+/* ----------------------------------------------------------------- buttons */
+
+.button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 10px 17px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-size: var(--step-3);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-expo),
+    border-color var(--dur-fast) var(--ease-out-expo),
+    color var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) var(--ease-out-expo),
+    transform var(--dur-fast) var(--ease-spring),
+    filter var(--dur-fast) var(--ease-out-expo);
+}
+
+.button:active:not(:disabled) {
+  transition-duration: var(--dur-instant);
+  transform: scale(0.97);
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button[aria-busy="true"]:disabled,
+.icon-button[aria-busy="true"]:disabled {
+  opacity: 1;
+  cursor: progress;
+}
+
+.button--primary {
+  overflow: hidden;
+  background: var(--accent-grad);
+  border-color: transparent;
+  color: var(--accent-contrast);
+  box-shadow: var(--glow);
+}
+
+.button--primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--cta-sheen);
+  transform: translateX(-125%);
+  transition: transform 0.62s var(--ease-out-expo);
+  pointer-events: none;
+}
+
+.button--primary:hover:not(:disabled) {
+  filter: saturate(1.1) brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.button--primary:hover:not(:disabled)::after {
+  transform: translateX(125%);
+}
+
+.button--primary:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.button--secondary {
+  background: var(--control-surface);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.button--secondary:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.button--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-soft);
+}
+
+.button--ghost:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.button--danger {
+  background: var(--hot);
+  border-color: var(--hot);
+  color: var(--hot-contrast);
+}
+
+.button--danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.button--danger:active:not(:disabled) {
+  transform: translateY(0) scale(0.97);
+}
+
+.button--danger-quiet {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--hot) 45%, transparent);
+  color: var(--hot);
+}
+
+.button--danger-quiet:hover:not(:disabled) {
+  background: var(--hot-soft);
+}
+
+.button--small {
+  padding: 7px 13px;
+  font-size: var(--step-1);
+}
+
+.button--generate {
+  padding: 13px 28px;
+  font-size: var(--step-4);
+}
+
+.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 0;
+  color: var(--ink);
+  font-size: var(--step-2);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
+}
+
+.text-button:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: var(--control-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink-soft);
+  cursor: pointer;
+  flex: none;
+  transition:
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-line);
+}
+
+.icon-button:active:not(:disabled) {
+  transition-duration: var(--dur-instant);
+  transform: scale(0.93);
+}
+
+.icon-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.icon-button.is-active {
+  background: var(--accent-fill);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.icon-button--quiet {
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (hover: none) {
+  .button--small {
+    min-height: 36px;
+  }
+}

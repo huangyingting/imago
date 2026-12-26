@@ -416,6 +416,7 @@ export function TemplateEditorModal({
       onClose={onClose}
       closeLabel={t("Close")}
       closeDisabled={saving}
+      size="lg"
       className="workflow-editor-modal"
     >
 

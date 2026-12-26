@@ -3,6 +3,7 @@ import { CircleAlert, Copy, Minus, Plus } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
+import { Notice } from "../../../components/ui";
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
 import { type AdditionalConfigurationDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
@@ -325,10 +326,13 @@ export function SuitePlanner({
           );
         })}
         {!configurationsDiffer && (
-          <p className="comparison-inline-notice">
-            <CircleAlert size={14} aria-hidden="true" />
+          <Notice
+            tone="danger"
+            compact
+            icon={<CircleAlert size={14} aria-hidden="true" />}
+          >
             {t("Every configuration must use a unique model and LoRA stack.")}
-          </p>
+          </Notice>
         )}
         {suiteConfigurationCount >= 2 && (
           <>

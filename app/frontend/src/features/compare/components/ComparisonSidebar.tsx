@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { Dispatch, KeyboardEvent, SetStateAction } from "react";
 
+import { Notice } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type {
   ComparisonLoraTarget,
@@ -267,12 +268,16 @@ export function ComparisonSidebar({
             )}
 
             {!withinRenderBudget && (
-              <p className="comparison-inline-notice" role="alert">
-                <CircleAlert size={14} aria-hidden="true" />
+              <Notice
+                tone="danger"
+                compact
+                role="alert"
+                icon={<CircleAlert size={14} aria-hidden="true" />}
+              >
                 {t("This plan exceeds the {max}-render budget.", {
                   max: options?.limits.max_renders ?? 0,
                 })}
-              </p>
+              </Notice>
             )}
 
             {sensitiveRequired && (

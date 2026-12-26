@@ -1,0 +1,295 @@
+/* ---------------------------------------------------------------- overlays */
+/* Unified floating chrome: tooltips, header popovers, and modal dialogs. */
+
+/* ------------------------------------------------------------------ tooltip */
+
+.tooltip {
+  position: fixed;
+  left: var(--tip-x, 0);
+  top: var(--tip-y, 0);
+  z-index: var(--z-tooltip);
+  box-sizing: border-box;
+  max-width: min(34ch, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: 6px 10px;
+  background: var(--tip-bg);
+  border: 1px solid var(--tip-line);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-pop);
+  color: var(--tip-ink);
+  font-size: var(--step-1);
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.tooltip[data-ready="true"] {
+  animation: tip-in 0.14s var(--ease-out-expo) forwards;
+}
+
+.tooltip::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  background: inherit;
+  border: inherit;
+  transform: rotate(45deg);
+}
+
+.tooltip[data-placement="top"]::after {
+  left: 50%;
+  bottom: -4.5px;
+  margin-left: -4px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.tooltip[data-placement="bottom"]::after {
+  left: 50%;
+  top: -4.5px;
+  margin-left: -4px;
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+
+.tooltip[data-placement="left"]::after {
+  top: 50%;
+  right: -4.5px;
+  margin-top: -4px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.tooltip[data-placement="right"]::after {
+  top: 50%;
+  left: -4.5px;
+  margin-top: -4px;
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
+
+/* ------------------------------------------------------------ header popover */
+
+.header-popover-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popover);
+  pointer-events: none;
+}
+
+.header-popover__scrim {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  background: var(--scrim);
+  border: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: fade 0.18s var(--ease);
+  backdrop-filter: blur(3px);
+}
+
+.header-popover {
+  position: fixed;
+  top: var(--popover-top, calc(var(--topbar-h) + 8px));
+  right: var(--popover-right, clamp(14px, 2vw, 28px));
+  display: flex;
+  flex-direction: column;
+  width: min(416px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: var(--popover-max-height, min(72dvh, 640px));
+  background: var(--panel-surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  pointer-events: auto;
+  transform-origin: top right;
+  animation: popover-in 0.18s var(--ease-out-expo) backwards;
+}
+
+.header-popover:focus {
+  outline: none;
+}
+
+.header-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-surface);
+}
+
+.header-popover__head h2 {
+  font-size: var(--step-3);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.header-popover__close {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-xs);
+}
+
+.header-popover__body {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ------------------------------------------------------------------- modal */
+
+.modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: grid;
+  place-items: center;
+  padding: clamp(10px, 3vw, 32px);
+  background: var(--scrim);
+  animation: scrim-in var(--dur-fast) var(--ease) backwards;
+}
+
+.modal {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(520px, 100%);
+  max-height: min(760px, calc(100dvh - 20px));
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  animation: dialog-in 0.22s var(--ease-out-expo) backwards;
+}
+
+.modal--sm {
+  width: min(460px, 100%);
+}
+
+.modal--md {
+  width: min(520px, 100%);
+}
+
+.modal--lg {
+  width: min(760px, 94vw);
+  max-height: 88dvh;
+}
+
+.modal--xl {
+  width: min(860px, 95vw);
+  max-height: 92dvh;
+}
+
+.modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.modal__header > div {
+  min-width: 0;
+}
+
+.modal__header h2 {
+  margin-top: 2px;
+  font-size: var(--step-3);
+}
+
+.modal__description {
+  margin: 4px 0 0;
+  font-size: var(--step-1);
+  color: var(--muted);
+}
+
+.modal__content {
+  min-height: 0;
+  overflow: auto;
+}
+
+.modal__body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.modal__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.modal__footer--divided {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.modal__footer .text-button {
+  margin-right: auto;
+}
+
+@media (max-width: 760px) {
+  .header-popover__scrim {
+    display: block;
+  }
+
+  .header-popover {
+    top: calc(var(--topbar-h) + 6px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - var(--topbar-h) - 80px);
+    transform-origin: top center;
+  }
+
+  .modal-layer {
+    padding: 10px;
+  }
+
+  .modal {
+    max-height: calc(100dvh - 20px);
+    border-radius: var(--radius-md);
+  }
+
+  .modal__header {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .modal__body {
+    padding: 14px;
+  }
+
+  .modal__footer--stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .modal__footer--stack .button {
+    width: 100%;
+  }
+}

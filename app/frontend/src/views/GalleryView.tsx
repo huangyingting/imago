@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { ImageDetailDrawer } from "../components/LazyImageDetailDrawer";
+import { Notice } from "../components/ui";
 import { GalleryGridStage } from "../features/gallery/components/GalleryGridStage";
 import { GallerySelectionBar } from "../features/gallery/components/GallerySelectionBar";
 import { GalleryToolbar } from "../features/gallery/components/GalleryToolbar";
@@ -630,21 +631,25 @@ function GalleryViewComponent({
       )}
 
       {Boolean(error) && images.length > 0 && (
-        <div className="notice notice--warning">
-          <CircleAlert size={17} aria-hidden="true" />
+        <Notice
+          tone="warning"
+          icon={<CircleAlert size={17} aria-hidden="true" />}
+          action={
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => void fetchPage(null, true)}
+            >
+              {t("Retry")}
+            </button>
+          }
+        >
           <span>
             {t("The gallery may be incomplete. {error}", {
               error: errorMessage(error, locale),
             })}
           </span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => void fetchPage(null, true)}
-          >
-            {t("Retry")}
-          </button>
-        </div>
+        </Notice>
       )}
 
       <GalleryGridStage

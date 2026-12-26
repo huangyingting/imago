@@ -43,10 +43,11 @@ export function ComparisonRunDialogs({
           closeLabel={t("Cancel")}
           closeDisabled={runBusy}
           initialFocusRef={runNameRef}
+          size="sm"
           className="comparison-run-dialog"
         >
           <form
-            className="comparison-run-dialog__body"
+            className="modal__body comparison-run-dialog__body"
             onSubmit={(event) => {
               event.preventDefault();
               void renameRun();
@@ -63,7 +64,7 @@ export function ComparisonRunDialogs({
             {runActionError && (
               <p className="field__error">{runActionError}</p>
             )}
-            <footer>
+            <footer className="modal__footer">
               <button
                 type="button"
                 className="button button--secondary"
@@ -96,10 +97,11 @@ export function ComparisonRunDialogs({
           onClose={() => setRunAction(null)}
           closeLabel={t("Keep")}
           closeDisabled={runBusy}
+          size="sm"
           className="comparison-run-dialog"
           initialFocusRef={deleteRunKeepRef}
         >
-          <div className="comparison-run-dialog__body">
+          <div className="modal__body comparison-run-dialog__body">
             <p>
               {t("Delete this comparison and all of its WebP results?")}
             </p>
@@ -108,7 +110,7 @@ export function ComparisonRunDialogs({
             {runActionError && (
               <p className="field__error">{runActionError}</p>
             )}
-            <footer>
+            <footer className="modal__footer">
               <button
                 type="button"
                 className="button button--secondary"

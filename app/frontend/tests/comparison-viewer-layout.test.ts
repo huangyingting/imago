@@ -10,8 +10,10 @@ import {
 function loadStylesheet(entryPath: string): string {
   const absolute = resolve(entryPath);
   const raw = readFileSync(absolute, "utf8");
-  return raw.replace(/@import\s+["']([^"']+)["']\s*;/g, (_, specifier: string) =>
-    loadStylesheet(resolve(dirname(absolute), specifier)),
+  return raw.replace(
+    /@import\s+["']([^"']+)["'](?:\s+layer\([^)]+\))?\s*;/g,
+    (_, specifier: string) =>
+      loadStylesheet(resolve(dirname(absolute), specifier)),
   );
 }
 
@@ -112,10 +114,10 @@ describe("comparison viewer layout", () => {
       /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*2/s,
     );
     expect(styles).toMatch(
-      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1/s,
+      /@media\s*\(min-width:\s*761px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*2;[^}]*grid-row:\s*1/s,
     );
     expect(styles).toMatch(
-      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*1/s,
+      /@media\s*\(min-width:\s*761px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*1;[^}]*grid-row:\s*1/s,
     );
   });
 

@@ -246,6 +246,7 @@ export function MaskPainterModal({
       onClose={onClose}
       closeLabel={t("Close")}
       closeDisabled={saving}
+      size="xl"
       className="workflow-mask-painter"
     >
 

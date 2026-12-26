@@ -1,0 +1,510 @@
+/* --------------------------------------------------------- notifications */
+
+.notification-stack {
+  position: fixed;
+  left: calc(var(--rail-w, 76px) + clamp(12px, 1.8vw, 24px));
+  bottom: clamp(12px, 2vw, 26px);
+  z-index: var(--z-toast);
+  display: grid;
+  gap: 10px;
+  width: min(370px, calc(100vw - 24px));
+  pointer-events: none;
+  --notification-dot-size: 42px;
+}
+
+.app-shell--studio .notification-stack {
+  bottom: 238px;
+}
+
+.notification {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-self: start;
+  gap: 10px;
+  width: max-content;
+  min-width: var(--notification-dot-size);
+  max-width: 100%;
+  min-height: var(--notification-dot-size);
+  padding: 6px 8px 6px 6px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  pointer-events: auto;
+  transform-origin: left bottom;
+  animation: notification-pop 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: clip-path, opacity, transform;
+}
+
+.notification.is-collapsing {
+  animation: notification-collapse 0.65s var(--ease) forwards;
+}
+
+/* An actionable message is its own button, so it reads as one. */
+.notification.is-actionable {
+  cursor: pointer;
+  transition:
+    border-color 0.18s var(--ease),
+    box-shadow 0.18s var(--ease);
+}
+
+.notification.is-actionable:hover {
+  border-color: var(--accent-line);
+  box-shadow: var(--glow), var(--shadow-pop);
+}
+
+.notification__icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.notification--success .notification__icon {
+  background: var(--teal-soft, var(--surface-2));
+  color: var(--teal);
+}
+
+.notification--error .notification__icon {
+  background: var(--hot-soft, var(--surface-2));
+  color: var(--hot);
+}
+
+.notification--progress .notification__icon,
+.notification--info .notification__icon {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.notification__body {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  max-width: 278px;
+  overflow: hidden;
+}
+
+.notification__message {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification__title {
+  font-size: var(--step-2);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+.notification__separator {
+  margin-inline: 0.45em;
+  color: var(--muted);
+}
+
+.notification__description {
+  color: var(--muted);
+  font-size: var(--step-1);
+}
+
+.notification__action {
+  flex: none;
+  max-width: 96px;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--step-1);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.notification__action:hover {
+  text-decoration: underline;
+}
+
+.notification__close {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.notification.is-collapsing .notification__body,
+.notification.is-collapsing .notification__close {
+  animation: notification-content-out 0.18s var(--ease) forwards;
+}
+
+.notification__timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left;
+  background: var(--accent);
+  opacity: 0.5;
+  animation: notification-timer linear forwards;
+  animation-duration: var(--notification-duration, 5s);
+}
+
+.notification--error .notification__timer {
+  background: var(--hot);
+}
+
+.notification--success .notification__timer {
+  background: var(--teal);
+}
+
+.notification:hover .notification__timer,
+.notification:focus-within .notification__timer {
+  animation-play-state: paused;
+}
+
+/* ------------------------------------------------------ keyboard shortcuts */
+
+.modal--shortcuts {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.modal--shortcuts .modal__header {
+  padding: 15px 24px;
+}
+
+.shortcuts-sections {
+  display: grid;
+  gap: 24px;
+  padding: 20px 24px 24px;
+}
+
+.shortcuts-top-grid,
+.shortcuts-subgrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 36px;
+  align-items: start;
+}
+
+.shortcuts-group {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.shortcuts-group__title {
+  margin: 0;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--step-1);
+  font-weight: var(--weight-semibold);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.shortcuts-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+  padding: 6px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.shortcuts-row:last-child {
+  border-bottom: 0;
+}
+
+.shortcuts-row__label {
+  min-width: 0;
+  font-size: var(--step-2);
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.shortcuts-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  flex: none;
+}
+
+.shortcuts-key-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.shortcuts-plus {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  line-height: 1;
+  user-select: none;
+}
+
+.shortcuts-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xs);
+  background: var(--surface-2);
+  box-shadow:
+    inset 0 -1px 0 var(--line),
+    0 1px 1px color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+}
+
+/* ------------------------------------------------------------- skeletons */
+
+.skeleton {
+  position: relative;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--ink) 7%, transparent),
+    transparent
+  );
+  transform: translateX(-100%);
+  animation: shimmer 1.5s var(--ease) infinite;
+}
+
+.skeleton--line {
+  height: 12px;
+}
+
+.skeleton--block {
+  height: 88px;
+}
+
+/* ---------------------------------------------------------------- notices */
+
+.notice {
+  --notice-accent: var(--muted);
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 15px 12px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: var(--step-2);
+  animation: surface-in var(--dur-fast) var(--ease-out-expo) backwards;
+}
+
+.notice::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 5px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--notice-accent);
+  pointer-events: none;
+}
+
+.notice > svg {
+  flex: none;
+}
+
+.notice__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.notice--neutral {
+  --notice-accent: var(--muted);
+}
+
+.notice--info {
+  --notice-accent: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--ink);
+}
+
+.notice--warning {
+  --notice-accent: var(--amber);
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+  color: var(--ink);
+}
+
+.notice--danger {
+  --notice-accent: var(--hot);
+  background: color-mix(in srgb, var(--hot) 7%, var(--surface));
+  border-color: color-mix(in srgb, var(--hot) 32%, transparent);
+  color: var(--hot);
+}
+
+.notice--compact {
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  border-radius: var(--radius-xs);
+  font-size: var(--step-0);
+  line-height: 1.35;
+}
+
+.notice--compact::before {
+  top: 5px;
+  bottom: 5px;
+  left: 4px;
+  width: 2px;
+}
+
+.notice .text-button {
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------ empty states */
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: clamp(36px, 6vw, 64px) 24px;
+  text-align: center;
+  animation: surface-in var(--dur-med) var(--ease-out-expo) backwards;
+}
+
+.empty-state--compact {
+  gap: 8px;
+  padding: 20px 16px;
+}
+
+.empty-state p {
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: var(--step-3);
+}
+
+.empty-state__icon {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  background: var(--accent-soft);
+  border-radius: var(--radius-md);
+  color: var(--accent);
+}
+
+.empty-state .button {
+  margin-top: 6px;
+}
+
+/* -------------------------------------------------------------- dropzones */
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.dropzone:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.dropzone.is-dragging {
+  transform: scale(0.99);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.dropzone--compact {
+  flex-direction: row;
+  flex: 0 0 auto;
+  min-height: 54px;
+  padding: 12px 16px;
+  text-align: left;
+  justify-content: flex-start;
+}
+
+@media (max-width: 760px) {
+  .app-shell--studio .notification-stack,
+  .notification-stack {
+    left: 12px;
+    bottom: 72px;
+  }
+
+  .modal--shortcuts .modal__header {
+    padding: 14px 16px;
+  }
+
+  .shortcuts-sections {
+    gap: 20px;
+    padding: 16px;
+  }
+
+  .shortcuts-top-grid,
+  .shortcuts-subgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shortcuts-subgrid {
+    gap: 0;
+  }
+
+  .shortcuts-subgrid .shortcuts-list:not(:last-child) .shortcuts-row:last-child {
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+}
+

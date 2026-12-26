@@ -1,0 +1,60 @@
+/* ---------------------------------------------------------------- surfaces */
+/* Shared surface cards, panels, toolbars, and disclosure micro-interactions. */
+
+.surface-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-med) var(--ease-out-expo),
+    transform var(--dur-med) var(--ease-out-expo);
+}
+
+.surface-card--interactive {
+  cursor: pointer;
+}
+
+.surface-card--interactive:hover {
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-pop);
+  transform: translateY(-2px);
+}
+
+.surface-card--interactive:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.surface-panel {
+  background: var(--panel-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.surface-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+
+.surface-disclosure__chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  transition: transform var(--dur-fast) var(--ease-out-expo), color var(--dur-fast) var(--ease);
+}
+
+.is-open > .surface-disclosure__chevron,
+[aria-expanded="true"] > .surface-disclosure__chevron {
+  transform: rotate(180deg);
+  color: var(--ink);
+}

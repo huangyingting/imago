@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b0d11" />
+    <script>
+      try {
+        var t = localStorage.getItem("imago.theme");
+        document.documentElement.dataset.theme =
+          t === "light" || t === "dark" ? t : "dark";
+      } catch (_e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+    </script>
     <meta
       name="description"
       content="Imago Studio — local image generation, queue, and gallery."
@@ -11,24 +20,25 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/site.webmanifest" />
     <title>Imago Studio</title>
-    <script type="module" crossorigin src="/assets/index-haKxZcucTF.js"></script>
+    <script type="module" crossorigin src="/assets/index-BCqQ2cwONr.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-Dl_DZoUmZW.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-icons-gZM_mhmZVp.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-react-JQrmy_D9B2.js">
     <link rel="modulepreload" crossorigin href="/assets/vendor-state-BzgFcFmwhF.js">
     <link rel="modulepreload" crossorigin href="/assets/Select-DqNFmHMdAl.js">
-    <link rel="modulepreload" crossorigin href="/assets/format-DfsOp5uYKU.js">
+    <link rel="modulepreload" crossorigin href="/assets/format-ZSw6Af8PBX.js">
     <link rel="modulepreload" crossorigin href="/assets/ImageFileInput-AqsN_7y7GG.js">
-    <link rel="modulepreload" crossorigin href="/assets/ui-NJ3SpTGKV7.js">
+    <link rel="modulepreload" crossorigin href="/assets/ui-Cu_ofQsc1b.js">
     <link rel="modulepreload" crossorigin href="/assets/preload-helper-H75afUeUgP.js">
-    <link rel="modulepreload" crossorigin href="/assets/LazyImageDetailDrawer-DS9y9HB-2v.js">
+    <link rel="modulepreload" crossorigin href="/assets/LazyImageDetailDrawer-CrIW-qgZRU.js">
     <link rel="modulepreload" crossorigin href="/assets/LazyRedrawEditorModal-Br16iWKwlk.js">
+    <link rel="modulepreload" crossorigin href="/assets/ui-izp3N0spUT.js">
     <link rel="modulepreload" crossorigin href="/assets/capabilities-BKqH7A_P57.js">
     <link rel="modulepreload" crossorigin href="/assets/presentation-BWuVlg9dDz.js">
     <link rel="modulepreload" crossorigin href="/assets/domain-SaHtBcb-so.js">
     <link rel="modulepreload" crossorigin href="/assets/useSidePanel-D39tvyjQN0.js">
     <link rel="modulepreload" crossorigin href="/assets/useDismissiblePopover-CNxRVlsD2o.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-DZ17a6oC3N.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-B2RXK8f56x.css">
   </head>
   <body>
     <div id="root"></div>

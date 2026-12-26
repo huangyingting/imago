@@ -6,7 +6,7 @@ function loadStylesheet(entryPath: string): string {
   const raw = readFileSync(entryPath, "utf8");
   const baseDir = dirname(entryPath);
   return raw.replace(
-    /^@import\s+["']([^"']+)["'];\s*$/gm,
+    /^@import\s+["']([^"']+)["'](?:\s+layer\([^)]+\))?;\s*$/gm,
     (_match, relPath: string) => loadStylesheet(resolve(baseDir, relPath)),
   );
 }
@@ -120,10 +120,10 @@ describe("shared theme styles", () => {
       /\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-row:\s*2/s,
     );
     expect(styles).toMatch(
-      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*2/s,
+      /@media\s*\(min-width:\s*761px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__controls\s*\{[^}]*grid-column:\s*2/s,
     );
     expect(styles).toMatch(
-      /@media\s*\(min-width:\s*900px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*1/s,
+      /@media\s*\(min-width:\s*761px\)[\s\S]*?\.comparison-image-viewer__layout\[data-info-position="bottom"\][\s\S]*?\.comparison-image-viewer__content\s*\{[^}]*grid-column:\s*1/s,
     );
   });
 
@@ -289,7 +289,7 @@ describe("shared theme styles", () => {
       styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1],
     ).not.toMatch(/\bright:/);
     expect(styles).toMatch(
-      /\.notification\s*\{[^}]*border-radius:\s*999px;[^}]*animation:\s*notification-pop/s,
+      /\.notification\s*\{[^}]*border-radius:\s*var\(--radius-pill\);[^}]*animation:\s*notification-pop/s,
     );
     expect(styles).toMatch(
       /\.notification__message\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/s,
@@ -335,7 +335,7 @@ describe("shared theme styles", () => {
       /\.header-popover__body\s*\{[^}]*min-width:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto/s,
     );
     expect(styles).toMatch(
-      /@media \(max-width: 640px\)\s*\{[^}]*\.header-popover__scrim\s*\{[^}]*display:\s*block/s,
+      /@media \(max-width: 760px\)\s*\{[^}]*\.header-popover__scrim\s*\{[^}]*display:\s*block/s,
     );
     expect(styles).toMatch(
       /\.queue-panel\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0/s,
@@ -411,7 +411,7 @@ describe("shared theme styles", () => {
     );
     expect(styles).not.toContain(".image-detail__stage-info");
     expect(styles).toMatch(
-      /@media \(max-width: 820px\),[\s\S]*\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*auto 0 0 0;[^}]*width:\s*100%/s,
+      /@media \(max-width: 760px\),[\s\S]*\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*auto 0 0 0;[^}]*width:\s*100%/s,
     );
   });
 

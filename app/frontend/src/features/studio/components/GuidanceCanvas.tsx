@@ -260,7 +260,7 @@ export function GuidanceCanvas({
               )}
             </div>
           ) : (
-            <label className="workflow-canvas__dropzone workflow-canvas__dropzone--compact">
+            <label className="dropzone dropzone--compact workflow-canvas__dropzone workflow-canvas__dropzone--compact">
               {styleUploadBusy ? (
                 <LoaderCircle className="spin" size={17} aria-hidden="true" />
               ) : (
@@ -337,7 +337,7 @@ export function GuidanceCanvas({
               </div>
             </div>
           ) : (
-            <label className="workflow-canvas__dropzone workflow-canvas__dropzone--compact">
+            <label className="dropzone dropzone--compact workflow-canvas__dropzone workflow-canvas__dropzone--compact">
               {depthUploadBusy ? (
                 <LoaderCircle className="spin" size={17} aria-hidden="true" />
               ) : (

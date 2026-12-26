@@ -19,6 +19,7 @@ import { JobRow } from "./QueueJobRow";
 import { SegmentedControl } from "./SegmentedControl";
 import { IdleLane, SourceLane } from "./SourceLane";
 import { Tooltip } from "./Tooltip";
+import { EmptyState, Notice } from "./ui";
 import { usePolling } from "../hooks/usePolling";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { type MessageKey, useI18n } from "../i18n";
@@ -472,17 +473,21 @@ export function QueuePanel({
       <IdleLane status={status} />
 
       {Boolean(polling.error) && jobs.length > 0 && (
-        <div className="notice notice--warning">
-          <CircleAlert size={17} aria-hidden="true" />
+        <Notice
+          tone="warning"
+          icon={<CircleAlert size={17} aria-hidden="true" />}
+          action={
+            <button type="button" className="text-button" onClick={polling.refresh}>
+              {t("Retry")}
+            </button>
+          }
+        >
           <span>
             {t("Showing the latest available job data. {error}", {
               error: errorMessage(polling.error, locale),
             })}
           </span>
-          <button type="button" className="text-button" onClick={polling.refresh}>
-            {t("Retry")}
-          </button>
-        </div>
+        </Notice>
       )}
 
       {polling.loading && jobs.length === 0 ? (
@@ -511,21 +516,21 @@ export function QueuePanel({
           ))}
         </ul>
       ) : polling.error ? (
-        <section className="empty-state">
-          <span className="empty-state__icon">
-            <CircleAlert size={24} aria-hidden="true" />
-          </span>
-          <h2>{t("Job history is unavailable")}</h2>
-          <p>{errorMessage(polling.error, locale)}</p>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={polling.refresh}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-            {t("Try again")}
-          </button>
-        </section>
+        <EmptyState
+          icon={<CircleAlert size={24} />}
+          title={t("Job history is unavailable")}
+          description={errorMessage(polling.error, locale)}
+          action={
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={polling.refresh}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {t("Try again")}
+            </button>
+          }
+        />
       ) : jobs.length > 0 ? (
         <p className="job-rows__empty">
           {t("No {filter} jobs among the latest {count}.", {
@@ -534,13 +539,11 @@ export function QueuePanel({
           })}
         </p>
       ) : (
-        <section className="empty-state">
-          <span className="empty-state__icon">
-            <ListTodo size={24} aria-hidden="true" />
-          </span>
-          <h2>{t("No submitted jobs yet")}</h2>
-          <p>{t("Generate a prompt and its progress lands here.")}</p>
-        </section>
+        <EmptyState
+          icon={<ListTodo size={24} />}
+          title={t("No submitted jobs yet")}
+          description={t("Generate a prompt and its progress lands here.")}
+        />
       )}
     </div>
   );

@@ -136,7 +136,7 @@ export function WorkflowCanvas({
             </button>
           </div>
         ) : (
-          <label htmlFor="edit-source" className="workflow-canvas__dropzone">
+          <label htmlFor="edit-source" className="dropzone workflow-canvas__dropzone">
             <Upload size={22} aria-hidden="true" />
             <strong>{c("Upload image")}</strong>
             <span>
@@ -182,7 +182,7 @@ export function WorkflowCanvas({
           ))}
         </div>
       ) : (
-        <label htmlFor="edit-source" className="workflow-canvas__dropzone workflow-canvas__dropzone--compact">
+        <label htmlFor="edit-source" className="dropzone dropzone--compact workflow-canvas__dropzone workflow-canvas__dropzone--compact">
           <ImagePlus size={18} aria-hidden="true" />
           <span>
             {c(

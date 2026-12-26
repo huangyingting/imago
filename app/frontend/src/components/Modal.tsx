@@ -17,6 +17,7 @@ interface ModalProps {
   onClose: () => void;
   closeLabel: string;
   closeDisabled?: boolean;
+  size?: "sm" | "md" | "lg" | "xl";
   className?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
 }
@@ -29,6 +30,7 @@ export function Modal({
   onClose,
   closeLabel,
   closeDisabled = false,
+  size,
   className = "",
   initialFocusRef,
 }: ModalProps) {
@@ -37,6 +39,7 @@ export function Modal({
   const close = closeDisabled ? () => {} : onClose;
   useScrollLock(true);
   useDialogFocus(true, close, dialogRef, initialFocusRef);
+  const sizeClass = size ? `modal--${size}` : "";
 
   return createPortal(
     <div
@@ -48,7 +51,7 @@ export function Modal({
       }}
     >
       <section
-        className={`modal ${className}`.trim()}
+        className={`modal ${sizeClass} ${className}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

@@ -97,6 +97,7 @@ export function ImageDescriptionPanel({
       eyebrow={t("Image to prompt")}
       onClose={onClose}
       closeLabel={t("Close image description")}
+      size="lg"
       className="image-description-modal"
       initialFocusRef={pickerRef}
     >
@@ -115,7 +116,7 @@ export function ImageDescriptionPanel({
         <div className="image-description__body">
           {!session.file ? (
             <div
-              className={`image-description__dropzone ${
+              className={`dropzone image-description__dropzone ${
                 dragActive ? "is-dragging" : ""
               }`}
             >

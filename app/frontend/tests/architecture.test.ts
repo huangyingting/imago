@@ -5,6 +5,10 @@ import { describe, expect, it } from "vitest";
 const SRC_ROOT = resolve("frontend/src");
 const STYLES_ROOT = resolve("frontend/src/styles");
 
+function toPosix(path: string): string {
+  return path.replaceAll("\\", "/");
+}
+
 function collectFiles(dir: string, predicate: (path: string) => boolean): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -137,7 +141,7 @@ describe("frontend architecture boundaries", () => {
     const allTs = tsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
 
     const definedVars = new Set<string>();
-    for (const match of allCss.matchAll(/(--[a-zA-Z0-9_-]+)\s*:/g)) {
+    for (const match of allCss.matchAll(/(?:^|[\s{;])(--[a-zA-Z0-9_-]+)\s*:/gm)) {
       definedVars.add(match[1]);
     }
     const usedVars = new Set<string>();
@@ -164,5 +168,139 @@ describe("frontend architecture boundaries", () => {
       }
     }
     expect(unusedKeyframes).toEqual([]);
+  });
+
+  it("declares CSS @layer order and maps every styles.css import to its layer", () => {
+    const entry = readFileSync(resolve(SRC_ROOT, "styles.css"), "utf8");
+    const layerOrder =
+      "@layer reset, tokens, base, primitives, layout, features;";
+    const orderIdx = entry.indexOf(layerOrder);
+    expect(orderIdx).toBeGreaterThanOrEqual(0);
+
+    const imports = [...entry.matchAll(/@import\s+["']([^"']+)["']([^;]*);/g)];
+    expect(imports.length).toBeGreaterThan(0);
+
+    const expectedLayer = (specifier: string): string | null => {
+      if (specifier === "./styles/base/reset.css") return "reset";
+      if (specifier.startsWith("./styles/tokens/")) return "tokens";
+      if (specifier.startsWith("./styles/base/")) return "base";
+      if (specifier.startsWith("./styles/primitives/")) return "primitives";
+      if (specifier.startsWith("./styles/layout/")) return "layout";
+      if (specifier.startsWith("./styles/features/")) return "features";
+      return null;
+    };
+
+    const violations: string[] = [];
+    for (const match of imports) {
+      const [full, specifier, tail] = match;
+      if ((match.index ?? 0) < orderIdx) {
+        violations.push(`import before @layer order: ${full}`);
+      }
+      const expected = expectedLayer(specifier);
+      if (!expected || tail.trim() !== `layer(${expected})`) {
+        violations.push(`${specifier} -> "${tail.trim()}" (expected layer(${expected ?? "?"}))`);
+      }
+      if (specifier.endsWith("/responsive.css")) {
+        violations.push(`forbidden monolithic responsive.css: ${specifier}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("keeps literal colors strictly inside styles/tokens/", () => {
+    const violations: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      if (rel.startsWith("styles/tokens/")) continue;
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const colorMatches = [
+        ...body.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\s*\(/g),
+      ];
+      for (const match of colorMatches) {
+        violations.push(`${rel}: ${match[0]}`);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("prevents undefined CSS custom property references without fallbacks", () => {
+    const definedVars = new Set<string>();
+    for (const file of cssFiles) {
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of body.matchAll(/(?:^|[\s{;])(--[a-zA-Z0-9_-]+)\s*:/gm)) {
+        definedVars.add(match[1]);
+      }
+    }
+    for (const file of tsFiles) {
+      const body = readFileSync(file, "utf8");
+      for (const match of body.matchAll(/["'`](--[a-zA-Z0-9_-]+)["'`]/g)) {
+        definedVars.add(match[1]);
+      }
+    }
+
+    const undefinedRefs: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of body.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*([,)])/g)) {
+        const [, name, delimiter] = match;
+        if (delimiter === ")" && !definedVars.has(name)) {
+          undefinedRefs.push(`${rel}: ${name}`);
+        }
+      }
+    }
+    expect(undefinedRefs).toEqual([]);
+  });
+
+  it("enforces typography tokens for font-size outside styles/tokens/", () => {
+    const violations: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      if (rel.startsWith("styles/tokens/")) continue;
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of body.matchAll(/font-size\s*:\s*([^;{}]+);/g)) {
+        const value = match[1].trim();
+        if (value !== "inherit" && !value.startsWith("var(--")) {
+          violations.push(`${rel}: font-size: ${value}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("enforces z-index stacking tokens outside styles/tokens/", () => {
+    const violations: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      if (rel.startsWith("styles/tokens/")) continue;
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of body.matchAll(/z-index\s*:\s*([^;{}]+);/g)) {
+        const value = match[1].trim();
+        if (value === "auto" || value.includes("var(--z-")) continue;
+        const parsed = Number(value);
+        if (!Number.isInteger(parsed) || parsed > 8) {
+          violations.push(`${rel}: z-index: ${value}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("restricts @media width breakpoints to the three canonical tiers (1180, 760, 480)", () => {
+    const allowedWidths = new Set([480, 760, 761, 1180, 1181]);
+    const violations: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const media of body.matchAll(/@media\s*([^{]+)\{/g)) {
+        for (const width of media[1].matchAll(/(?:min|max)-width\s*:\s*(\d+)px/g)) {
+          const px = Number(width[1]);
+          if (!allowedWidths.has(px)) {
+            violations.push(`${rel}: @media ... ${width[0]}`);
+          }
+        }
+      }
+    }
+    expect(violations).toEqual([]);
   });
 });

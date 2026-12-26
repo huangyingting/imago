@@ -796,10 +796,11 @@ export function ImageDetailDrawer({
             onClose={cancelDelete}
             closeLabel={t("Cancel")}
             closeDisabled={deleting}
+            size="sm"
             className="image-delete-modal"
             initialFocusRef={cancelDeleteRef}
           >
-            <div className="image-delete-dialog">
+            <div className="modal__body image-delete-dialog">
               <div className="image-delete-dialog__message">
                 <span className="image-delete-dialog__icon" aria-hidden="true">
                   <CircleAlert size={20} />
@@ -807,7 +808,7 @@ export function ImageDetailDrawer({
                 <p>{t("This removes the local file and cannot be undone.")}</p>
               </div>
               {deleteError && <p className="field__error">{deleteError}</p>}
-              <div className="image-delete-dialog__actions">
+              <div className="modal__footer modal__footer--stack image-delete-dialog__actions">
                 <button
                   type="button"
                   className="button button--secondary"

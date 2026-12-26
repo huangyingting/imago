@@ -1,0 +1,190 @@
+/* ---------------------------------------------------------- badges & chips */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-size: var(--step-0);
+  font-weight: var(--weight-medium);
+  line-height: 1.25;
+  white-space: nowrap;
+  animation: badge-pop var(--dur-fast) var(--ease-spring) backwards;
+}
+
+.badge--neutral {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-soft);
+}
+
+.badge--accent {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-ink);
+}
+
+.badge--teal {
+  background: var(--teal-soft);
+  border-color: color-mix(in srgb, var(--teal) 32%, transparent);
+  color: var(--teal);
+}
+
+.badge--amber {
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 34%, transparent);
+  color: var(--amber);
+}
+
+.badge--danger {
+  background: var(--hot-soft);
+  border-color: color-mix(in srgb, var(--hot) 34%, transparent);
+  color: var(--hot);
+}
+
+.badge--mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge__dot {
+  position: relative;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.badge__dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 1.8s var(--ease) infinite;
+}
+
+/* Interactive trigger tags & chips */
+.prompt-trigger-buckets {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.prompt-trigger-tag,
+.prompt-trigger-chip {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  min-height: 25px;
+  padding: 3px 8px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--amber-soft) 64%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--amber) 22%, var(--line));
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.prompt-trigger-tag {
+  gap: 4px;
+  cursor: pointer;
+}
+
+.prompt-trigger-tag:active,
+.prompt-trigger-chip:active {
+  transition-duration: var(--dur-instant);
+  transform: scale(0.96);
+}
+
+.prompt-trigger-required {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.prompt-trigger-remove,
+.prompt-trigger-restore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 25px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--amber) 30%, var(--line));
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition:
+    color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease-spring);
+}
+
+.prompt-trigger-remove {
+  width: 25px;
+  padding: 0;
+}
+
+.prompt-trigger-restore {
+  padding: 3px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+}
+
+.prompt-trigger-tag:hover,
+.prompt-trigger-remove:hover,
+.prompt-trigger-restore:hover {
+  color: var(--accent-ink);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.prompt-trigger-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.prompt-trigger-select .select__trigger {
+  min-height: 25px;
+  padding: 3px 7px 3px 8px;
+  border-color: color-mix(in srgb, var(--amber) 28%, var(--line));
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  line-height: 1.35;
+}
+
+.prompt-trigger-select .select__trigger svg {
+  width: 13px;
+  height: 13px;
+}
+
+.prompt-trigger-chip {
+  gap: 4px;
+  cursor: pointer;
+}
+
+.prompt-trigger-chip[aria-pressed="true"] {
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
