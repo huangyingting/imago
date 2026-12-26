@@ -46,7 +46,7 @@ export function CanvasControl({ htmlFor, label, children }: CanvasControlProps) 
   return (
     <div className="workflow-canvas__control inline-flex items-center gap-2 [&_.select]:min-w-[104px]">
       <label
-        className="text-ink-soft font-medium whitespace-nowrap text-[var(--compact-control-font-size,var(--step-1))]"
+        className="text-ink-soft font-medium whitespace-nowrap text-[length:var(--compact-control-font-size,var(--step-1))]"
         htmlFor={htmlFor}
       >
         {label}

@@ -397,6 +397,8 @@ export const ZH_CN: Record<MessageKey, string> = {
   "{completed} of {total} prompts rendered": "已渲染 {completed}/{total} 条提示词",
   "Notifications": "通知",
   "Dismiss notification": "关闭通知",
+  "Show {count} more notifications": "更多 {count} 条通知",
+  "Hide notifications": "收起通知",
   "Choose another": "选择其他图像",
   "Choose image": "选择图像",
   "Image to prompt": "图像转提示词",

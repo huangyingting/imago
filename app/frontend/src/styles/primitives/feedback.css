@@ -1,27 +1,25 @@
 /* --------------------------------------------------------- notifications */
 
-/* Messages drop into the free stretch of the top bar between the view title
-   and the service status (measured by AppShell), so they never cover a
-   control or the composer. Further messages stack below the first. */
+/* Fixed left message slot inside the top bar; concurrent messages collapse
+   behind a +N overflow toggle that opens a readable tray directly beneath. */
 .notification-stack {
-  --notification-dot-size: 42px;
-  position: fixed;
-  top: calc((var(--topbar-h) - var(--notification-dot-size)) / 2);
-  left: var(--notice-gap-center, calc(var(--rail-w) + (100vw - var(--rail-w)) / 2));
-  z-index: var(--z-toast);
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  width: min(420px, calc(var(--notice-gap-width, 436px) - 16px));
-  transform: translateX(-50%);
-  pointer-events: none;
+  --notification-dot-size: 32px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: min(560px, 100%);
 }
 
-/* No room in the top bar: hang just below it, centred on the stage. */
-:root[data-notice-gap="below"] .notification-stack {
-  top: calc(var(--topbar-h) + 8px);
-  left: calc(var(--rail-w) + (100vw - var(--rail-w)) / 2);
-  width: min(420px, calc(100vw - var(--rail-w) - 24px));
+/* When a fullscreen modal or lightbox sits above the top bar, float transient
+   notifications above the modal so in-dialog actions still give feedback. */
+.notification-stack--floating {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  z-index: var(--z-toast);
+  max-width: min(460px, calc(100vw - 24px));
+  transform: translateX(-50%);
 }
 
 .notification {
@@ -29,22 +27,20 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-self: center;
-  gap: 10px;
+  gap: 8px;
   width: max-content;
   min-width: var(--notification-dot-size);
   max-width: 100%;
   min-height: var(--notification-dot-size);
-  padding: 6px 8px 6px 6px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(14px);
+  padding: 4px 8px 4px 5px;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-sm);
   overflow: hidden;
   pointer-events: auto;
-  transform-origin: center top;
-  animation: notification-pop 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: left center;
+  animation: notification-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: clip-path, opacity, transform;
 }
 
@@ -62,7 +58,15 @@
 
 .notification.is-actionable:hover {
   border-color: var(--accent-line);
-  box-shadow: var(--glow), var(--shadow-pop);
+  box-shadow: var(--glow), var(--shadow-sm);
+}
+
+.notification--warning {
+  border-color: color-mix(in srgb, var(--amber) 38%, var(--line));
+}
+
+.notification--error {
+  border-color: color-mix(in srgb, var(--hot) 40%, var(--line));
 }
 
 .notification__icon {
@@ -73,6 +77,11 @@
 .notification--success .notification__icon {
   background: var(--teal-soft, var(--surface-2));
   color: var(--teal);
+}
+
+.notification--warning .notification__icon {
+  background: var(--amber-soft);
+  color: var(--amber);
 }
 
 .notification--error .notification__icon {
@@ -109,6 +118,10 @@
   animation-duration: var(--notification-duration, 5s);
 }
 
+.notification--warning .notification__timer {
+  background: var(--amber);
+}
+
 .notification--error .notification__timer {
   background: var(--hot);
 }
@@ -120,6 +133,95 @@
 .notification:hover .notification__timer,
 .notification:focus-within .notification__timer {
   animation-play-state: paused;
+}
+
+.notification-stack__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 0 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  flex: none;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.notification-stack__more:hover,
+.notification-stack__more.is-open {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.notification-stack__more.is-warning {
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 38%, transparent);
+  color: var(--amber);
+}
+
+.notification-stack__more.is-error {
+  background: var(--hot-soft);
+  border-color: color-mix(in srgb, var(--hot) 38%, transparent);
+  color: var(--hot);
+}
+
+.notification-stack__more svg {
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.notification-stack__more.is-open svg {
+  transform: rotate(180deg);
+}
+
+.notification-stack__tray {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: var(--z-toast);
+  display: grid;
+  gap: 6px;
+  width: min(440px, calc(100vw - 24px));
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
+  animation: popover-in var(--dur-fast) var(--ease-out-expo) both;
+}
+
+.notification-stack--floating .notification-stack__tray {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.notification--tray {
+  width: 100%;
+  align-items: start;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  animation: none;
+}
+
+.notification--tray .notification__body {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.notification--tray .notification__message {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.4;
 }
 
 /* ------------------------------------------------------ keyboard shortcuts */
@@ -342,10 +444,7 @@
 }
 
 @media (max-width: 760px) {
-  .notification-stack,
-  :root[data-notice-gap] .notification-stack {
-    top: calc(var(--topbar-h) + 8px);
-    left: 50%;
-    width: calc(100vw - 24px);
+  .notification-stack__tray {
+    width: min(360px, calc(100vw - 24px));
   }
 }

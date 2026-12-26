@@ -1,4 +1,4 @@
-import { Activity, CircleAlert, ListTodo, Radio, RefreshCw } from "lucide-react";
+import { ListTodo } from "lucide-react";
 import type { RefObject } from "react";
 
 import { formatDuration } from "../lib/format";
@@ -6,12 +6,9 @@ import { describeService, laneProgress } from "../lib/service";
 import { useI18n } from "../i18n";
 import type { JobCounts, ServiceStatus, StreamState } from "../types/api";
 import { Tooltip } from "./Tooltip";
-import { Badge } from "./ui";
 
 interface StatusBarProps {
   status: ServiceStatus | null;
-  /** A storage volume the service writes to is running low. */
-  diskWarning: boolean;
   streamState: StreamState;
   counts: JobCounts | null;
   queueOpen: boolean;
@@ -20,13 +17,35 @@ interface StatusBarProps {
   onToggleQueue: () => void;
 }
 
+function parseStage(stage: string): {
+  step: string | null;
+  ratio: number | null;
+  label: string;
+} {
+  const match = stage.match(/^\[(\d+)\/(\d+)\]\s*(.*)$/);
+  if (!match) {
+    return { step: null, ratio: null, label: stage };
+  }
+  const current = Number(match[1]);
+  const total = Number(match[2]);
+  const ratio =
+    Number.isFinite(current) && Number.isFinite(total) && total > 0
+      ? Math.min(1, Math.max(0, current / total))
+      : null;
+  return {
+    step: `${match[1]}/${match[2]}`,
+    ratio,
+    label: match[3].trim() || stage,
+  };
+}
+
 /**
- * Service readout that rides in the top bar: health, what the worker is doing,
- * background lane progress, and the trigger that opens the queue popover.
+ * Compact right-side service readout: one runtime capsule (state, active stage
+ * + progress hairline, ETA; full diagnostics in tooltip) plus one segmented
+ * queue button carrying the background lane meter and active job count.
  */
 export function StatusBar({
   status,
-  diskWarning,
   streamState,
   counts,
   queueOpen,
@@ -41,102 +60,100 @@ export function StatusBar({
   const running = counts?.running ?? 0;
   const queued = counts?.queued ?? 0;
   const active = running + queued;
-  const degraded = service.tone === "degraded" && status?.last_error;
   const stage = status?.state === "running" ? status.stage : null;
+  const parsedStage = stage ? parseStage(stage) : null;
+  const eta =
+    status?.current?.source === "submitted" && status.eta_seconds != null
+      ? formatDuration(status.eta_seconds, locale)
+      : null;
   const uptime = status ? formatDuration(status.uptime_seconds, locale) : null;
+
+  const runtimeTooltipParts = [service.label];
+  if (stage) {
+    runtimeTooltipParts.push(
+      eta ? `${stage} · ${t("Estimated remaining")} ${eta}` : stage,
+    );
+  }
+  runtimeTooltipParts.push(
+    live
+      ? t("Streaming live updates")
+      : t("Live stream unavailable — polling instead"),
+  );
+  if (uptime) {
+    runtimeTooltipParts.push(t("Up {duration}", { duration: uptime }));
+  }
+
+  const laneSummary = lane
+    ? [
+        locale === "zh-CN"
+          ? `${t("done")} ${lane.completed.toLocaleString(locale)}`
+          : `${lane.completed.toLocaleString(locale)} ${t("done")}`,
+        lane.pending !== null
+          ? locale === "zh-CN"
+            ? `${t("pending")} ${lane.pending.toLocaleString(locale)}`
+            : `${lane.pending.toLocaleString(locale)} ${t("pending")}`
+          : null,
+        lane.percent === null ? "∞" : `${lane.percent}%`,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
+
+  const queueTooltip = [
+    queueOpen ? t("Hide the job queue") : t("Show the job queue"),
+    laneSummary,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div
       className={`status status--${service.tone}`}
       aria-label={t("Service status")}
     >
-      <span className="status__pulse items-center gap-[7px] ml-auto py-1 px-[7px] flex-none max-tablet:pt-[5px] max-tablet:pr-[11px] max-tablet:pb-[5px] max-tablet:pl-2.5 max-mobile:p-0 max-mobile:bg-transparent max-mobile:border-transparent">
+      <Tooltip label={runtimeTooltipParts.join(" · ")} placement="bottom">
         <span
-          className={`status__dot size-[9px] relative rounded-full flex-none ${
-            service.tone === "ready"
-              ? "bg-teal"
-              : service.tone === "busy"
-                ? "bg-accent"
-                : service.tone === "degraded"
-                  ? "bg-hot"
-                  : "bg-muted"
-          }`}
-          aria-hidden="true"
-        />
-        <span className="text-sm font-semibold whitespace-nowrap max-tablet:text-xs max-mobile:hidden">{service.label}</span>
-        <Tooltip
-          label={
-            live
-              ? t("Streaming live updates")
-              : t("Live stream unavailable — polling instead")
-          }
-          placement="bottom"
+          className="status__pulse status__runtime"
+          aria-live="polite"
         >
-          <Badge
-            tone={live ? "teal" : "neutral"}
-            mono
-            className={`gap-1 min-h-0 py-0.5 px-[7px] border-transparent tracking-[0.1em] uppercase flex-none max-tablet:hidden ${live ? "is-live" : ""}`.trim()}
-          >
-            {live ? (
-              <Radio size={11} aria-hidden="true" />
-            ) : (
-              <RefreshCw size={11} aria-hidden="true" />
-            )}
-            {live ? t("Live") : t("Polling")}
-          </Badge>
-        </Tooltip>
-      </span>
-
-      <span className="flex items-center justify-end min-w-0 overflow-hidden flex-auto -order-1 max-tablet:hidden" aria-live="polite">
-        {degraded ? (
-          <Tooltip label={status?.last_error ?? ""} placement="bottom">
-            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-hot">
-              <CircleAlert className="flex-none" size={12} aria-hidden="true" />
-              <span className="u-truncate">{status?.last_error}</span>
+          <span
+            className={`status__dot size-[8px] relative rounded-full flex-none ${
+              service.tone === "ready"
+                ? "bg-teal"
+                : service.tone === "busy"
+                  ? "bg-accent"
+                  : service.tone === "degraded"
+                    ? "bg-hot"
+                    : "bg-muted"
+            }`}
+            aria-hidden="true"
+          />
+          {parsedStage ? (
+            <span className="status__runtime-stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-ink-soft max-mobile:hidden">
+              {parsedStage.step && (
+                <span className="text-accent font-semibold flex-none">
+                  {parsedStage.step}
+                </span>
+              )}
+              <span className="u-truncate">{parsedStage.label}</span>
+              {eta && (
+                <span className="text-muted flex-none">· {eta}</span>
+              )}
             </span>
-          </Tooltip>
-        ) : stage ? (
-          <Tooltip label={stage} placement="bottom">
-            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-ink-soft">
-              <Activity className="flex-none" size={12} aria-hidden="true" />
-              <span className="u-truncate">{stage}{status?.current?.source === "submitted" && status.eta_seconds != null ? ` · ${t("Estimated remaining")} ${formatDuration(status.eta_seconds, locale)}` : ""}</span>
+          ) : (
+            <span className="text-xs font-semibold text-ink whitespace-nowrap max-mobile:hidden">
+              {service.label}
             </span>
-          </Tooltip>
-        ) : uptime ? (
-          <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-muted">
-            <span className="u-truncate">{t("Up {duration}", { duration: uptime })}</span>
-          </span>
-        ) : null}
-      </span>
-
-      {diskWarning && <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-hot"><CircleAlert className="flex-none" size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
-      {lane && (
-        <span className="status__lane inline-flex items-center gap-1.5 text-muted font-mono text-2xs tracking-[0.04em] whitespace-nowrap flex-none max-desktop:hidden">
-          <span>
-            {locale === "zh-CN" && <>{t("done")} </>}
-            <strong className="text-ink font-semibold">{lane.completed.toLocaleString(locale)}</strong>
-            {locale === "en-US" && <> {t("done")}</>}
-          </span>
-          {lane.pending !== null && (
-            <>
-              <i className="size-[3px] rounded-full bg-line-strong" aria-hidden="true" />
-              <span>
-                {locale === "zh-CN" && <>{t("pending")} </>}
-                <strong className="text-ink font-semibold">{lane.pending.toLocaleString(locale)}</strong>
-                {locale === "en-US" && <> {t("pending")}</>}
-              </span>
-            </>
           )}
-          <em className="not-italic py-0.5 px-[7px] bg-accent-soft rounded-full text-accent font-semibold">{lane.percent === null ? "∞" : `${lane.percent}%`}</em>
+          {parsedStage?.ratio !== null && parsedStage?.ratio !== undefined && (
+            <span className="status__runtime-progress" aria-hidden="true">
+              <span style={{ width: `${Math.round(parsedStage.ratio * 100)}%` }} />
+            </span>
+          )}
         </span>
-      )}
+      </Tooltip>
 
-      <Tooltip
-        label={
-          queueOpen ? t("Hide the job queue") : t("Show the job queue")
-        }
-        placement="bottom"
-      >
+      <Tooltip label={queueTooltip} placement="bottom">
         <button
           ref={queueButtonRef}
           type="button"
@@ -149,14 +166,30 @@ export function StatusBar({
             queueOpen ? t("Hide the job queue") : t("Show the job queue")
           }
         >
+          {lane && (
+            <span className="status__lane-chip inline-flex items-center gap-1.5 pr-2 mr-0.5 border-r border-r-line font-mono text-2xs tracking-[0.02em] max-tablet:hidden">
+              <span className="status__lane-meter" aria-hidden="true">
+                <span
+                  className="status__lane-fill"
+                  style={{
+                    width:
+                      lane.percent === null ? "100%" : `${lane.percent}%`,
+                  }}
+                />
+              </span>
+              <strong className="font-semibold">
+                {lane.percent === null ? "∞" : `${lane.percent}%`}
+              </strong>
+            </span>
+          )}
           <ListTodo size={15} aria-hidden="true" />
-          <span>{t("Queue")}</span>
+          <span className="status__queue-label">{t("Queue")}</span>
           {active > 0 && (
             <span
               className={`status__badge grid place-items-center min-w-[19px] h-[19px] py-0 px-1.5 rounded-full text-accent-contrast font-mono text-2xs font-semibold ${
                 queueOpen
                   ? "bg-[color-mix(in_srgb,var(--accent-contrast)_22%,transparent)]"
-                  : "bg-[var(--accent-grad)]"
+                  : "bg-[image:var(--accent-grad)]"
               }`}
             >
               <span aria-hidden="true">{active}</span>

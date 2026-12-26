@@ -338,7 +338,7 @@ export function GenerationControls({
         </Field>
       )}
       {(fixedWorkflow || styleReferenceEnabled) && (
-        <p className="generation-settings__mode-note m-0 text-muted text-[var(--compact-control-font-size)] font-normal leading-[1.55]" role="status">
+        <p className="generation-settings__mode-note m-0 text-muted text-[length:var(--compact-control-font-size)] font-normal leading-[1.55]" role="status">
           {fixedWorkflow
             ? c("{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.", {
               mode: c(fixedWorkflow.label), steps,
@@ -362,7 +362,7 @@ export function GenerationControls({
         forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
       >
         {fixedWorkflow && (
-          <p className="generation-settings__mode-note m-0 text-muted text-[var(--compact-control-font-size)] font-normal leading-[1.55]">
+          <p className="generation-settings__mode-note m-0 text-muted text-[length:var(--compact-control-font-size)] font-normal leading-[1.55]">
             {c("Switch to the Standard workflow to edit these advanced controls.")}
           </p>
         )}

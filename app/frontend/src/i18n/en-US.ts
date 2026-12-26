@@ -406,6 +406,8 @@ export const EN_US = {
     "{completed} of {total} prompts rendered",
   "Notifications": "Notifications",
   "Dismiss notification": "Dismiss notification",
+  "Show {count} more notifications": "Show {count} more notifications",
+  "Hide notifications": "Hide notifications",
   "Choose another": "Choose another",
   "Choose image": "Choose image",
   "Image to prompt": "Image to prompt",

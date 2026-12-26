@@ -310,7 +310,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
                 const label = match?.label ?? entry.name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? entry.name;
                 return (
                   <div className="grid grid-cols-[minmax(0,1fr)_74px_auto] items-center gap-1.5" key={entry.name}>
-                    <span className="u-truncate refine-loras__name text-[var(--compact-control-font-size,var(--step-1))] font-medium">{label}</span>
+                    <span className="u-truncate refine-loras__name text-[length:var(--compact-control-font-size,var(--step-1))] font-medium">{label}</span>
                     <input
                       type="number"
                       className="w-full"

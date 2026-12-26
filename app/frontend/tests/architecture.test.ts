@@ -359,6 +359,18 @@ describe("frontend architecture boundaries", () => {
       }
     }
     expect(selfRefs).toEqual([]);
+
+    // 4. Require explicit Tailwind v4 data-type hints when passing non-color
+    // CSS custom properties (gradients, font sizes) to ambiguous bg-/text- utilities.
+    const mistypedArbitraryVars: string[] = [];
+    for (const file of tsFiles) {
+      const rel = toPosixRelative(file);
+      const body = readFileSync(file, "utf8");
+      for (const match of body.matchAll(/\b(?:bg-\[var\(--[a-z0-9_-]*grad[a-z0-9_-]*\)\]|text-\[var\(--[a-z0-9_-]*(?:font-size|step-|text-)[a-z0-9_,-]*\)\])/gi)) {
+        mistypedArbitraryVars.push(`${rel}: ${match[0]}`);
+      }
+    }
+    expect(mistypedArbitraryVars).toEqual([]);
   });
 
   it("ensures every exported UI primitive and CSS primitive family is actively used", () => {

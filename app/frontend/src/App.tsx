@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -20,7 +21,7 @@ import {
   serviceInstanceChanged,
   useEventStreamBridge,
 } from "./hooks/useEventStreamBridge";
-import { useNotifications } from "./hooks/useNotifications";
+import { type HeaderAlert, useNotifications } from "./hooks/useNotifications";
 import { useStudioDraft } from "./hooks/useStudioDraft";
 import { useViewNavigation } from "./hooks/useViewNavigation";
 import { useStudioStatus } from "./features/studio/domain/studioStatus";
@@ -259,6 +260,34 @@ function AppWorkspace() {
   const diskWarning =
     status?.storage?.some((entry) => entry.level !== "ok") ?? false;
 
+  const headerAlerts = useMemo<HeaderAlert[]>(() => {
+    const next: HeaderAlert[] = [];
+    if (status?.state === "degraded" && status.last_error) {
+      next.push({
+        id: "system:degraded",
+        tone: "error",
+        title: t("Degraded"),
+        description: status.last_error,
+      });
+    }
+    if (diskWarning) {
+      next.push({
+        id: "system:disk",
+        tone: "warning",
+        title: t("Disk space warning"),
+      });
+    }
+    if (streamState === "reconnecting") {
+      next.push({
+        id: "system:polling",
+        tone: "warning",
+        title: t("Polling"),
+        description: t("Live stream unavailable — polling instead"),
+      });
+    }
+    return next;
+  }, [diskWarning, status?.last_error, status?.state, streamState, t]);
+
   useEffect(() => prefetchViewsWhenIdle(), []);
 
   useEffect(() => {
@@ -352,10 +381,18 @@ function AppWorkspace() {
     <AppShell
       view={view}
       onNavigate={setView}
+      notices={
+        <NotificationCenter
+          notifications={notifications}
+          alerts={headerAlerts}
+          onDismiss={dismiss}
+          onPause={pause}
+          onResume={resume}
+        />
+      }
       status={
         <StatusBar
           status={status}
-          diskWarning={diskWarning}
           streamState={streamState}
           counts={counts}
           queueOpen={queueOpen}
@@ -365,34 +402,26 @@ function AppWorkspace() {
         />
       }
       overlay={
-        <>
-          <HeaderPopover
-            open={queueOpen}
-            id={queuePopoverId}
-            title={t("Queue")}
-            anchorRef={queueButtonRef}
-            onClose={closeQueue}
-          >
-            <QueuePanel
-              acceptedJobs={acceptedJobs}
-              revision={jobsVersion}
-              live={streamLive}
-              status={status}
-              liveCounts={counts}
-              onJobsLoaded={handleJobsLoaded}
-              onOpenGallery={handleOpenGallery}
-              onRemix={handleQueueRemix}
-              onNotify={notify}
-              onAccepted={handleAccepted}
-            />
-          </HeaderPopover>
-          <NotificationCenter
-            notifications={notifications}
-            onDismiss={dismiss}
-            onPause={pause}
-            onResume={resume}
+        <HeaderPopover
+          open={queueOpen}
+          id={queuePopoverId}
+          title={t("Queue")}
+          anchorRef={queueButtonRef}
+          onClose={closeQueue}
+        >
+          <QueuePanel
+            acceptedJobs={acceptedJobs}
+            revision={jobsVersion}
+            live={streamLive}
+            status={status}
+            liveCounts={counts}
+            onJobsLoaded={handleJobsLoaded}
+            onOpenGallery={handleOpenGallery}
+            onRemix={handleQueueRemix}
+            onNotify={notify}
+            onAccepted={handleAccepted}
           />
-        </>
+        </HeaderPopover>
       }
     >
       {view === "studio" && (

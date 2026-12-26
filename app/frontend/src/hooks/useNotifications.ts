@@ -1,10 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type NotificationTone = "success" | "error" | "info" | "progress";
+export type NotificationTone =
+  | "success"
+  | "warning"
+  | "error"
+  | "info"
+  | "progress";
+
+export type HeaderAlertTone = "error" | "warning" | "info";
 
 export interface NotificationAction {
   label: string;
   onSelect: () => void;
+}
+
+export interface HeaderAlert {
+  id: string;
+  tone: HeaderAlertTone;
+  title: string;
+  description?: string | null;
+  action?: NotificationAction | null;
 }
 
 export interface NotificationInput {
@@ -36,6 +51,7 @@ export interface NotificationRecord {
 
 const DEFAULT_DURATION: Record<NotificationTone, number> = {
   success: 5_000,
+  warning: 7_000,
   info: 5_000,
   error: 9_000,
   progress: 8_000,

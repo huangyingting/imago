@@ -228,7 +228,7 @@ export function GuidanceCanvas({
                       <FileButton
                         variant="secondary"
                         size="compact"
-                        className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
+                        className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[length:var(--compact-control-font-size,var(--step-1))]"
                         disabled={styleUploadBusy}
                         onFiles={(files) => onAddStyleReference(files[0], index)}
                       >
@@ -287,7 +287,7 @@ export function GuidanceCanvas({
             <div className="workflow-canvas__controls pt-2 border-t border-t-line flex flex-wrap items-center gap-y-2 gap-x-4">
               <Button
                 size="compact"
-                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
+                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[length:var(--compact-control-font-size,var(--step-1))]"
                 disabled={styleUploadBusy}
                 icon={<ArrowLeftRight size={13} aria-hidden="true" />}
                 onClick={onSwapStyleReferences}
@@ -321,7 +321,7 @@ export function GuidanceCanvas({
                     <FileButton
                       variant="secondary"
                       size="compact"
-                      className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
+                      className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[length:var(--compact-control-font-size,var(--step-1))]"
                       disabled={depthUploadBusy}
                       onFiles={(files) => onUploadDepthReference(files[0])}
                     >

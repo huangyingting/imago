@@ -12,9 +12,7 @@ import {
 import {
   type ComponentType,
   type ReactNode,
-  type RefObject,
   useEffect,
-  useRef,
   useState,
 } from "react";
 
@@ -27,40 +25,11 @@ import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./Tooltip";
 import { Button, IconButton } from "./ui";
 
-/** Notifications drop into the free stretch of the top bar between the view
- * title and the service status. The stretch moves with the title, the
- * status readout and the window, so it is measured and published as CSS
- * variables; when it is too narrow, notifications hang below the bar. */
-const MIN_NOTICE_GAP = 260;
-
-function useNoticeGap(gapRef: RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    const gap = gapRef.current;
-    if (!gap || typeof ResizeObserver === "undefined") return;
-    const root = document.documentElement;
-    const update = () => {
-      const rect = gap.getBoundingClientRect();
-      root.style.setProperty("--notice-gap-center", `${Math.round(rect.left + rect.width / 2)}px`);
-      root.style.setProperty("--notice-gap-width", `${Math.round(rect.width)}px`);
-      root.dataset.noticeGap = rect.width >= MIN_NOTICE_GAP ? "topbar" : "below";
-    };
-    const observer = new ResizeObserver(update);
-    observer.observe(gap);
-    window.addEventListener("resize", update);
-    update();
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", update);
-      root.style.removeProperty("--notice-gap-center");
-      root.style.removeProperty("--notice-gap-width");
-      delete root.dataset.noticeGap;
-    };
-  }, [gapRef]);
-}
-
 interface AppShellProps {
   view: ViewId;
   onNavigate: (view: ViewId) => void;
+  /** Fixed left-side message slot in the top bar. */
+  notices?: ReactNode;
   /** Service readout that shares the top bar with navigation. */
   status?: ReactNode;
   /** Drawers and lightboxes that float above the shell. */
@@ -91,7 +60,7 @@ function Brand({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
         aria-label="Imago Studio"
         onClick={() => onNavigate("studio")}
       >
-        <span className="brand__mark size-[34px] grid place-items-center rounded-sm bg-[var(--accent-grad)] text-accent-contrast shadow-glow flex-none transition-[transform,box-shadow] duration-(--dur-med) ease-(--ease-spring) group-hover:scale-[1.06]" aria-hidden="true">
+        <span className="brand__mark size-[34px] grid place-items-center rounded-sm bg-[image:var(--accent-grad)] text-accent-contrast shadow-glow flex-none transition-[transform,box-shadow] duration-(--dur-med) ease-(--ease-spring) group-hover:scale-[1.06]" aria-hidden="true">
           <svg className="size-[19px]" width="22" height="22" viewBox="0 0 24 24" role="presentation">
             <path
               d="M7 4h3v16H7z"
@@ -210,6 +179,7 @@ function MobileLanguageButton() {
 export function AppShell({
   view,
   onNavigate,
+  notices,
   status,
   overlay,
   children,
@@ -218,8 +188,6 @@ export function AppShell({
   const { t } = useI18n();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
-  const noticeGapRef = useRef<HTMLDivElement>(null);
-  useNoticeGap(noticeGapRef);
   const activeItem = NAVIGATION.find((item) => item.id === view) ?? NAVIGATION[0];
 
   useEffect(() => {
@@ -284,10 +252,12 @@ export function AppShell({
       <div className="app-shell__stage flex flex-col min-w-0">
         <header className="topbar">
           <div className="topbar__inner">
-            <div className="flex items-center gap-2.5 min-w-0 flex-none">
-              <span className="text-base font-semibold tracking-[-0.02em] text-ink whitespace-nowrap">{t(activeItem.label)}</span>
+            <div className="topbar__lead flex items-center gap-2.5 min-w-0 flex-none">
+              <span className="text-base font-semibold tracking-[-0.02em] text-ink whitespace-nowrap">
+                {t(activeItem.label)}
+              </span>
             </div>
-            <div className="topbar__notices" ref={noticeGapRef} aria-hidden="true" />
+            <div className="topbar__notices">{notices}</div>
             <MobileLanguageButton />
             {status}
           </div>

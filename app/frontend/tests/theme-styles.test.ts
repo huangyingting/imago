@@ -282,14 +282,16 @@ describe("shared theme styles", () => {
     expect(mediaRule).toContain("background: var(--media-canvas)");
   });
 
-  it("drops notifications into the free stretch of the top bar, clear of every control", () => {
+  it("anchors notifications in the fixed left slot of the top bar with modal float fallback", () => {
     expect(styles).toMatch(
-      /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(\(var\(--topbar-h\) - var\(--notification-dot-size\)\) \/ 2\);[^}]*left:\s*var\(--notice-gap-center,[^;]+;[^}]*justify-items:\s*center;[^}]*width:\s*min\(420px,\s*calc\(var\(--notice-gap-width,[^;]+;[^}]*transform:\s*translateX\(-50%\)/s,
+      /\.notification-stack\s*\{[^}]*position:\s*relative;[^}]*max-width:\s*min\(560px,\s*100%\)/s,
     );
     expect(styles).toMatch(
-      /:root\[data-notice-gap="below"\] \.notification-stack\s*\{[^}]*top:\s*calc\(var\(--topbar-h\) \+ 8px\)/s,
+      /\.notification-stack--floating\s*\{[^}]*position:\s*fixed;[^}]*z-index:\s*var\(--z-toast\)/s,
     );
-    expect(styles).toMatch(/\.topbar__notices\s*\{[^}]*flex:\s*1 1 0/s);
+    expect(styles).toMatch(
+      /\.topbar__notices\s*\{[^}]*flex:\s*1 1 0;[^}]*justify-content:\s*flex-start/s,
+    );
     const stack = styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1];
     expect(stack).not.toMatch(/\bbottom:/);
     expect(stack).not.toMatch(/\bright:/);
@@ -297,8 +299,13 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.notification\s*\{[^}]*border-radius:\s*var\(--radius-pill\);[^}]*animation:\s*notification-pop/s,
     );
+    expect(styles).toMatch(/\.notification--warning\s*\{/);
+    expect(styles).toMatch(/\.notification-stack__tray\s*\{/);
     expect(styles).toMatch(
       /\.notification__message\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/s,
+    );
+    expect(styles).toMatch(
+      /\.notification--tray \.notification__message\s*\{[^}]*white-space:\s*normal/s,
     );
     expect(styles).toMatch(
       /@keyframes notification-pop\s*\{\s*0%\s*\{[^}]*translate3d\(0,\s*-16px,\s*0\)[^}]*scale\(0\.78\)[\s\S]*?52%\s*\{[^}]*translate3d\(0,\s*5px,\s*0\)[^}]*scale\(1\.04\)/,

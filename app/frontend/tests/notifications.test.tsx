@@ -330,6 +330,24 @@ describe("useNotifications", () => {
     harness.unmount();
   });
 
+  it("auto-dismisses warning notifications after 7 seconds", () => {
+    const harness = renderHook(() => useNotifications());
+
+    act(() => {
+      harness.current.notify({ tone: "warning", title: "Disk nearly full" });
+    });
+    expect(harness.current.notifications[0].tone).toBe("warning");
+    act(() => {
+      vi.advanceTimersByTime(6_200);
+    });
+    expect(harness.current.notifications).toHaveLength(1);
+    act(() => {
+      vi.advanceTimersByTime(900);
+    });
+    expect(harness.current.notifications).toHaveLength(0);
+    harness.unmount();
+  });
+
   it("dismisses a notification on demand", () => {
     const harness = renderHook(() => useNotifications());
     let id = 0;

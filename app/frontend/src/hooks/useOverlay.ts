@@ -1,12 +1,29 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** Nested overlays share one lock, so the last one out restores scrolling. */
 let locks = 0;
 const dialogStack: symbol[] = [];
+const dialogListeners = new Set<() => void>();
+
+function notifyDialogListeners() {
+  dialogListeners.forEach((listener) => listener());
+}
+
+function subscribeDialogOpen(listener: () => void) {
+  dialogListeners.add(listener);
+  return () => {
+    dialogListeners.delete(listener);
+  };
+}
 
 /** True while any dialog (modal, drawer, image viewer) is open. */
 export function dialogOpen(): boolean {
   return dialogStack.length > 0;
+}
+
+/** Reactive mirror of `dialogOpen()` for chrome elements such as notifications. */
+export function useDialogOpen(): boolean {
+  return useSyncExternalStore(subscribeDialogOpen, dialogOpen, () => false);
 }
 
 const FOCUSABLE_SELECTOR =
@@ -93,6 +110,7 @@ export function useDialogFocus(
         : null;
     const token = dialogTokenRef.current;
     dialogStack.push(token);
+    notifyDialogListeners();
 
     const focusables = () => getFocusableElements(dialogRef.current);
 
@@ -159,7 +177,10 @@ export function useDialogFocus(
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
       const index = dialogStack.lastIndexOf(token);
-      if (index >= 0) dialogStack.splice(index, 1);
+      if (index >= 0) {
+        dialogStack.splice(index, 1);
+        notifyDialogListeners();
+      }
       if (previousFocus?.isConnected) {
         previousFocus.focus({ preventScroll: true });
       } else {

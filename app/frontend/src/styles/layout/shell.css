@@ -49,17 +49,23 @@
 .topbar__inner {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   min-height: var(--topbar-h);
-  padding: 0 clamp(14px, 2vw, 28px);
+  padding: 0 clamp(14px, 2vw, 24px);
 }
 
-/* The free stretch between the view title and the service status, where
-   notifications appear (measured by AppShell). */
+/* Fixed left message slot right beside the view title. */
 .topbar__notices {
   flex: 1 1 0;
   min-width: 0;
-  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.topbar__notices:has(.notification-stack) {
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
 }
 
 .topnav {
@@ -186,13 +192,63 @@
 .status {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 
 .status__pulse {
   display: inline-flex;
+}
+
+.status__runtime {
+  position: relative;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  max-width: 260px;
+  padding: 0 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+.status__runtime-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+.status__runtime-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--dur-med) var(--ease-out-expo);
+}
+
+.status__lane-meter {
+  position: relative;
+  display: inline-block;
+  width: 20px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--line-strong);
+  overflow: hidden;
+  flex: none;
+}
+
+.status__lane-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--dur-med) var(--ease-out-expo);
 }
 
 .status__queue {
@@ -225,8 +281,26 @@
   box-shadow: var(--glow);
 }
 
+.status__queue.is-open .status__lane-chip {
+  border-right-color: color-mix(in srgb, var(--accent-contrast) 28%, transparent);
+}
+
+.status__queue.is-open .status__lane-meter {
+  background: color-mix(in srgb, var(--accent-contrast) 28%, transparent);
+}
+
+.status__queue.is-open .status__lane-fill {
+  background: var(--accent-contrast);
+}
+
 .status--busy .status__dot {
   animation: blink 1.4s var(--ease) infinite;
+}
+
+@media (max-width: 1180px) {
+  .status__runtime {
+    max-width: 190px;
+  }
 }
 
 @media (max-width: 760px) {
@@ -295,9 +369,18 @@
     padding: 0 12px;
   }
 
-  .status {
-    flex: 1 1 auto;
-    justify-content: flex-end;
+  .topbar__inner:has(.notification-stack) .topbar__lead {
+    display: none;
+  }
+
+  .topbar__notices:has(.notification-stack) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .status__runtime {
+    max-width: 136px;
+    padding: 0 8px;
   }
 }
 
@@ -306,20 +389,19 @@
     display: none;
   }
 
-  .app-shell--studio .status {
-    flex: 0 0 auto;
-    margin-left: auto;
+  .status__runtime {
+    padding: 0 8px;
   }
 
   .app-shell--studio .theme-toggle {
     order: 2;
   }
 
-  .status__queue span {
+  .status__queue-label {
     display: none;
   }
 
   .status__queue {
-    padding: 0 11px;
+    padding: 0 9px;
   }
 }

@@ -100,7 +100,7 @@ export function WorkflowCanvas({
         <FileButton
           variant="secondary"
           size="compact"
-          className="workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
+          className="workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[length:var(--compact-control-font-size,var(--step-1))]"
           icon={<Upload size={13} aria-hidden="true" />}
           inputId="edit-source"
           multiple={multiRef}
@@ -231,7 +231,7 @@ export function WorkflowCanvas({
               <Button
                 id="edit-transparent-png"
                 size="compact"
-                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
+                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[length:var(--compact-control-font-size,var(--step-1))]"
                 icon={<Sparkles size={13} aria-hidden="true" />}
                 onClick={onAddTransparentPng}
               >

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationCenter } from "../src/components/NotificationCenter";
+import { StatusBar } from "../src/components/StatusBar";
 import { api } from "../src/lib/api";
 import { adjacentImageAfterDelete, cursorAfterDelete } from "../src/lib/gallery";
 import { GalleryView } from "../src/views/GalleryView";
-import type { ImageRecord } from "../src/types/api";
-import type { NotificationRecord } from "../src/hooks/useNotifications";
+import type { ImageRecord, ServiceStatus } from "../src/types/api";
+import type { HeaderAlert, NotificationRecord } from "../src/hooks/useNotifications";
 import { overlay, render } from "./harness";
 
 function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
@@ -156,6 +157,93 @@ describe("NotificationCenter", () => {
     harness.unmount();
   });
 
+  it("shows persistent system alerts, orders by severity, and expands overflow in a tray", async () => {
+    const onPause = vi.fn();
+    const onResume = vi.fn();
+    const alerts: HeaderAlert[] = [
+      { id: "sys:disk", tone: "warning", title: "Disk nearly full", description: "1.2 GB free" },
+      { id: "sys:degraded", tone: "error", title: "Degraded", description: "CUDA OOM" },
+    ];
+    const harness = render(
+      <NotificationCenter
+        notifications={[
+          { ...notice(null), id: 10, tone: "info", title: "Copied" },
+        ]}
+        alerts={alerts}
+        onDismiss={() => {}}
+        onPause={onPause}
+        onResume={onResume}
+      />,
+    );
+
+    // Timed notification takes the primary slot so action feedback stays visible,
+    // while the +2 toggle inherits the highest hidden alert severity (error).
+    expect(harness.container.querySelector(".notification__title")?.textContent).toBe("Copied");
+    const more = harness.container.querySelector<HTMLButtonElement>(".notification-stack__more");
+    expect(more?.textContent).toContain("+2");
+    expect(more?.className).toContain("is-error");
+    expect(harness.container.querySelector(".notification-stack__tray")).toBeNull();
+
+    await harness.act(async () => {
+      more?.click();
+    });
+    expect(onPause).toHaveBeenCalledWith(10);
+    const trayTitles = Array.from(
+      harness.container.querySelectorAll(".notification-stack__tray .notification__title"),
+    ).map((el) => el.textContent);
+    expect(trayTitles).toEqual(["Copied", "Degraded", "Disk nearly full"]);
+
+    await harness.act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(harness.container.querySelector(".notification-stack__tray")).toBeNull();
+    expect(onResume).toHaveBeenCalledWith(10);
+    harness.unmount();
+  });
+
+  it("shows the newest timed notification first while flagging an older error in +N", () => {
+    const harness = render(
+      <NotificationCenter
+        notifications={[
+          { ...notice(null), id: 1, tone: "error", title: "Recipe load failed" },
+          { ...notice(null), id: 2, tone: "success", title: "Image ready" },
+        ]}
+        onDismiss={() => {}}
+      />,
+    );
+
+    expect(harness.container.querySelector(".notification__title")?.textContent).toBe("Image ready");
+    const more = harness.container.querySelector(".notification-stack__more");
+    expect(more?.textContent).toContain("+1");
+    expect(more?.className).toContain("is-error");
+    harness.unmount();
+  });
+
+  it("surfaces persistent alerts directly when no timed notifications are active", () => {
+    const alerts: HeaderAlert[] = [
+      { id: "sys:disk", tone: "warning", title: "Disk nearly full", description: "2 GB left" },
+      { id: "sys:degraded", tone: "error", title: "Degraded", description: "Worker offline" },
+    ];
+    const harness = render(
+      <NotificationCenter
+        notifications={[]}
+        alerts={alerts}
+        onDismiss={() => {}}
+      />,
+    );
+
+    // Error outranks warning in the primary slot.
+    expect(harness.container.querySelector(".notification--error")).not.toBeNull();
+    expect(harness.container.querySelector(".notification__title")?.textContent).toBe("Degraded");
+    expect(harness.container.querySelector(".notification__close")).toBeNull();
+    const more = harness.container.querySelector(".notification-stack__more");
+    expect(more?.textContent).toContain("+1");
+    expect(more?.className).toContain("is-warning");
+    harness.unmount();
+  });
+
   it("marks the capsule for its closing animation", () => {
     const harness = render(
       <NotificationCenter
@@ -167,6 +255,48 @@ describe("NotificationCenter", () => {
     expect(
       harness.container.querySelector(".notification")?.className,
     ).toContain("is-collapsing");
+    harness.unmount();
+  });
+});
+
+describe("StatusBar", () => {
+  it("compresses stage progress, ETA, lane meter, and active queue count into two capsules", () => {
+    const status = {
+      ready: true,
+      state: "running",
+      stage: "[2/4] Sampling",
+      eta_seconds: 18,
+      uptime_seconds: 3600,
+      last_error: null,
+      current: { source: "submitted" },
+      queue: {
+        completed: 15,
+        total: 20,
+        pending: 5,
+      },
+    } as unknown as ServiceStatus;
+
+    const harness = render(
+      <StatusBar
+        status={status}
+        streamState="live"
+        counts={{ queued: 2, running: 1, succeeded: 4, failed: 0 }}
+        queueOpen={false}
+        onToggleQueue={() => {}}
+      />,
+    );
+
+    const runtime = harness.container.querySelector(".status__runtime");
+    expect(runtime?.textContent).toContain("2/4");
+    expect(runtime?.textContent).toContain("Sampling");
+    expect(runtime?.textContent).toContain("18s");
+    const progressFill = runtime?.querySelector<HTMLElement>(".status__runtime-progress > span");
+    expect(progressFill?.style.width).toBe("50%");
+
+    const queue = harness.container.querySelector(".status__queue");
+    expect(queue?.querySelector(".status__lane-chip")?.textContent).toContain("75%");
+    expect(queue?.querySelector<HTMLElement>(".status__lane-fill")?.style.width).toBe("75%");
+    expect(queue?.querySelector(".status__badge")?.textContent).toContain("3");
     harness.unmount();
   });
 });
