@@ -1,4 +1,4 @@
-import { LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
+import { CircleAlert, LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
@@ -111,18 +111,26 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
       onClose={onClose}
       closeLabel={t("Close")}
       closeDisabled={busy !== null}
-      className="trash-dialog"
+      className="modal--lg trash-dialog"
     >
-      <div className="trash-dialog__body">
+      <div className="modal__body">
         {error !== null && listing === null ? (
-          <p className="field__error">{errorMessage(error, locale)}</p>
-        ) : listing === null ? (
-          <p className="trash-dialog__status">
-            <LoaderCircle className="spin" size={16} aria-hidden="true" />
-            {t("Loading trash")}
+          <p className="field__error">
+            <CircleAlert size={14} aria-hidden="true" />
+            {errorMessage(error, locale)}
           </p>
+        ) : listing === null ? (
+          <div className="empty-state empty-state--compact">
+            <LoaderCircle className="spin" size={18} aria-hidden="true" />
+            <p>{t("Loading trash")}</p>
+          </div>
         ) : entries.length === 0 ? (
-          <p className="trash-dialog__status">{t("The trash is empty.")}</p>
+          <div className="empty-state empty-state--compact">
+            <span className="empty-state__icon">
+              <Trash2 size={22} aria-hidden="true" />
+            </span>
+            <p>{t("The trash is empty.")}</p>
+          </div>
         ) : (
           <>
             <div className="trash-dialog__summary">
@@ -166,7 +174,7 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
           </>
         )}
         {listing !== null && entries.length > 0 && (
-          <footer className="trash-dialog__actions">
+          <footer className="modal__footer modal__footer--divided trash-dialog__actions">
             {confirm ? (
               <>
                 <span className="trash-dialog__confirm">
@@ -197,7 +205,6 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                 >
                   {t("Empty trash")}
                 </button>
-                <span className="trash-dialog__spacer" />
                 <button
                   type="button"
                   className="button button--danger-quiet button--small"
@@ -222,7 +229,7 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                   )}
                   {count > 0
                     ? t("Restore {count}", { count: count.toLocaleString(locale) })
-                    : t("Restore")}
+                    : t("Restore selected")}
                 </button>
               </>
             )}

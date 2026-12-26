@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, LoaderCircle, Trash2 } from "lucide-react";
+import { Check, CircleAlert, Copy, KeyRound, LoaderCircle, Trash2 } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { type MessageKey, useI18n } from "../i18n";
@@ -103,21 +103,34 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       closeLabel={t("Close")}
       closeDisabled={busy}
-      className="access-tokens-modal"
+      className="modal--md access-tokens-modal"
       initialFocusRef={nameRef}
     >
-      <div className="access-tokens">
+      <div className="modal__body">
         <form className="access-tokens__form" onSubmit={(event) => void create(event)}>
-          <label htmlFor={nameId}>{t("Token name")}</label>
-          <input
-            id={nameId}
-            ref={nameRef}
-            value={name}
-            maxLength={80}
-            placeholder={t("For example: nightly batch script")}
-            onChange={(event) => setName(event.target.value)}
-          />
-          <div className="access-tokens__options">
+          <div className="field field--inline">
+            <div className="field__label-row">
+              <span className="field__label">
+                <label htmlFor={nameId}>{t("Token name")}</label>
+              </span>
+            </div>
+            <input
+              id={nameId}
+              ref={nameRef}
+              value={name}
+              maxLength={80}
+              placeholder={t("For example: nightly batch script")}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
+          <div className="field field--inline">
+            <div className="field__label-row">
+              <span className="field__label">
+                <span className="field__group-label" id={`${nameId}-scope`}>
+                  {t("Token permissions")}
+                </span>
+              </span>
+            </div>
             <SegmentedControl
               options={[
                 { id: "write", label: t("Read and write") },
@@ -127,13 +140,21 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
               onChange={setScope}
               ariaLabel={t("Token permissions")}
             />
+          </div>
+          <div className="field field--inline">
+            <div className="field__label-row">
+              <span className="field__label">
+                <label htmlFor={`${nameId}-expiry`}>{t("Token lifetime")}</label>
+              </span>
+            </div>
             <Select
+              id={`${nameId}-expiry`}
               value={expiry}
               options={EXPIRY_OPTIONS.map((option) => ({ value: option.value, label: t(option.label) }))}
               onChange={setExpiry}
-              ariaLabel={t("Token lifetime")}
-              compact
             />
+          </div>
+          <div className="modal__footer">
             <button
               type="submit"
               className="button button--primary button--small"
@@ -147,32 +168,42 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
         </form>
 
         {created && (
-          <div className="access-tokens__created" role="status">
-            <p>
-              <strong>{created.name}</strong>
-              {" · "}
-              {t("Copy this token now. It will not be shown again.")}
-            </p>
-            <div className="access-tokens__secret">
-              <code>{created.secret}</code>
-              <button type="button" className="button button--secondary button--small" onClick={() => void copy()}>
-                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                {copied ? t("Copied") : t("Copy")}
-              </button>
+          <div className="notice notice--info access-tokens__created" role="status">
+            <KeyRound size={16} aria-hidden="true" />
+            <div className="notice__body">
+              <p>
+                <strong>{created.name}</strong>
+                {" · "}
+                {t("Copy this token now. It will not be shown again.")}
+              </p>
+              <div className="access-tokens__secret">
+                <code>{created.secret}</code>
+                <button type="button" className="button button--secondary button--small" onClick={() => void copy()}>
+                  {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                  {copied ? t("Copied") : t("Copy")}
+                </button>
+              </div>
+              <small>{t("Send it in the request header: Authorization: Bearer <token>")}</small>
             </div>
-            <small>{t("Send it in the request header: Authorization: Bearer <token>")}</small>
           </div>
         )}
 
-        {error && <p className="field__error">{error}</p>}
+        {error && (
+          <p className="field__error">
+            <CircleAlert size={14} aria-hidden="true" />
+            {error}
+          </p>
+        )}
 
         {tokens === null ? (
-          <p className="access-tokens__status">
-            <LoaderCircle className="spin" size={16} aria-hidden="true" />
-            {t("Loading tokens")}
-          </p>
+          <div className="empty-state empty-state--compact">
+            <LoaderCircle className="spin" size={18} aria-hidden="true" />
+            <p>{t("Loading tokens")}</p>
+          </div>
         ) : tokens.length === 0 ? (
-          <p className="access-tokens__status">{t("No access tokens yet.")}</p>
+          <div className="empty-state empty-state--compact">
+            <p>{t("No access tokens yet.")}</p>
+          </div>
         ) : (
           <ul className="access-tokens__list" aria-label={t("Access tokens")}>
             {tokens.map((token) => (

@@ -1231,6 +1231,7 @@ export const EN_US = {
   "30 days": "30 days",
   "90 days": "90 days",
   "1 year": "1 year",
+  "Restore selected": "Restore",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;

@@ -598,32 +598,15 @@
 }
 
 
-/* Trash dialog: a selectable grid of deleted images with restore and purge. */
-.trash-dialog {
-  width: min(760px, 100%);
-}
-
-.trash-dialog__body {
-  display: grid;
-  gap: 12px;
-  padding: 14px 16px 16px;
-}
-
-.trash-dialog__status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0;
-  color: var(--muted);
-}
-
+/* Trash dialog: a selectable grid of deleted images with restore and purge.
+   The modal, footer and empty-state primitives carry the frame. */
 .trash-dialog__summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   color: var(--muted);
-  font-size: var(--step-0);
+  font-size: var(--step-1);
 }
 
 .trash-grid {
@@ -643,11 +626,17 @@
   width: 100%;
   padding: 6px;
   color: inherit;
+  font-size: var(--step-0);
   text-align: left;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.trash-card:hover:not(:disabled) {
+  border-color: var(--line-strong);
 }
 
 .trash-card img {
@@ -670,27 +659,17 @@
   white-space: nowrap;
 }
 
-.trash-card__name {
-  font-size: var(--step-0);
-}
-
 .trash-card__meta {
   color: var(--muted);
-  font-size: var(--step-0);
 }
 
-.trash-dialog__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.trash-dialog__spacer {
-  flex: 1;
+.trash-dialog__actions .text-button,
+.trash-dialog__actions > .button:first-child {
+  margin-right: auto;
 }
 
 .trash-dialog__confirm {
-  flex: 1;
+  margin-right: auto;
+  font-size: var(--step-2);
   font-weight: var(--weight-semibold);
 }

@@ -1161,7 +1161,7 @@ export const ZH_CN: Record<MessageKey, string> = {
   "The trash is empty.": "回收站是空的。",
   "{count} in trash · {size}": "回收站共 {count} 张 · {size}",
   "Trashed images": "回收站中的图像",
-  "Deleted {time}": "删除于{time}",
+  "Deleted {time}": "{time}删除",
   "Delete all {count} forever?": "彻底删除全部 {count} 张图像？",
   "Delete {count} forever?": "彻底删除 {count} 张图像？",
   "Delete forever": "彻底删除",
@@ -1194,4 +1194,5 @@ export const ZH_CN: Record<MessageKey, string> = {
   "30 days": "30 天",
   "90 days": "90 天",
   "1 year": "1 年",
+  "Restore selected": "恢复",
 };
