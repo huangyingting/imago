@@ -183,7 +183,7 @@ export function RecipeBar({
             )}
             <ChevronDown
               size={14}
-              className="recipe-picker__caret flex-none text-muted"
+              className={`recipe-picker__caret flex-none text-muted transition-transform duration-140 ease-(--ease) ${menuOpen ? "rotate-180" : ""}`}
               aria-hidden="true"
             />
             </button>
@@ -199,7 +199,7 @@ export function RecipeBar({
                 <div className="flex flex-col gap-0.5 pb-[5px] border-b border-b-line">
                   {selectedRecipe.id !== originalRecipeId && (
                     <MenuItem
-                      className="recipe-picker__action flex-auto is-accent"
+                      className="recipe-picker__action flex-auto is-accent text-accent-ink font-semibold"
                       icon={<Save size={14} aria-hidden="true" />}
                       onClick={() => void actions.saveSelectedChanges()}
                       disabled={busy || !ready}
@@ -258,7 +258,7 @@ export function RecipeBar({
                           <button
                             type="button"
                             role="menuitem"
-                            className="recipe-picker__item focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 flex items-center gap-[7px] flex-auto min-w-0 min-h-[34px] pt-[5px] pr-1.5 pb-[5px] pl-[7px] bg-transparent border-0 rounded-xs text-ink text-xs text-left cursor-pointer"
+                            className="recipe-picker__item font-[inherit] focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 flex items-center gap-[7px] flex-auto min-w-0 min-h-[34px] pt-[5px] pr-1.5 pb-[5px] pl-[7px] bg-transparent border-0 rounded-xs text-ink text-xs text-left cursor-pointer"
                             onClick={() => actions.selectRecipe(recipe.id)}
                             disabled={busy || !ready}
                           >
@@ -269,7 +269,7 @@ export function RecipeBar({
                               {isActive && <Check size={14} />}
                             </span>
                             <span className="flex flex-col min-w-0 flex-auto gap-px">
-                              <span className="recipe-picker__name flex items-center gap-1.5 min-w-0">
+                              <span className={`recipe-picker__name flex items-center gap-1.5 min-w-0 ${isActive ? "font-semibold" : "font-medium"}`}>
                                 <span className="u-truncate recipe-picker__name-text">
                                   {name}
                                 </span>
@@ -367,7 +367,7 @@ export function RecipeBar({
                   <div className="recipe-picker__builtin-row hover:bg-surface-2 focus-within:bg-surface-2 flex items-center gap-0.5 pr-1 rounded-xs">
                     <MenuItem
                       active={modeOriginalRecipe.id === selectedRecipeId}
-                      className="recipe-picker__action flex-auto"
+                      className={`recipe-picker__action flex-auto ${modeOriginalRecipe.id === selectedRecipeId ? "text-accent-ink" : ""}`.trim()}
                       icon={<RotateCcw size={14} aria-hidden="true" />}
                       onClick={() =>
                         actions.selectRecipe(modeOriginalRecipe.id)

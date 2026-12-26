@@ -15,7 +15,7 @@ function ViewLoadFailed({
   return (
     <div className="flex-1 min-h-[60vh] flex flex-col items-center justify-center gap-3 p-6 text-center" role="alert">
       <p>{t("This view could not load. Reload to get the latest version.")}</p>
-      {detail ? <p className="view-loading__detail max-w-[560px] m-0 text-muted font-mono text-xs">{detail}</p> : null}
+      {detail ? <p className="view-loading__detail max-w-[560px] m-0 text-muted font-mono text-xs wrap-break-word">{detail}</p> : null}
       <div className="flex items-center gap-2">
         <Button variant="primary" onClick={() => window.location.reload()}>
           {t("Reload")}

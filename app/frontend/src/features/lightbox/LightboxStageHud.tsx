@@ -170,7 +170,7 @@ export function LightboxStageHud({
             variant="media"
             tooltip={t("Close")}
             tooltipPlacement={hudTooltipPlacement}
-            className="image-detail__stage-btn shadow-media image-detail__stage-btn--close"
+            className="image-detail__stage-btn shadow-media active:enabled:scale-[0.92]"
             onClick={onClose}
             disabled={deleting}
             label={t("Close image detail")}
@@ -550,8 +550,10 @@ export function LightboxStageHud({
                     >
                       <button
                         type="button"
-                        className={`media-hud__chip lightbox-zoom-bar__original ${
-                          isZoomed && !fullRequested ? "is-hinted" : ""
+                        className={`media-hud__chip lightbox-zoom-bar__original border disabled:opacity-70 disabled:cursor-default ${
+                          isZoomed && !fullRequested
+                            ? "is-hinted border-[color-mix(in_srgb,var(--accent)_55%,var(--media-line))] bg-[color-mix(in_srgb,var(--accent)_16%,transparent)]"
+                            : "border-transparent"
                         }`.trim()}
                         onClick={onRequestFull}
                         disabled={fullRequested}
@@ -582,7 +584,7 @@ export function LightboxStageHud({
                     </Tooltip>
                   ) : (
                     <Tooltip label={t("Showing the original file")} placement="top">
-                      <span className="lightbox-zoom-bar__badge inline-flex items-center gap-1 h-[26px] py-0 px-2 rounded-full font-mono text-2xs font-medium leading-none whitespace-nowrap select-none is-full">
+                      <span className="lightbox-zoom-bar__badge inline-flex items-center gap-1 h-[26px] py-0 px-2 rounded-full font-mono text-2xs font-medium leading-none whitespace-nowrap select-none text-accent is-full">
                         <Check size={12} aria-hidden="true" />
                         <span>{t("Full")}</span>
                       </span>

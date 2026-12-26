@@ -162,7 +162,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
             tone="info"
             role="status"
             icon={<KeyRound size={16} aria-hidden="true" />}
-            className="access-tokens__created"
+            className="access-tokens__created [&_.notice__body]:grid [&_.notice__body]:gap-2"
           >
             <p className="m-0">
               <strong>{created.name}</strong>

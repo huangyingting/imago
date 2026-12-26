@@ -338,7 +338,7 @@ export function GenerationControls({
         </Field>
       )}
       {(fixedWorkflow || styleReferenceEnabled) && (
-        <p className="generation-settings__mode-note m-0 text-muted font-normal leading-[1.55]" role="status">
+        <p className="generation-settings__mode-note m-0 text-muted text-[var(--compact-control-font-size)] font-normal leading-[1.55]" role="status">
           {fixedWorkflow
             ? c("{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.", {
               mode: c(fixedWorkflow.label), steps,
@@ -349,10 +349,10 @@ export function GenerationControls({
         </p>
       )}
       {values.seed && values.seed !== "random" && (
-        <p className="seed-note flex items-center gap-2 py-2 px-[11px] bg-surface-2 border border-line rounded-sm text-muted text-2xs font-normal" role="status">
+        <p className="seed-note col-span-full flex items-center gap-2 py-2 px-[11px] bg-surface-2 border border-line rounded-sm text-muted text-2xs font-normal" role="status">
           <Dices size={15} aria-hidden="true" />
           <span className="u-truncate flex-1 font-mono text-2xs font-normal">{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
-          <Button variant="text" className="flex-none" onClick={onRandomizeSeed}>
+          <Button variant="text" className="flex-none font-[inherit] text-2xs font-semibold" onClick={onRandomizeSeed}>
             {c("Randomize")}
           </Button>
         </p>
@@ -362,7 +362,7 @@ export function GenerationControls({
         forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
       >
         {fixedWorkflow && (
-          <p className="generation-settings__mode-note m-0 text-muted font-normal leading-[1.55]">
+          <p className="generation-settings__mode-note m-0 text-muted text-[var(--compact-control-font-size)] font-normal leading-[1.55]">
             {c("Switch to the Standard workflow to edit these advanced controls.")}
           </p>
         )}

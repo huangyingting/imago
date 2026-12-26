@@ -128,24 +128,6 @@
   width: min(760px, calc(100vw - 32px));
 }
 
-.modal--shortcuts .modal__header {
-  padding: 15px 24px;
-}
-
-.shortcuts-row {
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-}
-
-.shortcuts-row:last-child {
-  border-bottom: 0;
-}
-
-.shortcuts-kbd {
-  box-shadow:
-    inset 0 -1px 0 var(--line),
-    0 1px 1px color-mix(in srgb, var(--ink) 6%, transparent);
-}
-
 /* ------------------------------------------------------------- skeletons */
 
 .skeleton {
@@ -366,20 +348,4 @@
     left: 50%;
     width: calc(100vw - 24px);
   }
-
-  .modal--shortcuts .modal__header {
-    padding: 14px 16px;
-  }
-
-  .shortcuts-subgrid .shortcuts-list:not(:last-child) .shortcuts-row:last-child {
-    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  }
-}
-
-/* Access tokens dialog: field, notice and empty-state primitives carry the
-   rest; these rules only lay out the secret and the token list. */
-
-.access-tokens__created .notice__body {
-  display: grid;
-  gap: 8px;
 }

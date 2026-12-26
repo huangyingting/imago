@@ -122,6 +122,7 @@ export function ReviewPanel({
         <label className="comparison-review__blind flex items-center gap-[5px] flex-none text-ink-soft text-2xs cursor-pointer">
           <input
             type="checkbox"
+            className="flex-none size-[13px] m-0 accent-accent-fill"
             checked={review.blind}
             disabled={saving}
             onChange={(event) =>
@@ -223,7 +224,7 @@ export function ReviewPanel({
                         <legend className="py-0 px-1 text-ink-soft text-2xs font-semibold">
                           {reviewVariantLabel(item, variant, locale, review.blind)}
                         </legend>
-                        <div className="comparison-review__defects">
+                        <div className="comparison-review__defects flex flex-wrap gap-[3px] min-w-0">
                           {defectTags.map((defect) => {
                             const selected =
                               caseReview.defects[variant.id]?.includes(defect) ?? false;
@@ -235,6 +236,7 @@ export function ReviewPanel({
                               >
                                 <input
                                   type="checkbox"
+                                  className="flex-none size-[13px] m-0 accent-accent-fill"
                                   checked={selected}
                                   disabled={saving}
                                   onChange={() =>
@@ -252,10 +254,10 @@ export function ReviewPanel({
                                     })
                                   }
                                 />
-                                <span>
+                                <span className="flex items-center gap-1">
                                   {defectTagLabel(defect, t)}
                                   {hardFailure && (
-                                    <small>{t("Hard failure")}</small>
+                                    <small className="text-hot text-2xs font-semibold">{t("Hard failure")}</small>
                                   )}
                                 </span>
                               </label>

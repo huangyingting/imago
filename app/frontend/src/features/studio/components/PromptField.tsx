@@ -286,7 +286,7 @@ export function PromptField({
         >
           {queueEachLine && !optionalPrompt && (
             <div
-              className="prompt-input__gutter absolute z-2 inset-px pt-3 pr-4 pb-7 pl-11 overflow-hidden pointer-events-none text-sm leading-[1.62] whitespace-pre-wrap wrap-break-word"
+              className="prompt-input__gutter font-[inherit] absolute z-2 inset-px pt-3 pr-4 pb-7 pl-11 overflow-hidden pointer-events-none text-sm leading-[1.62] whitespace-pre-wrap wrap-break-word"
               ref={gutterRef}
               aria-hidden="true"
             >
@@ -299,7 +299,7 @@ export function PromptField({
                     key={index}
                     className={`prompt-input__line relative ${isActive ? "is-active" : ""} ${isInvalid ? "is-error" : ""}`.trim()}
                   >
-                    <span className="prompt-input__line-num -left-11 top-0 absolute w-[34px] pr-1.5 text-right font-mono text-2xs tabular-nums select-none">{lineNumber}</span>
+                    <span className={`prompt-input__line-num -left-11 top-0 absolute w-[34px] pr-1.5 text-right font-mono text-2xs tabular-nums select-none ${isInvalid ? "text-hot font-semibold" : isActive ? "text-accent-ink font-semibold" : "text-muted"}`}>{lineNumber}</span>
                     <span className="invisible">
                       {line || "\u200b"}
                     </span>
@@ -352,7 +352,7 @@ export function PromptField({
               <Sparkles className="text-accent" size={12} />
               <span>{c("Try an idea")}</span>
             </span>
-            <div className="prompt-starters__list items-center gap-1.5 min-w-0 pr-4 overflow-x-auto scroll-none">
+            <div className="prompt-starters__list flex items-center gap-1.5 min-w-0 pr-4 overflow-x-auto scroll-none [mask-image:linear-gradient(to_right,black_93%,transparent)]">
               {PROMPT_STARTERS.map((starter) => {
                 const text = c(starter);
                 return (
@@ -360,7 +360,7 @@ export function PromptField({
                     key={starter}
                     size="sm"
                     variant="surface"
-                    className="prompt-starter flex-none block max-w-[280px] py-1 px-2.5 overflow-hidden"
+                    className="prompt-starter text-ellipsis flex-none block max-w-[280px] py-1 px-2.5 overflow-hidden"
                     onClick={() => onPickStarter(text)}
                   >
                     {text}
@@ -416,8 +416,8 @@ export function PromptField({
           {queueEachLine && (
             <span
               className={`prompt-queue-control__count flex-none font-mono text-2xs ${
-                promptQueueOverLimit ? "is-error" : ""
-              }`.trim()}
+                promptQueueOverLimit ? "is-error text-hot" : "text-accent-ink"
+              }`}
               role="status"
             >
               {promptQueueOverLimit

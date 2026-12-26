@@ -176,24 +176,6 @@
   container: comparison-result-media / size;
 }
 
-.comparison-grid__info-toggle {
-  color: var(--muted);
-}
-
-.comparison-grid__info-toggle:hover {
-  color: var(--accent);
-  background: transparent;
-  border-color: transparent;
-}
-
-.comparison-grid__info-toggle[aria-expanded="true"] {
-  color: var(--accent-contrast);
-}
-
-.comparison-grid__info-toggle[aria-expanded="true"] svg {
-  fill: var(--accent);
-}
-
 .comparison-grid__details {
   gap: 7px;
   padding: clamp(10px, 5cqi, 18px);
@@ -203,10 +185,6 @@
     transparent
   );
   animation: fade 0.16s var(--ease);
-}
-
-.comparison-grid__details div {
-  color: color-mix(in srgb, var(--media-ink) 72%, transparent);
 }
 
 .comparison-grid__details p {
@@ -234,14 +212,6 @@
   display: grid;
   gap: 0;
   min-width: 0;
-}
-
-.comparison-review input[type="checkbox"] {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  accent-color: var(--accent-fill);
 }
 
 .comparison-review__cases {
@@ -278,13 +248,6 @@
   min-width: 0;
 }
 
-.comparison-review__defects {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  min-width: 0;
-}
-
 .comparison-review__defects label {
   display: flex;
   align-items: center;
@@ -310,18 +273,6 @@
 .comparison-review__defects label[data-hard-failure]:has(input:checked) {
   color: var(--hot);
   background: var(--hot-soft);
-}
-
-.comparison-review__defects label > span {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.comparison-review__defects label small {
-  color: var(--hot);
-  font-size: var(--step-0);
-  font-weight: var(--weight-semibold);
 }
 
 .comparison-review__overall {
@@ -578,10 +529,7 @@
   transition: transform var(--dur-med) var(--ease-out-expo);
 }
 
-.comparison-image-viewer__stage[data-zoomed="true"] {
-  cursor: grab;
-}
-
+.comparison-image-viewer__stage[data-zoomed="true"],
 .comparison-image-viewer__stage[data-zoomed="true"]
   .comparison-image-viewer__tile {
   cursor: grab;
@@ -681,7 +629,6 @@
   left: 0;
   width: auto;
   height: var(--viewer-info-size, 180px);
-  grid-template-rows: minmax(0, 1fr) auto;
   border-top: 1px solid var(--line);
   border-left: 0;
 }
@@ -692,17 +639,6 @@
   grid-row: 2;
   border-top: 1px solid var(--line);
   border-bottom: 0;
-}
-
-.comparison-image-viewer__layout[data-info-position="bottom"]
-  .comparison-image-viewer__content {
-  grid-column: 1;
-  grid-row: 1;
-}
-
-.comparison-image-viewer__layout[data-info-position="bottom"]
-  .comparison-image-viewer__stage {
-  align-self: center;
 }
 
 .comparison-image-viewer__content {

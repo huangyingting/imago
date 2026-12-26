@@ -160,7 +160,9 @@ export function GuidanceCanvas({
 
   return (
     <section
-      className={`workflow-canvas flex flex-col gap-2.5 py-3 px-3.5 rounded-sm guidance-canvas ${dragActive ? "is-dragging" : ""}`.trim()}
+      className={`workflow-canvas flex flex-col gap-2.5 py-3 px-3.5 rounded-sm border transition-[border-color,background-color] duration-140 ease-(--ease) guidance-canvas ${
+        dragActive ? "is-dragging border-accent bg-accent-soft" : "border-line bg-surface"
+      }`}
       aria-label={c("Visual guidance")}
       {...dropHandlers}
     >
@@ -226,7 +228,7 @@ export function GuidanceCanvas({
                       <FileButton
                         variant="secondary"
                         size="compact"
-                        className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                        className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
                         disabled={styleUploadBusy}
                         onFiles={(files) => onAddStyleReference(files[0], index)}
                       >
@@ -245,7 +247,7 @@ export function GuidanceCanvas({
                 />
               ))}
               {styleReferences.length < maxStyleReferences && (
-                <label className="surface-card workflow-canvas__card p-1.5 rounded-xs workflow-canvas__card--add flex-col items-center justify-center min-h-[118px] border-dashed text-muted text-2xs text-center cursor-pointer hover:border-accent hover:bg-accent-soft hover:text-accent-ink">
+                <label className="surface-card workflow-canvas__card flex flex-col gap-1.5 flex-[0_0_132px] p-1.5 rounded-xs items-center justify-center min-h-[118px] border-dashed text-muted text-2xs text-center cursor-pointer hover:border-accent hover:bg-accent-soft hover:text-accent-ink">
                   {styleUploadBusy ? (
                     <LoaderCircle className="spin" size={16} aria-hidden="true" />
                   ) : (
@@ -282,10 +284,10 @@ export function GuidanceCanvas({
             </Dropzone>
           )}
           {styleReferences.length === 2 && (
-            <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
+            <div className="workflow-canvas__controls pt-2 border-t border-t-line flex flex-wrap items-center gap-y-2 gap-x-4">
               <Button
                 size="compact"
-                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
                 disabled={styleUploadBusy}
                 icon={<ArrowLeftRight size={13} aria-hidden="true" />}
                 onClick={onSwapStyleReferences}
@@ -319,7 +321,7 @@ export function GuidanceCanvas({
                     <FileButton
                       variant="secondary"
                       size="compact"
-                      className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                      className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
                       disabled={depthUploadBusy}
                       onFiles={(files) => onUploadDepthReference(files[0])}
                     >
@@ -357,7 +359,7 @@ export function GuidanceCanvas({
               />
             </Dropzone>
           )}
-          <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
+          <div className="workflow-canvas__controls pt-2 border-t border-t-line flex flex-wrap items-center gap-y-2 gap-x-4">
             {depthModes.length > 0 && (
               <CanvasControl htmlFor="structure-control-mode" label={c("Mode")}>
                 <Select
@@ -378,7 +380,7 @@ export function GuidanceCanvas({
                 id="structure-control-strength"
                 bare
                 className="structure-control__strength grid-cols-[minmax(0,1fr)_42px] gap-[9px]"
-                outputClassName="text-ink font-normal"
+                outputClassName="text-ink text-xs font-normal"
                 min={depthMinStrength}
                 max={depthMaxStrength}
                 step="0.05"
@@ -400,7 +402,7 @@ export function GuidanceCanvas({
 
       {mode === "relay" && (
         <>
-          <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4 workflow-canvas__controls--flush">
+          <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
             {relayModes.length > 0 && (
               <CanvasControl htmlFor="visual-relay-mode" label={c("Mode")}>
                 <Select
@@ -460,7 +462,7 @@ export function GuidanceCanvas({
             open={showPrefixes}
             onToggle={() => setPrefixesOpen((open) => !open)}
             className="studio-disclosure"
-            toggleClassName="studio-disclosure__toggle inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)]"
+            toggleClassName="studio-disclosure__toggle text-muted inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)]"
             contentClassName="studio-disclosure__content"
           >
             <div className="grid grid-cols-2 gap-2.5 pt-2">

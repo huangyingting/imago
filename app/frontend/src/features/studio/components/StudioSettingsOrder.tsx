@@ -119,7 +119,7 @@ export function StudioSettingsOrder({
         className="settings-phase-card"
         data-phase={group.phase.id}
       >
-        <div className="settings-phase-card__header flex items-center gap-[7px] py-1.5 px-2.5">
+        <div className="settings-phase-card__header flex items-center gap-[7px] py-1.5 px-2.5 bg-[color-mix(in_srgb,var(--surface-2)_70%,transparent)] border-b border-b-[color-mix(in_srgb,var(--line)_65%,transparent)]">
           <span className="inline-flex items-center justify-center py-px px-[5px] rounded-xs bg-accent-soft text-accent-ink font-mono text-2xs font-semibold leading-[1.3]" aria-hidden="true">
             {group.phase.num}
           </span>

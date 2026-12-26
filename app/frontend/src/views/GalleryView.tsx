@@ -565,7 +565,7 @@ function GalleryViewComponent({
   );
 
   return (
-    <div className="view gallery-view relative pb-6" aria-busy={loading}>
+    <div className="view gallery-view relative max-w-none pb-6" aria-busy={loading}>
       <h1 className="sr-only">{t("Gallery")}</h1>
       <GalleryToolbar
         searchRef={searchRef}

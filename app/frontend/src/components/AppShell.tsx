@@ -87,11 +87,11 @@ function Brand({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
     <Tooltip label="Imago Studio" placement="right">
       <button
         type="button"
-        className="brand hover:-translate-y-px active:scale-96 flex-col items-center gap-1 min-w-0 py-1 px-0.5 bg-transparent border-0 rounded-sm text-ink cursor-pointer flex-none"
+        className="brand group flex max-tablet:hidden hover:-translate-y-px active:scale-96 flex-col items-center gap-1 min-w-0 py-1 px-0.5 bg-transparent border-0 rounded-sm text-ink cursor-pointer flex-none transition-transform duration-(--dur-fast) ease-(--ease-spring)"
         aria-label="Imago Studio"
         onClick={() => onNavigate("studio")}
       >
-        <span className="brand__mark size-[34px] grid place-items-center rounded-sm text-accent-contrast shadow-glow flex-none" aria-hidden="true">
+        <span className="brand__mark size-[34px] grid place-items-center rounded-sm bg-[var(--accent-grad)] text-accent-contrast shadow-glow flex-none transition-[transform,box-shadow] duration-(--dur-med) ease-(--ease-spring) group-hover:scale-[1.06]" aria-hidden="true">
           <svg className="size-[19px]" width="22" height="22" viewBox="0 0 24 24" role="presentation">
             <path
               d="M7 4h3v16H7z"
@@ -179,7 +179,7 @@ function LanguageSwitch() {
       variant="soft"
       label={label}
       tooltipPlacement="right"
-      className="theme-toggle size-[34px] flex-none language-switch text-2xs font-semibold tracking-[-0.02em] leading-none"
+      className="theme-toggle size-[34px] flex-none language-switch max-tablet:hidden text-2xs font-semibold tracking-[-0.02em] leading-none"
       onClick={() => setLocale(nextLocale)}
       lang={nextLocale === "en-US" ? "en" : "zh-CN"}
     >

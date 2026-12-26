@@ -1,11 +1,5 @@
 /* ------------------------------------------------------------------- shell */
 
-/* Holds the layout while a code-split view loads on its first visit. */
-
-.view-loading__detail {
-  word-break: break-word;
-}
-
 .app-shell {
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
@@ -66,21 +60,6 @@
   flex: 1 1 0;
   min-width: 0;
   align-self: stretch;
-}
-
-.brand {
-  display: flex;
-  transition: transform var(--dur-fast) var(--ease-spring);
-}
-
-.brand__mark {
-  background: var(--accent-grad);
-  transition: transform var(--dur-med) var(--ease-spring),
-    box-shadow var(--dur-med) var(--ease-out-expo);
-}
-
-.brand:hover .brand__mark {
-  transform: scale(1.06);
 }
 
 .topnav {
@@ -202,10 +181,6 @@
   margin: 0 auto;
 }
 
-.gallery-view {
-  max-width: none;
-}
-
 /* --------------------------------------------------------------- status bar */
 
 .status {
@@ -218,22 +193,6 @@
 
 .status__pulse {
   display: inline-flex;
-}
-
-.status__stage {
-  color: var(--ink-soft);
-}
-
-.status__stage--quiet {
-  color: var(--muted);
-}
-
-.status__stage--error {
-  color: var(--hot);
-}
-
-.status__lane em {
-  font-style: normal;
 }
 
 .status__queue {
@@ -266,37 +225,8 @@
   box-shadow: var(--glow);
 }
 
-.status__badge {
-  background: var(--accent-grad);
-}
-
-.status__queue.is-open .status__badge {
-  background: color-mix(
-    in srgb,
-    var(--accent-contrast) 22%,
-    transparent
-  );
-}
-
-.status__dot {
-  background: var(--muted);
-}
-
-.status--ready .status__dot {
-  background: var(--teal);
-}
-
-.status--ready .status__dot::after {
-  content: none;
-}
-
 .status--busy .status__dot {
-  background: var(--accent);
   animation: blink 1.4s var(--ease) infinite;
-}
-
-.status--degraded .status__dot {
-  background: var(--hot);
 }
 
 @media (max-width: 760px) {
@@ -318,14 +248,6 @@
     border-top: 1px solid var(--line);
     background: var(--topbar-glass);
     backdrop-filter: blur(18px) saturate(150%);
-  }
-
-  .app-rail .brand {
-    display: none;
-  }
-
-  .app-rail__utility .language-switch {
-    display: none;
   }
 
   .topnav {

@@ -19,7 +19,7 @@ export function CanvasReferenceCard({
   onError,
 }: CanvasReferenceCardProps) {
   return (
-    <div className="surface-card workflow-canvas__card p-1.5 rounded-xs">
+    <div className="surface-card workflow-canvas__card grid gap-1.5 flex-[0_0_132px] p-1.5 rounded-xs">
       <img
         className="media-cover h-[84px] rounded-xs"
         src={src}
@@ -44,9 +44,9 @@ interface CanvasControlProps {
 /** Inline labeled control inside Studio's visual workflow / guidance toolbar. */
 export function CanvasControl({ htmlFor, label, children }: CanvasControlProps) {
   return (
-    <div className="workflow-canvas__control inline-flex items-center gap-2">
+    <div className="workflow-canvas__control inline-flex items-center gap-2 [&_.select]:min-w-[104px]">
       <label
-        className="text-ink-soft font-medium whitespace-nowrap"
+        className="text-ink-soft font-medium whitespace-nowrap text-[var(--compact-control-font-size,var(--step-1))]"
         htmlFor={htmlFor}
       >
         {label}

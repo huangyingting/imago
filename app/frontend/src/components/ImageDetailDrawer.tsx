@@ -699,11 +699,11 @@ export function ImageDetailDrawer({
           disabled={promoting}
           options={promoteOptions}
           onChange={setPromoteMode}
-          className="image-detail__promote-select max-w-[240px]"
+          className="image-detail__promote-select min-w-[140px] max-w-[240px]"
         />
         <button
           type="button"
-          className="media-btn media-btn--pill image-detail__stage-action image-detail__stage-action--accent py-0 px-2.5"
+          className="media-btn media-btn--pill h-7 py-0 px-2.5 shadow-none opacity-[0.92] hover:enabled:opacity-100 bg-[color-mix(in_srgb,var(--accent-fill)_86%,var(--media-control))] border-[color-mix(in_srgb,var(--accent)_60%,var(--media-line))] text-accent-contrast hover:enabled:bg-accent-fill hover:enabled:border-accent"
           disabled={promoting}
           onClick={async () => {
             setPromoting(true);

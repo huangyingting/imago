@@ -25,7 +25,7 @@ export function StudioDisclosure({ id, title, forceOpen = false, children }: Pro
       open={open}
       onToggle={setExpanded}
       className="studio-disclosure"
-      toggleClassName="studio-disclosure__toggle py-[5px] px-0 text-2xs font-medium min-h-[var(--compact-control-height,_28px)]"
+      toggleClassName="studio-disclosure__toggle text-muted py-[5px] px-0 text-2xs font-medium min-h-[var(--compact-control-height,_28px)]"
       contentClassName="studio-disclosure__content"
     >
       {children}

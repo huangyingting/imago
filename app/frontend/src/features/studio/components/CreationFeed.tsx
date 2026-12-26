@@ -230,7 +230,7 @@ export const CreationFeed = memo(function CreationFeed({
 
   return (
     <section className="creation-feed" aria-label={t("Recent creations")}>
-      <div className="creation-feed__bar flex items-center justify-between gap-2">
+      <div className="creation-feed__bar static pt-0 px-0 pb-1.5 bg-transparent flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-[3px] p-0.5 bg-surface border border-line rounded-full" role="group" aria-label={t("Recent creations")}>
           <Chip
             size="sm"
@@ -257,7 +257,7 @@ export const CreationFeed = memo(function CreationFeed({
           {activeJobs.length > 0 && (
             <Chip
               size="sm"
-              className="creation-feed__active-chip font-semibold"
+              className="creation-feed__active-chip font-semibold hover:bg-[color-mix(in_srgb,var(--accent-soft)_150%,transparent)] hover:-translate-y-px"
               icon={<LoaderCircle size={12} className="spin" aria-hidden="true" />}
               onClick={onOpenQueue}
             >
@@ -270,7 +270,7 @@ export const CreationFeed = memo(function CreationFeed({
             <Chip
               size="sm"
               variant="ghost"
-              className="creation-feed__gallery-link"
+              className="creation-feed__gallery-link [&_svg]:transition-transform [&_svg]:duration-(--dur-fast) [&_svg]:ease-(--ease-spring) hover:[&_svg]:translate-x-[1.5px] hover:[&_svg]:-translate-y-[1.5px]"
               onClick={() => onOpenGallery()}
             >
               <span>{t("Open gallery")}</span>
@@ -281,7 +281,7 @@ export const CreationFeed = memo(function CreationFeed({
       </div>
 
       {loading && !hasContent ? (
-        <div className="creation-feed__strip snap-x snap-proximity overflow-x-auto overflow-y-hidden items-stretch gap-2 pt-0.5 px-px pb-1 scroll-none" aria-busy="true">
+        <div className="creation-feed__strip flex overscroll-x-contain [scrollbar-width:thin] snap-x snap-proximity overflow-x-auto overflow-y-hidden items-stretch gap-2 pt-0.5 px-px pb-1 scroll-none" aria-busy="true">
           {Array.from({ length: 6 }, (_, index) => (
             <div key={index} className="creation-feed__skeleton flex-none rounded-sm border border-line" />
           ))}
@@ -296,7 +296,7 @@ export const CreationFeed = memo(function CreationFeed({
           </EmptyState>
         ) : null
       ) : (
-        <div className="creation-feed__strip snap-x snap-proximity overflow-x-auto overflow-y-hidden items-stretch gap-2 pt-0.5 px-px pb-1 scroll-none" role="list">
+        <div className="creation-feed__strip flex overscroll-x-contain [scrollbar-width:thin] snap-x snap-proximity overflow-x-auto overflow-y-hidden items-stretch gap-2 pt-0.5 px-px pb-1 scroll-none" role="list">
           {activeJobs.map((job) => {
             const running = job.state === "running";
             const stage = running && status?.state === "running" ? status.stage : null;
@@ -345,7 +345,7 @@ export const CreationFeed = memo(function CreationFeed({
                       ) : null}
                     </span>
                   </div>
-                  <span className="creation-feed__live-bar h-[3px] overflow-hidden" aria-hidden="true" />
+                  <span className="creation-feed__live-bar absolute inset-x-0 bottom-0 bg-surface-3 h-[3px] overflow-hidden" aria-hidden="true" />
                 </button>
               </article>
             );

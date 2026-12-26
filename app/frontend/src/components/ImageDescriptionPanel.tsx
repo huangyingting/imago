@@ -79,7 +79,7 @@ export function ImageDescriptionPanel({
   const picker = (
     <FileButton
       variant="secondary"
-      className="image-description__picker"
+      className={`image-description__picker aria-disabled:opacity-55 aria-disabled:cursor-progress min-h-[38px] py-2 px-3.5 gap-[7px] text-sm ${session.file ? "mt-0 max-tablet:col-span-full max-tablet:w-full" : "mt-3.5"}`}
       disabled={session.loading}
       icon={<Upload size={16} aria-hidden="true" />}
       inputRef={pickerRef}
@@ -96,7 +96,7 @@ export function ImageDescriptionPanel({
       onClose={onClose}
       closeLabel={t("Close image description")}
       size="lg"
-      className="image-description-modal w-[min(720px,_100%)] h-[min(480px,_calc(100dvh_-_32px))]"
+      className="image-description-modal w-[min(720px,_100%)] h-[min(480px,_calc(100dvh_-_32px))] [&_.modal__content]:overflow-hidden"
       initialFocusRef={pickerRef}
     >
       <div
@@ -118,7 +118,7 @@ export function ImageDescriptionPanel({
                 <ClipboardPaste size={26} aria-hidden="true" />
               </span>
               <strong className="text-base">{t("Paste an image here")}</strong>
-              <span>{t("or drop a file anywhere in this panel")}</span>
+              <span className="mt-[5px] text-muted text-xs">{t("or drop a file anywhere in this panel")}</span>
               {picker}
             </Dropzone>
           ) : (
@@ -154,7 +154,7 @@ export function ImageDescriptionPanel({
               )}
 
               {!session.loading && session.description && (
-                <div className="image-description__result">
+                <div className="image-description__result grid gap-[7px]">
                   <div className="field__label-row">
                     <label htmlFor="image-description-result">
                       {t("Reusable prompt")}
@@ -163,7 +163,7 @@ export function ImageDescriptionPanel({
                   </div>
                   <textarea
                     id="image-description-result"
-                    className="field-control"
+                    className="field-control min-h-[160px] py-[11px] px-3 leading-[1.55] bg-[color-mix(in_srgb,var(--surface)_82%,transparent)]"
                     rows={8}
                     maxLength={maxPromptLength}
                     value={session.description}
@@ -184,6 +184,7 @@ export function ImageDescriptionPanel({
                 session.file ? (
                   <Button
                     variant="text"
+                    className="text-xs"
                     icon={<RotateCcw size={14} aria-hidden="true" />}
                     onClick={onRetry}
                   >
@@ -203,6 +204,7 @@ export function ImageDescriptionPanel({
           </p>
           <Button
             variant="primary"
+            className="min-h-[38px] py-2 px-3.5 gap-[7px] text-sm max-tablet:w-full"
             disabled={!session.description.trim() || session.loading}
             icon={<Sparkles size={17} aria-hidden="true" />}
             onClick={onUse}

@@ -24,7 +24,7 @@ export function SettingsSection({
   return (
     <section
       id={id}
-      className="settings-section overflow-hidden bg-transparent rounded-none"
+      className="settings-section border-0 overflow-hidden bg-transparent rounded-none"
       aria-labelledby={`${id}-heading`}
       style={{ order: STUDIO_SECTION_ORDER[id] }}
     >

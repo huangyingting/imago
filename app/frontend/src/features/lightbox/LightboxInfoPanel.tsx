@@ -55,6 +55,9 @@ export interface LightboxInfoPanelProps {
   onRemix?: (remix: GenerationRemix) => void;
 }
 
+const DETAIL_SECTION_CLASS =
+  "image-detail__section min-h-0 flex-none bg-[color-mix(in_srgb,var(--control-surface)_92%,transparent)] border border-line rounded-sm overflow-hidden";
+
 export function LightboxInfoPanel({
   image,
   imageRevision,
@@ -93,7 +96,7 @@ export function LightboxInfoPanel({
       aria-hidden={!infoOpen || undefined}
       inert={!infoOpen || undefined}
     >
-      <div className="image-detail__drawer-inner grid h-full min-h-0 min-w-0">
+      <div className="image-detail__drawer-inner grid size-full min-h-0 min-w-0">
         {isMobile && (
           <button
             type="button"
@@ -104,7 +107,10 @@ export function LightboxInfoPanel({
             onPointerUp={onSheetHandlePointerUp}
             onPointerCancel={onSheetHandlePointerCancel}
           >
-            <span className="image-detail__sheet-pill" aria-hidden="true" />
+            <span
+              className="w-[38px] h-1 rounded-full bg-[color-mix(in_srgb,var(--ink)_26%,transparent)]"
+              aria-hidden="true"
+            />
           </button>
         )}
         <header className="image-detail__head">
@@ -132,7 +138,7 @@ export function LightboxInfoPanel({
             icon={<ImageIcon size={15} aria-hidden="true" />}
             open={openSections.has("information")}
             onToggle={(next) => onSetSectionOpen("information", next)}
-            className="image-detail__section image-information"
+            className={`${DETAIL_SECTION_CLASS} image-information`}
             toggleClassName="image-detail__section-head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
             contentClassName="image-detail__section-content scroll-thin image-information__content"
           >
@@ -251,7 +257,7 @@ export function LightboxInfoPanel({
             icon={<MessageSquareText size={15} aria-hidden="true" />}
             open={openSections.has("prompt")}
             onToggle={(next) => onSetSectionOpen("prompt", next)}
-            className="image-detail__section prompt-panel"
+            className={`${DETAIL_SECTION_CLASS} prompt-panel`}
             headerClassName="prompt-panel__bar"
             toggleClassName="prompt-panel__head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
             contentClassName="image-detail__section-content scroll-thin prompt-panel__content grid p-2.5 max-tablet:p-[9px] content-start gap-2 border-t border-t-line"
@@ -393,7 +399,7 @@ export function LightboxInfoPanel({
             icon={<FileJson2 size={15} aria-hidden="true" />}
             open={openSections.has("raw")}
             onToggle={(next) => onSetSectionOpen("raw", next)}
-            className="image-detail__section raw-metadata"
+            className={`${DETAIL_SECTION_CLASS} raw-metadata`}
             toggleClassName="image-detail__section-head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
             contentClassName="image-detail__section-content scroll-thin raw-metadata__content bg-surface border-t border-t-line"
           >

@@ -598,7 +598,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
         onDoubleClick={handleDoubleClick}
       >
         <div
-          className={`viewer ${previewLoaded ? "is-preview-ready" : ""} ${
+          className={`viewer relative size-full min-h-0 ${previewLoaded ? "is-preview-ready" : ""} ${
             fullLoaded ? "is-full-ready" : ""
           }`}
           aria-busy={
@@ -608,7 +608,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
         >
           <div className="viewer__frame relative w-full h-full overflow-clip">
             <div
-              className={`viewer__canvas origin-center will-change-transform size-full absolute inset-0 ${animatedZoom ? "is-animated" : ""}`.trim()}
+              className={`viewer__canvas origin-center will-change-transform size-full absolute inset-0 ${animatedZoom ? "is-animated transition-transform duration-[220ms] ease-[var(--ease-out-expo)]" : ""}`.trim()}
               style={{
                 transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
               }}
@@ -654,7 +654,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
             </div>
 
             {previewFailed && !fullLoaded && (
-              <div className="viewer__error -translate-x-1/2 -translate-y-1/2 absolute z-3 grid justify-items-center gap-2.5 min-w-[min(280px,_calc(100%_-_32px))] p-4 text-ink text-center border border-line rounded-md shadow-lg" role="alert" data-lightbox-hud="true">
+              <div className="viewer__error top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 absolute z-3 grid justify-items-center gap-2.5 min-w-[min(280px,_calc(100%_-_32px))] p-4 bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] text-ink text-center border border-line rounded-md shadow-lg" role="alert" data-lightbox-hud="true">
                 <CircleAlert size={22} aria-hidden="true" />
                 <p className="m-0">{t("Could not load image preview")}</p>
                 <Button

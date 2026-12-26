@@ -622,7 +622,7 @@ export function RedrawInspector({ editor }: { editor: RedrawEditorState }) {
             title={t("Redraw parameters")}
             open={showAdvanced}
             onToggle={setShowAdvanced}
-            toggleClassName="studio-disclosure__toggle py-[5px] px-0 text-2xs font-medium min-h-[var(--compact-control-height,_28px)] u-eyebrow redraw-editor__accordion hover:text-ink"
+            toggleClassName="studio-disclosure__toggle text-muted py-[5px] px-0 text-2xs font-medium min-h-[var(--compact-control-height,_28px)] u-eyebrow redraw-editor__accordion hover:text-ink"
             contentClassName="studio-disclosure__content gap-2 pt-2"
           >
               <div className="grid grid-cols-[minmax(0,1fr)_118px] items-center gap-2.5">

@@ -71,7 +71,7 @@ export function RecipeDialogs({
           className="recipe-switch-modal w-[min(480px,_100%)]"
           initialFocusRef={focus.nameRef}
         >
-          <div className="modal__body recipe-editor-dialog gap-3">
+          <div className="modal__body recipe-editor-dialog p-3.5 gap-3">
             <Field
               id="recipe-name"
               label={text("Recipe name")}
@@ -80,6 +80,7 @@ export function RecipeDialogs({
               <input
                 id="recipe-name"
                 ref={focus.nameRef}
+                className="min-h-[38px] py-[7px] px-2.5 bg-surface aria-[invalid=true]:border-hot"
                 value={state.name}
                 maxLength={80}
                 onChange={(event) => actions.changeName(event.target.value)}
@@ -97,6 +98,7 @@ export function RecipeDialogs({
             >
               <input
                 id="recipe-description"
+                className="min-h-[38px] py-[7px] px-2.5 bg-surface aria-[invalid=true]:border-hot"
                 value={state.description}
                 maxLength={280}
                 disabled={state.busy}
@@ -145,7 +147,7 @@ export function RecipeDialogs({
           busy={state.busy}
           confirmDisabled={!state.ready}
           className="recipe-switch-modal w-[min(480px,_100%)]"
-          bodyClassName="recipe-switch-dialog gap-3"
+          bodyClassName="recipe-switch-dialog p-3.5 gap-3"
           actionsClassName="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions max-tablet:grid max-tablet:grid-cols-1"
           cancelButtonRef={focus.managementCancelRef}
         >

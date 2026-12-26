@@ -113,7 +113,7 @@ export const ResultGrid = memo(function ResultGrid({
                           {" · "}
                           {promptLabel(item.prompt, locale)}
                         </strong>
-                        <div className="flex justify-center gap-y-1 gap-x-[9px] flex-wrap font-mono text-2xs">
+                        <div className="flex justify-center gap-y-1 gap-x-[9px] flex-wrap font-mono text-2xs text-[color-mix(in_srgb,var(--media-ink)_72%,transparent)]">
                           {item.trigger && !(review.blind && hasBlindOrder(item)) && (
                             <span>{item.trigger}</span>
                           )}
@@ -185,7 +185,11 @@ export const ResultGrid = memo(function ResultGrid({
                     <IconButton
                       variant="quiet"
                       size="xs"
-                      className="comparison-grid__info-toggle focus-visible:outline-accent focus-visible:outline-offset-2 size-5 flex-none"
+                      className={`comparison-grid__info-toggle focus-visible:outline-accent focus-visible:outline-offset-2 size-5 flex-none ${
+                        detailsOpen
+                          ? "text-accent-contrast [&_svg]:fill-accent"
+                          : "text-muted hover:text-accent hover:bg-transparent hover:border-transparent"
+                      }`}
                       tooltipPlacement="top"
                       label={detailsLabel}
                       aria-expanded={detailsOpen}

@@ -205,28 +205,9 @@
   background: color-mix(in srgb, var(--hot) 16%, transparent);
 }
 
-.image-detail__stage-action {
-  height: 34px;
-  opacity: 0.92;
-  box-shadow: var(--media-shadow);
-}
-
-.image-detail__stage-action:hover:not(:disabled) {
-  opacity: 1;
-}
-
-.image-detail__stage-action--accent {
-  background: color-mix(in srgb, var(--accent-fill) 86%, var(--media-control));
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--media-line));
-  color: var(--accent-contrast);
-}
-
-.image-detail__stage-action--accent:hover:not(:disabled) {
-  background: var(--accent-fill);
-  border-color: var(--accent);
-}
-
 .image-detail__stage-btn {
+  width: 36px;
+  height: 36px;
   opacity: 0.78;
 }
 
@@ -235,18 +216,9 @@
   opacity: 1;
 }
 
-.image-detail__stage-btn--close {
-  width: 36px;
-  height: 36px;
-}
-
 .image-detail__more-menu {
   bottom: 0;
   right: calc(100% + 10px);
-}
-
-.image-detail__stage-promote .image-detail__promote-select {
-  min-width: 140px;
 }
 
 .image-detail__stage-promote .image-detail__promote-select .select__trigger {
@@ -258,11 +230,6 @@
   background: color-mix(in srgb, var(--media-canvas) 65%, transparent);
   color: var(--media-ink);
   font-size: var(--step-0);
-}
-
-.image-detail__stage-promote .image-detail__stage-action {
-  height: 28px;
-  box-shadow: none;
 }
 
 /* On desktop, shift the right vertical rail and recenter the bottom dock
@@ -297,28 +264,6 @@
   transform: translateX(1px);
 }
 
-.lightbox-zoom-bar__original {
-  border: 1px solid transparent;
-}
-
-.lightbox-zoom-bar__original.is-hinted {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--media-line));
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-}
-
-.lightbox-zoom-bar__original:disabled {
-  opacity: 0.7;
-  cursor: default;
-}
-
-.lightbox-zoom-bar__badge {
-  color: var(--media-ink);
-}
-
-.lightbox-zoom-bar__badge.is-full {
-  color: var(--accent);
-}
-
 .lightbox-filmstrip {
   pointer-events: auto;
   max-width: min(100%, 760px);
@@ -347,23 +292,13 @@
   transform: scale(1.06);
 }
 
-.viewer {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-
-.viewer__canvas.is-animated {
-  transition: transform 0.22s var(--ease-out-expo);
-}
-
 .viewer__layer {
   object-fit: contain;
   transition: opacity 0.35s var(--ease);
 }
 
-.viewer__layer--preview {
+.viewer__layer--preview,
+.viewer__layer--full {
   opacity: 0;
 }
 
@@ -373,10 +308,6 @@
   filter: blur(18px);
   transform: none;
   opacity: 0.55;
-}
-
-.viewer__layer--full {
-  opacity: 0;
 }
 
 .viewer__layer--preview.is-loaded,
@@ -389,15 +320,7 @@
   opacity: 0;
 }
 
-.viewer__error {
-  inset: 50% auto auto 50%;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-}
-
-.image-detail__sheet-scrim {
-  display: none;
-}
-
+.image-detail__sheet-scrim,
 .image-detail__sheet-handle {
   display: none;
 }
@@ -437,7 +360,6 @@
 
 .image-detail__drawer-inner {
   grid-template-rows: auto minmax(0, 1fr);
-  width: 100%;
 }
 
 .image-detail__scroll {
@@ -450,15 +372,6 @@
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
-}
-
-.image-detail__section {
-  min-height: 0;
-  flex: 0 0 auto;
-  background: color-mix(in srgb, var(--control-surface) 92%, transparent);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
 }
 
 .image-detail__section.is-open {
@@ -494,16 +407,8 @@
   padding-right: 5px;
 }
 
-.image-detail__stage-btn:active:not(:disabled) {
-  transform: scale(0.92);
-}
-
 @media (max-width: 760px),
   (hover: none) and (max-height: 500px) {
-  .image-detail__stage {
-    padding: 0;
-  }
-
   .image-detail__stage .viewer__frame {
     transition: height 0.28s var(--ease-out-expo);
   }
@@ -554,7 +459,6 @@
 
   .image-detail__drawer-inner {
     grid-template-rows: auto auto minmax(0, 1fr);
-    width: 100%;
   }
 
   .image-detail__sheet-handle {
@@ -568,13 +472,6 @@
     background: transparent;
     cursor: pointer;
     touch-action: none;
-  }
-
-  .image-detail__sheet-pill {
-    width: 38px;
-    height: 4px;
-    border-radius: var(--radius-pill);
-    background: color-mix(in srgb, var(--ink) 26%, transparent);
   }
 
   .image-detail__head {

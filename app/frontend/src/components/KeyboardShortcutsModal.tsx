@@ -49,12 +49,25 @@ const VIEWER_GROUP: ShortcutGroup = {
   ],
 };
 
-function ShortcutList({ items }: { items: ShortcutItem[] }) {
+function ShortcutList({
+  items,
+  continueOnMobile = false,
+}: {
+  items: ShortcutItem[];
+  continueOnMobile?: boolean;
+}) {
   const { t } = useI18n();
   return (
     <dl className="shortcuts-list grid gap-0 m-0">
       {items.map((item) => (
-        <div className="shortcuts-row flex items-center justify-between gap-4 min-h-[38px] py-1.5 px-0.5" key={item.label}>
+        <div
+          className={`shortcuts-row flex items-center justify-between gap-4 min-h-[38px] py-1.5 px-0.5 border-b border-b-[color-mix(in_srgb,var(--line)_70%,transparent)] last:border-b-0 ${
+            continueOnMobile
+              ? "max-tablet:last:border-b max-tablet:last:border-b-[color-mix(in_srgb,var(--line)_70%,transparent)]"
+              : ""
+          }`.trim()}
+          key={item.label}
+        >
           <dt className="min-w-0 text-sm text-ink leading-[1.35]">{t(item.label)}</dt>
           <dd className="inline-flex items-center gap-[5px] m-0 flex-none">
             {item.keys.map((key, index) => (
@@ -64,7 +77,7 @@ function ShortcutList({ items }: { items: ShortcutItem[] }) {
                     +
                   </span>
                 )}
-                <kbd className="shortcuts-kbd inline-flex items-center justify-center min-w-6 h-6 py-0 px-[7px] border border-line-strong rounded-xs bg-surface-2 text-ink font-mono text-2xs font-medium leading-none">
+                <kbd className="shortcuts-kbd inline-flex items-center justify-center min-w-6 h-6 py-0 px-[7px] border border-line-strong rounded-xs bg-surface-2 text-ink font-mono text-2xs font-medium leading-none shadow-[inset_0_-1px_0_var(--line),0_1px_1px_color-mix(in_srgb,var(--ink)_6%,transparent)]">
                   {key === "Click" ? t("Click") : key}
                 </kbd>
               </span>
@@ -101,7 +114,7 @@ export function KeyboardShortcutsModal({
       title={t("Keyboard shortcuts")}
       onClose={onClose}
       closeLabel={t("Close")}
-      className="modal--shortcuts"
+      className="modal--shortcuts [&_.modal__header]:py-[15px] [&_.modal__header]:px-6 max-tablet:[&_.modal__header]:py-3.5 max-tablet:[&_.modal__header]:px-4"
     >
       <div className="grid gap-6 pt-5 px-6 pb-6 max-tablet:gap-5 max-tablet:p-4">
         <div className="shortcuts-top-grid grid grid-cols-2 gap-y-5 gap-x-9 items-start max-tablet:grid-cols-1">
@@ -117,7 +130,11 @@ export function KeyboardShortcutsModal({
           <h3 className="m-0 pb-[7px] border-b border-b-line text-xs font-semibold text-muted uppercase tracking-[0.05em]">{t(VIEWER_GROUP.title)}</h3>
           <div className="shortcuts-subgrid grid grid-cols-2 gap-y-5 gap-x-9 items-start max-tablet:grid-cols-1 max-tablet:gap-0">
             {viewerColumns.map((columnItems, index) => (
-              <ShortcutList items={columnItems} key={index} />
+              <ShortcutList
+                items={columnItems}
+                continueOnMobile={index < viewerColumns.length - 1}
+                key={index}
+              />
             ))}
           </div>
         </section>

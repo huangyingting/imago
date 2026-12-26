@@ -791,14 +791,6 @@ textarea.field-control {
   pointer-events: none;
 }
 
-.prompt-queue-control__count {
-  color: var(--accent-ink);
-}
-
-.prompt-queue-control__count.is-error {
-  color: var(--hot);
-}
-
 /* ----------------------------------------------------------- search input */
 
 .search-input {

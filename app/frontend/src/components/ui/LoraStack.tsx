@@ -53,7 +53,7 @@ export function LoraStack({
   if (variant === "slider") {
     return (
       <div
-        className={`lora-stack ${className}`.trim()}
+        className={`lora-stack grid gap-1.5 ${className}`.trim()}
         id={id}
         role="group"
         aria-label={ariaLabel}
@@ -73,7 +73,7 @@ export function LoraStack({
             <div className="contents">
               <Tooltip label={item.tooltip ?? item.label} placement="top">
                 <span
-                  className={`u-truncate lora-row__name flex-1 ${item.showInfoIcon ? "lora-row__name--hint inline-flex items-center gap-1.5" : ""}`.trim()}
+                  className={`u-truncate lora-row__name text-2xs font-medium flex-1 ${item.showInfoIcon ? "cursor-help inline-flex items-center gap-1.5" : ""}`.trim()}
                   tabIndex={0}
                   aria-label={item.tooltipAriaLabel}
                 >

@@ -72,7 +72,9 @@ export function WorkflowCanvas({
 
   return (
     <section
-      className={`workflow-canvas flex flex-col gap-2.5 py-3 px-3.5 rounded-sm ${isCutout ? "flex-1 min-h-[300px]" : ""} ${dragActive ? "is-dragging" : ""}`.trim()}
+      className={`workflow-canvas flex flex-col gap-2.5 py-3 px-3.5 rounded-sm border transition-[border-color,background-color] duration-140 ease-(--ease) ${
+        dragActive ? "is-dragging border-accent bg-accent-soft" : "border-line bg-surface"
+      } ${isCutout ? "flex-1 min-h-[300px]" : ""}`.trim()}
       aria-label={c(isCutout ? "Remove background" : "Image editing")}
       {...dropHandlers}
     >
@@ -98,7 +100,7 @@ export function WorkflowCanvas({
         <FileButton
           variant="secondary"
           size="compact"
-          className="workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)]"
+          className="workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
           icon={<Upload size={13} aria-hidden="true" />}
           inputId="edit-source"
           multiple={multiRef}
@@ -140,10 +142,10 @@ export function WorkflowCanvas({
             </IconButton>
           </div>
         ) : (
-          <Dropzone as="label" htmlFor="edit-source" className="workflow-canvas__dropzone">
+          <Dropzone as="label" htmlFor="edit-source" className="workflow-canvas__dropzone flex-1 min-h-[200px] p-6">
             <Upload size={22} aria-hidden="true" />
             <strong className="text-ink text-sm font-semibold">{c("Upload image")}</strong>
-            <span className="text-xs leading-[1.5]">
+            <span className="max-w-[440px] text-xs leading-[1.5]">
               {c(
                 "Upload a source image to extract its subject onto a transparent PNG background. Prompt is optional.",
               )}
@@ -163,7 +165,7 @@ export function WorkflowCanvas({
                   {multiRef && (
                     <Button
                       size="compact"
-                      className="workflow-canvas__chip min-h-5.5 h-5.5 py-0 px-1.5 text-2xs"
+                      className="workflow-canvas__chip border-line-strong text-ink min-h-5.5 h-5.5 py-0 px-1.5 text-2xs"
                       onClick={() => onInsertTag(`<image${index + 1}>`)}
                     >
                       {c("Insert")}
@@ -193,7 +195,7 @@ export function WorkflowCanvas({
         </Dropzone>
       )}
 
-      <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
+      <div className="workflow-canvas__controls pt-2 border-t border-t-line flex flex-wrap items-center gap-y-2 gap-x-4">
         {supportsSizing && (
           <>
             {referenceResolution && (
@@ -229,7 +231,7 @@ export function WorkflowCanvas({
               <Button
                 id="edit-transparent-png"
                 size="compact"
-                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
+                className="workflow-canvas__action-chip h-[var(--compact-control-height,_28px)] border-line-strong text-ink text-[var(--compact-control-font-size,var(--step-1))]"
                 icon={<Sparkles size={13} aria-hidden="true" />}
                 onClick={onAddTransparentPng}
               >
@@ -242,7 +244,7 @@ export function WorkflowCanvas({
           <Field id="edit-mask" label={c("Mask")} inline error={maskError}>
             <ImageFileInput
               id="edit-mask"
-              className="structure-control__file w-full disabled:opacity-65"
+              className="structure-control__file w-full text-muted font-[inherit] text-xs disabled:opacity-65 disabled:cursor-progress"
               onFiles={onUploadMask}
             />
           </Field>

@@ -948,7 +948,7 @@ function CreateViewComponent({
   );
 
   return (
-    <div className="view create-view relative w-full h-[calc(_100dvh_-_var(--topbar-h)_-_var(--studio-main-pad,_var(--main-pad))_*_2_)] min-h-[440px] max-desktop:h-auto max-desktop:min-h-[calc(_100dvh_-_var(--topbar-h)_-_var(--studio-main-pad,_var(--main-pad))_*_2_)] max-tablet:h-auto max-tablet:min-h-[calc(100dvh_-_var(--topbar-h)_-_68px)]">
+    <div className="view create-view max-w-none mx-auto flex flex-col relative w-full h-[calc(_100dvh_-_var(--topbar-h)_-_var(--studio-main-pad,_var(--main-pad))_*_2_)] min-h-[440px] max-desktop:h-auto max-desktop:min-h-[calc(_100dvh_-_var(--topbar-h)_-_var(--studio-main-pad,_var(--main-pad))_*_2_)] max-tablet:h-auto max-tablet:min-h-[calc(100dvh_-_var(--topbar-h)_-_68px)]">
       <h1 className="sr-only">{c("Studio")}</h1>
       <StudioWorkbench
         formRef={formRef}

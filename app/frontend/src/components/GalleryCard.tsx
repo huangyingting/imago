@@ -115,7 +115,11 @@ export const GalleryCard = memo(function GalleryCard({
           variant="media"
           size="sm"
           tooltip={false}
-          className={`gallery-card__check top-2 right-2 size-6 absolute z-2 rounded-sm ${selected ? "is-on" : ""} ${selectable ? "is-visible" : ""}`.trim()}
+          className={`gallery-card__check top-2 right-2 size-6 absolute z-2 rounded-sm border-[1.5px] text-accent-contrast hover:scale-[1.04] ${
+            selected
+              ? "is-on bg-accent border-accent"
+              : "border-media-line-strong hover:border-media-ink"
+          } ${selectable ? "is-visible" : ""}`.trim()}
           onClick={(event) => {
             event.stopPropagation();
             onQuickSelect(image.id, event.shiftKey);
@@ -163,7 +167,7 @@ export const GalleryCard = memo(function GalleryCard({
         variant="media"
         size="sm"
         tooltip={false}
-        className={`media-btn--fav gallery-card__favorite ${favorite ? "is-on" : ""}`.trim()}
+        className={`media-btn--fav gallery-card__favorite hover:scale-110 active:scale-[0.88] ${favorite ? "is-on" : ""}`.trim()}
         onClick={() => onToggleFavorite(image)}
         disabled={favoritePending}
         aria-busy={favoritePending}

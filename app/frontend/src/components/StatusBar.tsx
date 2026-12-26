@@ -51,7 +51,18 @@ export function StatusBar({
       aria-label={t("Service status")}
     >
       <span className="status__pulse items-center gap-[7px] ml-auto py-1 px-[7px] flex-none max-tablet:pt-[5px] max-tablet:pr-[11px] max-tablet:pb-[5px] max-tablet:pl-2.5 max-mobile:p-0 max-mobile:bg-transparent max-mobile:border-transparent">
-        <span className="status__dot size-[9px] relative rounded-full flex-none" aria-hidden="true" />
+        <span
+          className={`status__dot size-[9px] relative rounded-full flex-none ${
+            service.tone === "ready"
+              ? "bg-teal"
+              : service.tone === "busy"
+                ? "bg-accent"
+                : service.tone === "degraded"
+                  ? "bg-hot"
+                  : "bg-muted"
+          }`}
+          aria-hidden="true"
+        />
         <span className="text-sm font-semibold whitespace-nowrap max-tablet:text-xs max-mobile:hidden">{service.label}</span>
         <Tooltip
           label={
@@ -79,26 +90,26 @@ export function StatusBar({
       <span className="flex items-center justify-end min-w-0 overflow-hidden flex-auto -order-1 max-tablet:hidden" aria-live="polite">
         {degraded ? (
           <Tooltip label={status?.last_error ?? ""} placement="bottom">
-            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs status__stage--error">
+            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-hot">
               <CircleAlert className="flex-none" size={12} aria-hidden="true" />
               <span className="u-truncate">{status?.last_error}</span>
             </span>
           </Tooltip>
         ) : stage ? (
           <Tooltip label={stage} placement="bottom">
-            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs">
+            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-ink-soft">
               <Activity className="flex-none" size={12} aria-hidden="true" />
               <span className="u-truncate">{stage}{status?.current?.source === "submitted" && status.eta_seconds != null ? ` · ${t("Estimated remaining")} ${formatDuration(status.eta_seconds, locale)}` : ""}</span>
             </span>
           </Tooltip>
         ) : uptime ? (
-          <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs status__stage--quiet">
+          <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-muted">
             <span className="u-truncate">{t("Up {duration}", { duration: uptime })}</span>
           </span>
         ) : null}
       </span>
 
-      {diskWarning && <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs status__stage--error"><CircleAlert className="flex-none" size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
+      {diskWarning && <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs text-hot"><CircleAlert className="flex-none" size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
       {lane && (
         <span className="status__lane inline-flex items-center gap-1.5 text-muted font-mono text-2xs tracking-[0.04em] whitespace-nowrap flex-none max-desktop:hidden">
           <span>
@@ -116,7 +127,7 @@ export function StatusBar({
               </span>
             </>
           )}
-          <em className="py-0.5 px-[7px] bg-accent-soft rounded-full text-accent font-semibold">{lane.percent === null ? "∞" : `${lane.percent}%`}</em>
+          <em className="not-italic py-0.5 px-[7px] bg-accent-soft rounded-full text-accent font-semibold">{lane.percent === null ? "∞" : `${lane.percent}%`}</em>
         </span>
       )}
 
@@ -141,7 +152,13 @@ export function StatusBar({
           <ListTodo size={15} aria-hidden="true" />
           <span>{t("Queue")}</span>
           {active > 0 && (
-            <span className="status__badge grid place-items-center min-w-[19px] h-[19px] py-0 px-1.5 rounded-full text-accent-contrast font-mono text-2xs font-semibold">
+            <span
+              className={`status__badge grid place-items-center min-w-[19px] h-[19px] py-0 px-1.5 rounded-full text-accent-contrast font-mono text-2xs font-semibold ${
+                queueOpen
+                  ? "bg-[color-mix(in_srgb,var(--accent-contrast)_22%,transparent)]"
+                  : "bg-[var(--accent-grad)]"
+              }`}
+            >
               <span aria-hidden="true">{active}</span>
               <span className="sr-only">
                 {t("{count} active jobs", { count: active })}

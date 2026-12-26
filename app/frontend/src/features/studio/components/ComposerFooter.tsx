@@ -101,7 +101,7 @@ export function ComposerFooter({
               id="inspector-toggle"
               variant="secondary"
               active={inspectorOpen}
-              className="button--parameters"
+              className={`min-h-8 [&_svg]:transition-transform [&_svg]:duration-(--dur-med) [&_svg]:ease-(--ease-spring) ${inspectorOpen ? "[&_svg]:rotate-90" : ""}`.trim()}
               aria-expanded={inspectorOpen}
               aria-controls="composer-inspector"
               icon={<SlidersHorizontal size={15} aria-hidden="true" />}

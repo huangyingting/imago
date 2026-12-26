@@ -237,7 +237,7 @@ export function StudioCanvasDock({
     <section className="composer__canvas">
       <div className="composer__dock">
         {initialRemix && (
-          <div className="composer__remix flex items-start gap-2.5 pt-1 pr-0 pb-1 pl-2.5 flex-none text-ink" role="status">
+          <div className="composer__remix border-l-2 border-l-accent flex items-start gap-2.5 pt-1 pr-0 pb-1 pl-2.5 flex-none text-ink" role="status">
             <Sparkles className="flex-none mt-px text-accent-ink" size={17} aria-hidden="true" />
             <div className="grid gap-0.5 min-w-0">
               <strong className="u-truncate text-sm">
@@ -446,7 +446,7 @@ export function StudioCanvasDock({
         {!inspectorOpen && collapsedSummaryText && (
           <Chip
             variant="surface"
-            className="composer__summary-strip self-start max-w-full py-[5px] px-2.5"
+            className="composer__summary-strip text-ink-soft self-start max-w-full py-[5px] px-2.5"
             icon={<SlidersHorizontal className="flex-none text-accent-ink" size={13} aria-hidden="true" />}
             onClick={toggleInspector}
             aria-controls="composer-inspector"

@@ -241,8 +241,8 @@ export function StudioInspectorRail({
       aria-label={c("Generation settings")}
       aria-hidden={!inspectorOpen || promptExpanded || undefined}
     >
-      <div className="inspector-heading flex items-center justify-between gap-y-2 gap-x-2.5 py-2 px-3 border-b border-b-line flex-none max-desktop:px-3">
-        <h2 className="text-sm font-semibold">{c("Parameters")}</h2>
+      <div className="inspector-heading flex items-center justify-between gap-y-2 gap-x-2.5 py-2 px-3 bg-[color-mix(in_srgb,var(--surface-2)_55%,var(--panel-surface))] border-b border-b-line flex-none max-desktop:px-3">
+        <h2 className="text-sm font-semibold tracking-normal">{c("Parameters")}</h2>
         <div className="inline-flex items-center gap-1.5 ml-auto">
           <Button
             variant="text"
@@ -403,7 +403,7 @@ export function StudioInspectorRail({
       )}
 
       <div className="composer__rail-scroll">
-        <div id="advanced-controls">
+        <div id="advanced-controls" className="grid gap-2.5">
           <StudioSettingsOrder
             text={c}
             activeTab={effectiveParamTab}

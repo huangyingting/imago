@@ -78,33 +78,12 @@
   opacity: 0;
 }
 
-.gallery-card__favorite:hover {
-  transform: scale(1.1);
-}
-
-.gallery-card__favorite:active {
-  transform: scale(0.88);
-}
-
-.gallery-card__check {
-  border-width: 1.5px;
-  border-color: var(--media-line-strong);
-  color: var(--accent-contrast);
+.gallery-card__check,
+.gallery-card__quick {
   opacity: 0;
-}
-
-.gallery-card__check:hover {
-  border-color: var(--media-ink);
-  transform: scale(1.04);
-}
-
-.gallery-card__check.is-on {
-  background: var(--accent);
-  border-color: var(--accent);
 }
 
 .gallery-card__quick {
-  opacity: 0;
   transition: opacity 0.16s var(--ease);
 }
 
