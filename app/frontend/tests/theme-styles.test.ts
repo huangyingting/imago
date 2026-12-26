@@ -281,13 +281,18 @@ describe("shared theme styles", () => {
     expect(mediaRule).toContain("background: var(--media-canvas)");
   });
 
-  it("keeps notifications in the lower-left away from right-side panels", () => {
+  it("drops notifications into the free stretch of the top bar, clear of every control", () => {
     expect(styles).toMatch(
-      /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*left:[^;]+;[^}]*bottom:[^;]+;[^}]*width:\s*min\(370px,\s*calc\(100vw - 24px\)\)/s,
+      /\.notification-stack\s*\{[^}]*position:\s*fixed;[^}]*top:\s*calc\(\(var\(--topbar-h\) - var\(--notification-dot-size\)\) \/ 2\);[^}]*left:\s*var\(--notice-gap-center,[^;]+;[^}]*justify-items:\s*center;[^}]*width:\s*min\(420px,\s*calc\(var\(--notice-gap-width,[^;]+;[^}]*transform:\s*translateX\(-50%\)/s,
     );
-    expect(
-      styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1],
-    ).not.toMatch(/\bright:/);
+    expect(styles).toMatch(
+      /:root\[data-notice-gap="below"\] \.notification-stack\s*\{[^}]*top:\s*calc\(var\(--topbar-h\) \+ 8px\)/s,
+    );
+    expect(styles).toMatch(/\.topbar__notices\s*\{[^}]*flex:\s*1 1 0/s);
+    const stack = styles.match(/\.notification-stack\s*\{([^}]+)\}/)?.[1];
+    expect(stack).not.toMatch(/\bbottom:/);
+    expect(stack).not.toMatch(/\bright:/);
+    expect(styles).not.toMatch(/\.app-shell--studio \.notification-stack/);
     expect(styles).toMatch(
       /\.notification\s*\{[^}]*border-radius:\s*var\(--radius-pill\);[^}]*animation:\s*notification-pop/s,
     );
@@ -295,7 +300,7 @@ describe("shared theme styles", () => {
       /\.notification__message\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap/s,
     );
     expect(styles).toMatch(
-      /@keyframes notification-pop\s*\{\s*0%\s*\{[^}]*translate3d\(0,\s*16px,\s*0\)[^}]*scale\(0\.78\)[\s\S]*?52%\s*\{[^}]*translate3d\(0,\s*-5px,\s*0\)[^}]*scale\(1\.04\)/,
+      /@keyframes notification-pop\s*\{\s*0%\s*\{[^}]*translate3d\(0,\s*-16px,\s*0\)[^}]*scale\(0\.78\)[\s\S]*?52%\s*\{[^}]*translate3d\(0,\s*5px,\s*0\)[^}]*scale\(1\.04\)/,
     );
     expect(styles).toMatch(
       /@keyframes notification-collapse\s*\{[\s\S]*?--notification-dot-size/,

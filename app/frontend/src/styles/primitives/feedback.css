@@ -1,19 +1,27 @@
 /* --------------------------------------------------------- notifications */
 
+/* Messages drop into the free stretch of the top bar between the view title
+   and the service status (measured by AppShell), so they never cover a
+   control or the composer. Further messages stack below the first. */
 .notification-stack {
+  --notification-dot-size: 42px;
   position: fixed;
-  left: calc(var(--rail-w, 76px) + clamp(12px, 1.8vw, 24px));
-  bottom: clamp(12px, 2vw, 26px);
+  top: calc((var(--topbar-h) - var(--notification-dot-size)) / 2);
+  left: var(--notice-gap-center, calc(var(--rail-w) + (100vw - var(--rail-w)) / 2));
   z-index: var(--z-toast);
   display: grid;
-  gap: 10px;
-  width: min(370px, calc(100vw - 24px));
+  justify-items: center;
+  gap: 8px;
+  width: min(420px, calc(var(--notice-gap-width, 436px) - 16px));
+  transform: translateX(-50%);
   pointer-events: none;
-  --notification-dot-size: 42px;
 }
 
-.app-shell--studio .notification-stack {
-  bottom: 238px;
+/* No room in the top bar: hang just below it, centred on the stage. */
+:root[data-notice-gap="below"] .notification-stack {
+  top: calc(var(--topbar-h) + 8px);
+  left: calc(var(--rail-w) + (100vw - var(--rail-w)) / 2);
+  width: min(420px, calc(100vw - var(--rail-w) - 24px));
 }
 
 .notification {
@@ -21,7 +29,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-self: start;
+  justify-self: center;
   gap: 10px;
   width: max-content;
   min-width: var(--notification-dot-size);
@@ -35,7 +43,7 @@
   box-shadow: var(--shadow-pop);
   overflow: hidden;
   pointer-events: auto;
-  transform-origin: left bottom;
+  transform-origin: center top;
   animation: notification-pop 0.56s cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: clip-path, opacity, transform;
 }
@@ -479,10 +487,11 @@
 }
 
 @media (max-width: 760px) {
-  .app-shell--studio .notification-stack,
-  .notification-stack {
-    left: 12px;
-    bottom: 72px;
+  .notification-stack,
+  :root[data-notice-gap] .notification-stack {
+    top: calc(var(--topbar-h) + 8px);
+    left: 50%;
+    width: calc(100vw - 24px);
   }
 
   .modal--shortcuts .modal__header {

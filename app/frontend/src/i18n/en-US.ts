@@ -1232,6 +1232,7 @@ export const EN_US = {
   "90 days": "90 days",
   "1 year": "1 year",
   "Restore selected": "Restore",
+  "Imago is installing an update. Try again in a minute.": "Imago is installing an update. Try again in a minute.",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;

@@ -1195,4 +1195,5 @@ export const ZH_CN: Record<MessageKey, string> = {
   "90 days": "90 天",
   "1 year": "1 年",
   "Restore selected": "恢复",
+  "Imago is installing an update. Try again in a minute.": "服务正在安装更新，请稍后重试。",
 };

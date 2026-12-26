@@ -232,7 +232,7 @@ def post_describe_catalog_image(ctx: ApiContext) -> Response:
     ):
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,
-            "service_unavailable",
+            "deployment_in_progress",
             "GPU requests are paused during deployment",
             close_connection=True,
         )

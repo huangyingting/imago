@@ -4082,7 +4082,7 @@ def test_http_api_pauses_job_submissions_during_deployment(tmp_path):
         queued = jobs.counts()["queued"]
 
     assert code == HTTPStatus.SERVICE_UNAVAILABLE
-    assert json.loads(body)["error"]["code"] == "service_unavailable"
+    assert json.loads(body)["error"]["code"] == "deployment_in_progress"
     assert queued == 0
 
 
@@ -4160,7 +4160,7 @@ def test_http_api_blocks_all_mutations_during_deployment(
         )
 
     assert code == HTTPStatus.SERVICE_UNAVAILABLE
-    assert json.loads(body)["error"]["code"] == "service_unavailable"
+    assert json.loads(body)["error"]["code"] == "deployment_in_progress"
 
 
 def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):

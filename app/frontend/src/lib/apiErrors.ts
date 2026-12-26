@@ -52,16 +52,19 @@ export function parseApiError(
 }
 
 export function errorMessage(error: unknown, locale = "en-US"): string {
+  const catalog = locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US";
   if (error instanceof ApiError) {
+    // The service names the deployment pause by code; its English message
+    // would otherwise reach a Chinese interface untranslated.
+    if (error.code === "deployment_in_progress") {
+      return translate(catalog, "Imago is installing an update. Try again in a minute.");
+    }
     return error.message;
   }
   if (error instanceof Error && error.message) {
     return error.message;
   }
-  return translate(
-    locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US",
-    "Something went wrong. Please try again.",
-  );
+  return translate(catalog, "Something went wrong. Please try again.");
 }
 
 /** True for the rejection of a request whose AbortSignal fired. */

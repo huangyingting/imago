@@ -129,17 +129,17 @@
 @keyframes notification-pop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 16px, 0) rotate(-2deg) scale(0.78);
+    transform: translate3d(0, -16px, 0) rotate(-2deg) scale(0.78);
   }
   52% {
     opacity: 1;
-    transform: translate3d(0, -5px, 0) rotate(0.6deg) scale(1.04);
+    transform: translate3d(0, 5px, 0) rotate(0.6deg) scale(1.04);
   }
   72% {
-    transform: translate3d(0, 2px, 0) rotate(-0.25deg) scale(0.985);
+    transform: translate3d(0, -2px, 0) rotate(-0.25deg) scale(0.985);
   }
   88% {
-    transform: translate3d(0, -1px, 0) scale(1.008);
+    transform: translate3d(0, 1px, 0) scale(1.008);
   }
   100% {
     opacity: 1;

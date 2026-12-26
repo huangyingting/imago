@@ -1004,7 +1004,7 @@ def check_mutation_guards(
     if deployment_active(plane.deployment_marker, plane.deployment_journal):
         return error_response(
             HTTPStatus.SERVICE_UNAVAILABLE,
-            "service_unavailable",
+            "deployment_in_progress",
             "updates are paused during deployment",
             close_connection=True,
         )

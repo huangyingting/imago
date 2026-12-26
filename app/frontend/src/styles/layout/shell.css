@@ -128,6 +128,14 @@
   padding: 0 clamp(14px, 2vw, 28px);
 }
 
+/* The free stretch between the view title and the service status, where
+   notifications appear (measured by AppShell). */
+.topbar__notices {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: stretch;
+}
+
 .topbar__identity {
   display: flex;
   align-items: center;
@@ -365,7 +373,7 @@
   align-items: center;
   gap: 9px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .status__pulse {

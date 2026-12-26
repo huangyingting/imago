@@ -9,7 +9,14 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { type ComponentType, type ReactNode, useEffect, useState } from "react";
+import {
+  type ComponentType,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { useTheme } from "../hooks/useTheme";
 import { type MessageKey, useI18n } from "../i18n";
@@ -18,6 +25,37 @@ import type { ViewId } from "../types/api";
 import { AccessTokensModal } from "./AccessTokensModal";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./Tooltip";
+
+/** Notifications drop into the free stretch of the top bar between the view
+ * title and the service status. The stretch moves with the title, the
+ * status readout and the window, so it is measured and published as CSS
+ * variables; when it is too narrow, notifications hang below the bar. */
+const MIN_NOTICE_GAP = 260;
+
+function useNoticeGap(gapRef: RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const gap = gapRef.current;
+    if (!gap || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const update = () => {
+      const rect = gap.getBoundingClientRect();
+      root.style.setProperty("--notice-gap-center", `${Math.round(rect.left + rect.width / 2)}px`);
+      root.style.setProperty("--notice-gap-width", `${Math.round(rect.width)}px`);
+      root.dataset.noticeGap = rect.width >= MIN_NOTICE_GAP ? "topbar" : "below";
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(gap);
+    window.addEventListener("resize", update);
+    update();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+      root.style.removeProperty("--notice-gap-center");
+      root.style.removeProperty("--notice-gap-width");
+      delete root.dataset.noticeGap;
+    };
+  }, [gapRef]);
+}
 
 interface AppShellProps {
   view: ViewId;
@@ -180,6 +218,8 @@ export function AppShell({
   const { t } = useI18n();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const noticeGapRef = useRef<HTMLDivElement>(null);
+  useNoticeGap(noticeGapRef);
   const activeItem = NAVIGATION.find((item) => item.id === view) ?? NAVIGATION[0];
 
   useEffect(() => {
@@ -248,6 +288,7 @@ export function AppShell({
             <div className="topbar__identity">
               <span className="topbar__view-title">{t(activeItem.label)}</span>
             </div>
+            <div className="topbar__notices" ref={noticeGapRef} aria-hidden="true" />
             <MobileLanguageButton />
             {status}
           </div>
