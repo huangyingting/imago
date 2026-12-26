@@ -1,0 +1,580 @@
+import {
+  ArrowLeft,
+  Play,
+  RotateCcw,
+} from "lucide-react";
+
+import { editResolutionSelectOptions } from "../../../components/EditResolutionOptions";
+import { Select } from "../../../components/Select";
+import { Tooltip } from "../../../components/Tooltip";
+import { serviceLabel } from "../../../i18n";
+import { stepPolicy } from "../../../lib/generation/capabilities";
+import type { WorkflowSeedStrategy, WorkflowTemplate } from "../../../types/api";
+import {
+  modelDisplayName,
+  referenceThumbnailUrl,
+  shotLabel,
+} from "../domain";
+import { ShotAspectSelect } from "./ShotAspectSelect";
+import type { WorkflowWizardState } from "./useWorkflowWizard";
+
+/** Step 3: review the shots and settings, then launch the run. */
+export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: WorkflowWizardState; template: WorkflowTemplate }) {
+  const {
+    modelBackends,
+    sizes,
+    enhancementPresets,
+    outputSide,
+    toggleLabels,
+    editResolution,
+    locale,
+    t,
+    setStep,
+    shots,
+    setShots,
+    runName,
+    setRunName,
+    selectedModel,
+    setSelectedModel,
+    run,
+    updateRun,
+    preview,
+    previewLoading,
+    previewError,
+    submitting,
+    submitError,
+    selectedBackend,
+    activeRefMode,
+    handleLaunch,
+    estimatedItems,
+  } = wizard;
+  // The selected model's published step range; a distilled model fixes it.
+  const steps = stepPolicy(selectedBackend);
+  return (
+    <section className="workflow-review">
+      <div className="workflow-review__main">
+        <div className="workflow-stage__head">
+          <div>
+            <h2>{t("Review shots & compiled prompts")}</h2>
+            <p>
+              {selectedTemplate.execution_mode === "fanout"
+                ? t(
+                    "Toggle individual shots or customize any prompt before queuing.",
+                  )
+                : t(
+                    "Each row below will be queued as a standard image job using the selected model.",
+                  )}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="button button--secondary button--small"
+            onClick={() => setStep(2)}
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            <span>{t("Edit inputs")}</span>
+          </button>
+        </div>
+
+        {previewError && (
+          <p className="workflow-inline-error" role="alert">
+            {previewError}
+          </p>
+        )}
+
+        {selectedTemplate.execution_mode === "fanout" ? (
+          <div className="workflow-shot-list">
+            {shots.length > 1 && (
+              <div className="workflow-shot-head-tools">
+                <span>
+                  {t("{enabled} of {total} shots enabled", {
+                    enabled: shots.filter((shot) => shot.enabled).length,
+                    total: shots.length,
+                  })}
+                </span>
+                <div className="workflow-shot-head-tools__actions">
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() =>
+                      setShots((prev) =>
+                        prev.map((shot) => ({ ...shot, enabled: true })),
+                      )
+                    }
+                  >
+                    {t("Select all")}
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() =>
+                      setShots((prev) =>
+                        prev.map((shot) => ({ ...shot, enabled: false })),
+                      )
+                    }
+                  >
+                    {t("Clear all")}
+                  </button>
+                </div>
+              </div>
+            )}
+            {shots.map((shot, idx) => {
+              const compiled = preview?.items.find(
+                (item) => item.shot_id === shot.id,
+              );
+              const originalShot = selectedTemplate.shots.find(
+                (item) => item.id === shot.id,
+              );
+              const promptModified =
+                originalShot != null && shot.prompt !== originalShot.prompt;
+              const dimsText = compiled?.use_source_size
+                ? t("Source size")
+                : compiled?.width && compiled?.height
+                  ? `${compiled.width}×${compiled.height}`
+                  : null;
+              return (
+                <div
+                  key={shot.id}
+                  className={`workflow-shot-row ${shot.enabled ? "" : "is-disabled"}`}
+                >
+                  <div className="workflow-shot-row__head">
+                    <label className="workflow-check">
+                      <input
+                        type="checkbox"
+                        checked={shot.enabled}
+                        onChange={(event) =>
+                          setShots((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? { ...item, enabled: event.target.checked }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                      <strong>{shotLabel(shot, locale)}</strong>
+                    </label>
+                    <div className="workflow-shot-row__controls">
+                      <ShotAspectSelect
+                        shot={shot}
+                        disabled={!shot.enabled}
+                        allowSourceSize={Boolean(activeRefMode?.source_canvas)}
+                        onChange={(next) =>
+                          setShots((prev) => prev.map((item, i) => (i === idx ? next : item)))
+                        }
+                      />
+                      {promptModified && originalShot && (
+                        <Tooltip label={t("Reset prompt to default")} placement="top">
+                          <button
+                            type="button"
+                            className="icon-button"
+                            aria-label={t("Reset prompt to default")}
+                            onClick={() =>
+                              setShots((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, prompt: originalShot.prompt }
+                                    : item,
+                                ),
+                              )
+                            }
+                          >
+                            <RotateCcw size={13} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
+                      )}
+                      {dimsText && (
+                        <span className="workflow-shot-row__seed">
+                          {dimsText}
+                        </span>
+                      )}
+                      {compiled && (
+                        <span className="workflow-shot-row__seed">
+                          {t("Seed")} {compiled.seed}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    disabled={!shot.enabled}
+                    value={shot.prompt}
+                    onChange={(event) =>
+                      setShots((prev) =>
+                        prev.map((item, i) =>
+                          i === idx
+                            ? { ...item, prompt: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  {shot.enabled && compiled && (
+                    <p className="workflow-shot-row__compiled">
+                      <span>{t("Compiled:")}</span> {compiled.prompt}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="workflow-preview-list">
+            {previewLoading && !preview && (
+              <p className="workflow-muted">{t("Building job preview…")}</p>
+            )}
+            {(preview?.items ?? []).map((item) => {
+              const dimsText = item.use_source_size
+                ? t("Source size")
+                : item.width && item.height
+                  ? `${item.width}×${item.height}`
+                  : null;
+              return (
+                <div key={item.index} className="workflow-preview-row">
+                  {item.source_reference_id && (
+                    <img
+                      className="workflow-preview-row__thumb"
+                      src={referenceThumbnailUrl(item.source_reference_id)}
+                      alt={item.label}
+                    />
+                  )}
+                  <div className="workflow-preview-row__body">
+                    <div className="workflow-preview-row__head">
+                      <strong>
+                        #{item.index + 1} · {item.label}
+                      </strong>
+                      <div className="workflow-shot-row__controls">
+                        {dimsText && (
+                          <span className="workflow-shot-row__seed">
+                            {dimsText}
+                          </span>
+                        )}
+                        <span className="workflow-shot-row__seed">
+                          {t("Seed")} {item.seed}
+                        </span>
+                      </div>
+                    </div>
+                    <p className="workflow-preview-row__prompt">
+                      {item.prompt || t("(Automatic background removal)")}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <aside className="workflow-review__rail">
+        <h3>{t("Run settings")}</h3>
+
+        <label className="workflow-field">
+          <span>{t("Run name")}</span>
+          <input
+            type="text"
+            value={runName}
+            onChange={(event) => setRunName(event.target.value)}
+          />
+        </label>
+
+        <div className="workflow-field">
+          <span>{t("Model")}</span>
+          <Select
+            compact
+            ariaLabel={t("Model")}
+            value={selectedModel}
+            options={selectedTemplate.eligible_models.map((modelId) => ({
+              value: modelId,
+              label: modelDisplayName(modelId, modelBackends),
+            }))}
+            onChange={setSelectedModel}
+          />
+        </div>
+
+        {activeRefMode &&
+          ((activeRefMode.variants?.length ?? 0) > 0 ||
+            activeRefMode.strength != null) && (
+            <div className="workflow-editor__grid">
+              {(activeRefMode.variants?.length ?? 0) > 0 && (
+                <div className="workflow-field">
+                  <span>{t("Reference variant")}</span>
+                  <Select
+                    compact
+                    ariaLabel={t("Reference variant")}
+                    value={
+                      activeRefMode.variants.includes(run.referenceVariant)
+                        ? run.referenceVariant
+                        : activeRefMode.variants[0]
+                    }
+                    options={activeRefMode.variants.map((variant) => ({
+                      value: variant,
+                      label: activeRefMode.variant_text?.[variant]?.label ?? variant,
+                    }))}
+                    onChange={(next) => updateRun("referenceVariant", next)}
+                  />
+                </div>
+              )}
+              {activeRefMode.strength != null && (
+                <label className="workflow-field">
+                  <span>{t("Reference strength")}</span>
+                  <input
+                    type="number"
+                    min={activeRefMode.strength[0]}
+                    max={activeRefMode.strength[1]}
+                    step={0.05}
+                    value={run.referenceStrength || "1.0"}
+                    onChange={(event) =>
+                      updateRun("referenceStrength", event.target.value)
+                    }
+                  />
+                </label>
+              )}
+            </div>
+          )}
+
+        {!activeRefMode?.alpha_output && (
+          <div className="workflow-field">
+            <span>{t("Output quality mode")}</span>
+            <Select
+              compact
+              ariaLabel={t("Output quality mode")}
+              value={run.draft ? "draft" : "final"}
+              options={[
+                {
+                  value: "draft",
+                  label: t("Fast base drafts (promote winners to 4K)"),
+                },
+                { value: "final", label: t("Full 4K final images") },
+              ]}
+              onChange={(next) => {
+                const isDraft = next === "draft";
+                updateRun("draft", isDraft);
+                if (!isDraft && !run.seedvr2) {
+                  updateRun("seedvr2", true);
+                }
+              }}
+            />
+          </div>
+        )}
+
+        {!activeRefMode?.alpha_output &&
+          !run.draft &&
+          enhancementPresets.length > 0 && (
+            <div className="workflow-field">
+              <span>{t("Refinish pipeline")}</span>
+              <Select
+                compact
+                ariaLabel={t("Refinish pipeline")}
+                value={run.enhancementPreset}
+                options={[
+                  { value: "default", label: t("Default 4K") },
+                  ...enhancementPresets.map((preset) => ({
+                    value: preset.id,
+                    label: serviceLabel(preset.label, locale, t),
+                  })),
+                ]}
+                onChange={(next) => updateRun("enhancementPreset", next)}
+              />
+            </div>
+          )}
+
+        {activeRefMode?.source_canvas && (
+          <div className="workflow-field">
+            <span>{t("Edit working resolution")}</span>
+            <Select
+              compact
+              ariaLabel={t("Edit working resolution")}
+              value={run.referenceResolution}
+              options={[
+                { value: "", label: t("Auto") },
+                ...(editResolution
+                  ? editResolutionSelectOptions(editResolution, t)
+                  : []),
+              ]}
+              onChange={(next) => updateRun("referenceResolution", next)}
+            />
+          </div>
+        )}
+
+        {activeRefMode?.source_canvas && (
+          <label className="workflow-check">
+            <input
+              type="checkbox"
+              checked={run.useSourceSize}
+              onChange={(event) => updateRun("useSourceSize", event.target.checked)}
+            />
+            <span>{t("Match source photo size")}</span>
+          </label>
+        )}
+
+        {(!activeRefMode?.source_canvas || !run.useSourceSize) && (
+          <div className="workflow-size-group">
+            {sizes.length > 0 && (
+              <div className="workflow-field">
+                <span>{t("Canvas preset")}</span>
+                <Select
+                  compact
+                  ariaLabel={t("Canvas preset")}
+                  value=""
+                  options={[
+                    { value: "", label: t("Custom dimensions") },
+                    ...sizes.map((preset, index) => ({
+                      value: String(index),
+                      label: `${serviceLabel(preset.label, locale, t)} (${preset.width}×${preset.height})`,
+                    })),
+                  ]}
+                  onChange={(next) => {
+                    const preset = sizes[Number(next)];
+                    if (preset) {
+                      updateRun("width", String(preset.width));
+                      updateRun("height", String(preset.height));
+                    }
+                  }}
+                />
+              </div>
+            )}
+            <div className="workflow-editor__grid">
+              <label className="workflow-field">
+                <span>{t("Width")}</span>
+                <input
+                  type="number"
+                  min={outputSide?.min}
+                  max={outputSide?.max}
+                  step={16}
+                  value={run.width}
+                  onChange={(event) => updateRun("width", event.target.value)}
+                />
+              </label>
+              <label className="workflow-field">
+                <span>{t("Height")}</span>
+                <input
+                  type="number"
+                  min={outputSide?.min}
+                  max={outputSide?.max}
+                  step={16}
+                  value={run.height}
+                  onChange={(event) => updateRun("height", event.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        <div className="workflow-editor__grid">
+          <div className="workflow-field">
+            <span>{t("Seed strategy")}</span>
+            <Select
+              compact
+              ariaLabel={t("Seed strategy")}
+              value={run.seedStrategy}
+              options={[
+                { value: "incremental", label: t("Incremental") },
+                { value: "random", label: t("Random") },
+                { value: "fixed", label: t("Fixed") },
+              ]}
+              onChange={(next) =>
+                updateRun("seedStrategy", next as WorkflowSeedStrategy)
+              }
+            />
+          </div>
+          <label className="workflow-field">
+            <span>{t("Base seed")}</span>
+            <input
+              type="number"
+              min={0}
+              value={run.baseSeed}
+              placeholder={t("Auto")}
+              onChange={(event) => updateRun("baseSeed", event.target.value)}
+            />
+          </label>
+        </div>
+
+        <label className="workflow-field">
+          <span>{t("Sampling steps")}</span>
+          <input
+            type="number"
+            min={steps.minimum}
+            max={steps.maximum ?? undefined}
+            value={steps.fixedSteps ?? run.steps}
+            disabled={steps.fixedSteps !== null}
+            placeholder={t("Model default")}
+            onChange={(event) => updateRun("steps", event.target.value)}
+          />
+        </label>
+
+        {(selectedBackend?.backend_params ?? []).length > 0 && (
+          <div className="workflow-toggles">
+            {(selectedBackend?.backend_params ?? []).map((paramId) => (
+              <label key={paramId} className="workflow-check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(run.toggles[paramId])}
+                  onChange={(event) =>
+                    updateRun("toggles", {
+                      ...run.toggles,
+                      [paramId]: event.target.checked,
+                    })
+                  }
+                />
+                <span>
+                  {serviceLabel(toggleLabels[paramId] ?? paramId, locale, t)}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+
+        <div className="workflow-toggles">
+          {!run.draft && !activeRefMode?.alpha_output && (
+            <label className="workflow-check">
+              <input
+                type="checkbox"
+                checked={run.seedvr2}
+                onChange={(event) => updateRun("seedvr2", event.target.checked)}
+              />
+              <span>{t("SeedVR2 4K upscale")}</span>
+            </label>
+          )}
+          <label className="workflow-check">
+            <input
+              type="checkbox"
+              checked={run.tonalBalance}
+              onChange={(event) =>
+                updateRun("tonalBalance", event.target.checked)
+              }
+            />
+            <span>{t("Tonal balance")}</span>
+          </label>
+        </div>
+
+        {submitError && (
+          <p className="workflow-inline-error" role="alert">
+            {submitError}
+          </p>
+        )}
+
+        <button
+          type="button"
+          className="button button--primary workflow-launch-btn"
+          disabled={
+            submitting ||
+            previewLoading ||
+            Boolean(previewError) ||
+            !selectedModel ||
+            (preview?.item_count ?? estimatedItems) === 0
+          }
+          onClick={handleLaunch}
+        >
+          <Play size={15} aria-hidden="true" />
+          <span>
+            {submitting
+              ? t("Launching…")
+              : t("Launch {count} jobs", {
+                  count: preview?.item_count ?? estimatedItems,
+                })}
+          </span>
+        </button>
+      </aside>
+    </section>
+  );
+}

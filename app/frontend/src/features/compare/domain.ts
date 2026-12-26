@@ -17,14 +17,11 @@ import type {
   ComparisonSuite,
   ComparisonVariant,
 } from "../../types/api";
+import type { ComparisonFocus } from "../../types/workspace";
 import { readStored, writeStored } from "../../lib/storage";
 import { STORAGE_KEYS } from "../../lib/storageKeys";
 
-/** A request to open one comparison run, e.g. from a job notification. */
-export interface ComparisonFocus {
-  runId: string;
-  token: number;
-}
+export type { ComparisonFocus };
 
 export const ACTIVE_POLL_MS = 2_500;
 export const PREVIEW_DELAY_MS = 80;

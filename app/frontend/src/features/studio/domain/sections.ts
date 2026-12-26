@@ -1,6 +1,6 @@
 import type { GenerationField } from "../../../lib/generation";
 
-export const STUDIO_SETTINGS_SECTIONS = [
+const STUDIO_SETTINGS_SECTIONS = [
   {
     group: "generation",
     id: "settings-generation",

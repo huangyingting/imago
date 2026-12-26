@@ -2,10 +2,7 @@ import {
   ArrowRight,
   Ban,
   Download,
-  ExternalLink,
   Image as ImageIcon,
-  MessagesSquare,
-  Pencil,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -24,17 +21,20 @@ import type {
   ModelBackend,
   WorkflowRun,
   WorkflowRunItem,
-  WorkflowRunStatus,
   WorkflowTemplate,
 } from "../../../types/api";
 import {
   chainTargetTemplates,
   modelDisplayName,
-  referenceThumbnailUrl,
   runCompletedCount,
   templateTitle,
 } from "../domain";
 import { downloadBlob, safeFileName } from "../../../lib/download";
+import {
+  WorkflowRunOutputGrid,
+  statusLabelKey,
+  statusTone,
+} from "./WorkflowRunOutputGrid";
 
 interface WorkflowRunMonitorProps {
   runs: WorkflowRun[];
@@ -73,44 +73,6 @@ interface WorkflowRunMonitorProps {
     title: string,
     detail?: string,
   ) => void;
-}
-
-function statusLabelKey(status: WorkflowRunStatus | string): string {
-  switch (status) {
-    case "queued":
-      return "Queued";
-    case "running":
-      return "Running";
-    case "completed":
-    case "succeeded":
-      return "Completed";
-    case "completed_with_errors":
-      return "Partial";
-    case "failed":
-      return "Failed";
-    case "cancelled":
-      return "Cancelled";
-    default:
-      return "Queued";
-  }
-}
-
-function statusTone(status: string): string {
-  switch (status) {
-    case "completed":
-    case "succeeded":
-      return "ok";
-    case "running":
-      return "live";
-    case "completed_with_errors":
-      return "warn";
-    case "failed":
-      return "err";
-    case "cancelled":
-      return "muted";
-    default:
-      return "idle";
-  }
 }
 
 export function WorkflowRunMonitor({
@@ -777,264 +739,26 @@ export function WorkflowRunMonitor({
               </div>
             )}
 
-            <div className="workflow-output-grid">
-              {(activeRun.items ?? []).map((item) => {
-                const latestPromoted =
-                  item.promoted_jobs && item.promoted_jobs.length > 0
-                    ? item.promoted_jobs[item.promoted_jobs.length - 1]
-                    : null;
-                const promotedOutput =
-                  latestPromoted?.state === "succeeded"
-                    ? latestPromoted.outputs[0]
-                    : undefined;
-                const primaryOutput = promotedOutput ?? item.outputs[0];
-                const imageUrl =
-                  primaryOutput?.image?.urls.thumbnail ??
-                  primaryOutput?.image?.urls.image;
-                const fullUrl = primaryOutput?.image?.urls.image;
-                const retrying = busyKey === `retry:${item.index}`;
-                const promotingThis = busyKey === `promote:${item.index}`;
-                const canPromoteItem =
-                  Boolean(onPromoteItems) &&
-                  item.state === "succeeded" &&
-                  Boolean(item.draft) &&
-                  Boolean(item.job_id) &&
-                  latestPromoted?.state !== "queued" &&
-                  latestPromoted?.state !== "running";
-                const isEditing = editingIndex === item.index;
-                const canSelect =
-                  item.state === "succeeded" && item.outputs.length > 0;
-                const isSelected = selectedItemIndices.includes(item.index);
-                return (
-                  <article
-                    key={item.index}
-                    className={`workflow-output-card ${isSelected ? "is-selected" : ""}`}
-                  >
-                    <div className="workflow-output-card__media">
-                      {canSelect && (
-                        <label
-                          className="workflow-output-card__select"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            aria-label={t("Select {label}", {
-                              label: item.label,
-                            })}
-                            onChange={() => toggleItemSelection(item.index)}
-                          />
-                        </label>
-                      )}
-                      {imageUrl ? (
-                        <button
-                          type="button"
-                          className="workflow-output-card__preview-btn"
-                          onClick={() => setLightboxItem(item)}
-                          aria-label={t("Preview {label}", { label: item.label })}
-                        >
-                          <img src={imageUrl} alt={item.label} />
-                        </button>
-                      ) : (
-                        <div className="workflow-output-card__placeholder">
-                          <span
-                            className={`workflow-status workflow-status--${statusTone(item.state)}`}
-                          >
-                            {t(
-                              statusLabelKey(item.state) as Parameters<
-                                typeof t
-                              >[0],
-                            )}
-                          </span>
-                        </div>
-                      )}
-                      {item.source_reference_id && (
-                        <Tooltip label={t("Source photo")} placement="top">
-                          <img
-                            className="workflow-output-card__source-pip"
-                            src={referenceThumbnailUrl(item.source_reference_id)}
-                            alt={t("Source photo")}
-                          />
-                        </Tooltip>
-                      )}
-                    </div>
-
-                    <div className="workflow-output-card__body">
-                      <div className="workflow-output-card__head">
-                        <strong className="workflow-output-card__label">
-                          {item.label}
-                        </strong>
-                        <span
-                          className={`workflow-status workflow-status--${statusTone(item.state)}`}
-                        >
-                          {t(
-                            statusLabelKey(item.state) as Parameters<typeof t>[0],
-                          )}
-                        </span>
-                      </div>
-
-                      <div className="workflow-output-card__meta">
-                        <span>
-                          {t("Seed")} {item.seed}
-                        </span>
-                        {item.attempts > 1 && (
-                          <span>
-                            {t("Attempt {count}", { count: item.attempts })}
-                          </span>
-                        )}
-                        {item.draft && !latestPromoted && (
-                          <span className="workflow-status-pill workflow-status-pill--draft">
-                            {t("Base draft")}
-                          </span>
-                        )}
-                        {latestPromoted && (
-                          <span
-                            className={`workflow-status-pill workflow-status-pill--${
-                              latestPromoted.state === "succeeded"
-                                ? "ok"
-                                : latestPromoted.state === "failed"
-                                  ? "err"
-                                  : "live"
-                            }`}
-                          >
-                            {latestPromoted.state === "succeeded"
-                              ? t("4K Ready")
-                              : latestPromoted.state === "running"
-                                ? t("4K Upscaling…")
-                                : latestPromoted.state === "queued"
-                                  ? t("4K Queued")
-                                  : t("4K Failed")}
-                          </span>
-                        )}
-                      </div>
-
-                      {item.error && (
-                        <p className="workflow-inline-error" role="alert">
-                          {item.error}
-                        </p>
-                      )}
-
-                      {isEditing ? (
-                        <div className="workflow-retry-editor">
-                          <textarea
-                            rows={3}
-                            value={editingPrompt}
-                            onChange={(event) =>
-                              setEditingPrompt(event.target.value)
-                            }
-                          />
-                          <div className="workflow-retry-editor__actions">
-                            <button
-                              type="button"
-                              className="button button--secondary button--small"
-                              onClick={() => setEditingIndex(null)}
-                            >
-                              {t("Cancel")}
-                            </button>
-                            <button
-                              type="button"
-                              className="button button--primary button--small"
-                              disabled={retrying}
-                              onClick={() =>
-                                handleRetry(item.index, editingPrompt)
-                              }
-                            >
-                              {retrying ? t("Retrying…") : t("Submit retry")}
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="workflow-output-card__prompt">
-                          {item.prompt || t("(Automatic background removal)")}
-                        </p>
-                      )}
-
-                      <div className="workflow-output-card__actions">
-                        {canPromoteItem && !promotedOutput && (
-                          <button
-                            type="button"
-                            className="button button--primary button--small"
-                            disabled={promotingThis}
-                            onClick={() =>
-                              void handlePromote(
-                                [item.index],
-                                `promote:${item.index}`,
-                              )
-                            }
-                          >
-                            <Sparkles size={13} aria-hidden="true" />
-                            <span>
-                              {promotingThis
-                                ? t("Queueing 4K…")
-                                : t("Finish in 4K")}
-                            </span>
-                          </button>
-                        )}
-                        {onOpenChatEdit && primaryOutput?.image?.id && (
-                          <Tooltip label={t("Chat edit")} placement="top">
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={t("Chat edit")}
-                              onClick={() =>
-                                onOpenChatEdit(primaryOutput.image!.id)
-                              }
-                            >
-                              <MessagesSquare size={13} aria-hidden="true" />
-                            </button>
-                          </Tooltip>
-                        )}
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          disabled={retrying || item.state === "running"}
-                          onClick={() => handleRetry(item.index)}
-                        >
-                          <RotateCcw size={13} aria-hidden="true" />
-                          <span>{retrying ? t("Retrying…") : t("Retry")}</span>
-                        </button>
-                        <Tooltip label={t("Edit prompt & retry")} placement="top">
-                          <button
-                            type="button"
-                            className="icon-button"
-                            aria-label={t("Edit prompt & retry")}
-                            disabled={retrying || item.state === "running"}
-                            onClick={() => {
-                              setEditingIndex(item.index);
-                              setEditingPrompt(item.prompt);
-                            }}
-                          >
-                            <Pencil size={13} aria-hidden="true" />
-                          </button>
-                        </Tooltip>
-                        {primaryOutput && (
-                          <Tooltip label={t("Open in Gallery")} placement="top">
-                            <button
-                              type="button"
-                              className="icon-button"
-                              aria-label={t("Open in Gallery")}
-                              onClick={() => onOpenGallery(primaryOutput.path)}
-                            >
-                              <ExternalLink size={13} aria-hidden="true" />
-                            </button>
-                          </Tooltip>
-                        )}
-                        {fullUrl && (
-                          <a
-                            className="button button--secondary button--small"
-                            href={fullUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {t("Full size")}
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+            <WorkflowRunOutputGrid
+              items={activeRun.items ?? []}
+              busyKey={busyKey}
+              canPromote={Boolean(onPromoteItems)}
+              editingIndex={editingIndex}
+              editingPrompt={editingPrompt}
+              selectedItemIndices={selectedItemIndices}
+              onToggleItemSelection={toggleItemSelection}
+              onOpenLightbox={setLightboxItem}
+              onStartEdit={(index, prompt) => {
+                setEditingIndex(index);
+                setEditingPrompt(prompt);
+              }}
+              onChangeEditingPrompt={setEditingPrompt}
+              onCancelEdit={() => setEditingIndex(null)}
+              onRetry={(index, prompt) => void handleRetry(index, prompt)}
+              onPromote={(indices, key) => void handlePromote(indices, key)}
+              onOpenGallery={onOpenGallery}
+              onOpenChatEdit={onOpenChatEdit}
+            />
           </>
         )}
       </section>

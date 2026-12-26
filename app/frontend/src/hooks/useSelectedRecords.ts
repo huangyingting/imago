@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { getActiveQueryClient } from "../lib/queryClient";
 import { readStored, writeStored } from "../lib/storage";
 
 interface SelectedRecordsOptions<T extends { id: string }> {
@@ -11,6 +12,10 @@ interface SelectedRecordsOptions<T extends { id: string }> {
   storageKey: string;
   /** Select the newest record whenever nothing is selected. */
   autoSelect: boolean;
+  /** Optional TanStack Query key for instant list hydration & write-through caching. */
+  listKey?: readonly unknown[];
+  /** Optional TanStack Query key builder for instant detail hydration & write-through caching. */
+  detailKey?: (id: string) => readonly unknown[];
 }
 
 export interface SelectedRecords<T extends { id: string }> {
@@ -41,41 +46,78 @@ export function useSelectedRecords<T extends { id: string }>({
   detail,
   storageKey,
   autoSelect,
+  listKey,
+  detailKey,
 }: SelectedRecordsOptions<T>): SelectedRecords<T> {
-  const [records, setRecords] = useState<T[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedInitialList = listKey
+    ? getActiveQueryClient().getQueryData<T[]>(listKey)
+    : undefined;
   const [selectedId, setSelectedId] = useState<string | null>(() => readStored(storageKey) || null);
-  const [active, setActive] = useState<T | null>(null);
+  const [records, setRecords] = useState<T[]>(() => cachedInitialList ?? []);
+  const [loading, setLoading] = useState(() => cachedInitialList === undefined);
+  const [active, setActive] = useState<T | null>(() =>
+    selectedId && detailKey
+      ? getActiveQueryClient().getQueryData<T>(detailKey(selectedId)) ?? null
+      : null,
+  );
   const [detailLoading, setDetailLoading] = useState(false);
   const listVersion = useRef(0);
   // Local changes also bump listVersion; this counts only loads, so the
   // newest load (and only it) clears the loading flag.
   const latestLoad = useRef(0);
   const detailRequest = useRef(0);
-  const fetchers = useRef({ list, detail });
-  fetchers.current = { list, detail };
+  const fetchers = useRef({ list, detail, listKey, detailKey });
+  fetchers.current = { list, detail, listKey, detailKey };
   const current = useRef({ records, selectedId });
   current.current = { records, selectedId };
+
+  const writeListCache = useCallback((next: T[]) => {
+    const key = fetchers.current.listKey;
+    if (key) {
+      getActiveQueryClient().setQueryData(key, next);
+    }
+  }, []);
+
+  const writeDetailCache = useCallback((record: T) => {
+    const keyFn = fetchers.current.detailKey;
+    if (keyFn) {
+      getActiveQueryClient().setQueryData(keyFn(record.id), record);
+    }
+  }, []);
 
   const select = useCallback((id: string | null) => {
     current.current.selectedId = id;
     setSelectedId(id);
     writeStored(storageKey, id);
+    if (id && fetchers.current.detailKey) {
+      const cached = getActiveQueryClient().getQueryData<T>(
+        fetchers.current.detailKey(id),
+      );
+      if (cached) {
+        setActive(cached);
+      }
+    }
   }, [storageKey]);
 
   const show = useCallback((record: T | null) => {
     detailRequest.current += 1;
     setActive(record);
-  }, []);
+    if (record) {
+      writeDetailCache(record);
+    }
+  }, [writeDetailCache]);
 
   const loadList = useCallback(async (signal?: AbortSignal) => {
     const version = ++listVersion.current;
     const load = ++latestLoad.current;
-    setLoading(true);
+    if (current.current.records.length === 0) {
+      setLoading(true);
+    }
     try {
       const next = await fetchers.current.list(signal);
       if (signal?.aborted || version !== listVersion.current) return;
       setRecords(next);
+      writeListCache(next);
       const selected = current.current.selectedId;
       // A selection deleted elsewhere is cleared.
       if (selected && !next.some((record) => record.id === selected)) select(null);
@@ -85,15 +127,23 @@ export function useSelectedRecords<T extends { id: string }>({
       // A superseded load leaves the flag to the newer one still in flight.
       if (!signal?.aborted && load === latestLoad.current) setLoading(false);
     }
-  }, [select]);
+  }, [select, writeListCache]);
 
   const loadDetail = useCallback(async (id: string, signal?: AbortSignal) => {
     const request = ++detailRequest.current;
-    setDetailLoading(true);
+    const cached = fetchers.current.detailKey
+      ? getActiveQueryClient().getQueryData<T>(fetchers.current.detailKey(id))
+      : undefined;
+    if (cached) {
+      setActive((shown) => (shown?.id === id ? shown : cached));
+    } else {
+      setDetailLoading(true);
+    }
     try {
       const record = await fetchers.current.detail(id, signal);
       if (signal?.aborted || request !== detailRequest.current) return;
       setActive(record);
+      writeDetailCache(record);
     } catch {
       // A failed refresh keeps the record on screen; only a failed first load clears it.
       if (!signal?.aborted && request === detailRequest.current) {
@@ -102,7 +152,7 @@ export function useSelectedRecords<T extends { id: string }>({
     } finally {
       if (!signal?.aborted && request === detailRequest.current) setDetailLoading(false);
     }
-  }, []);
+  }, [writeDetailCache]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -134,21 +184,31 @@ export function useSelectedRecords<T extends { id: string }>({
 
   const upsert = useCallback((record: T, options?: { first?: boolean }) => {
     listVersion.current += 1;
-    setRecords((previous) =>
-      options?.first
+    setRecords((previous) => {
+      const next = options?.first
         ? [record, ...previous.filter((item) => item.id !== record.id)]
-        : previous.map((item) => (item.id === record.id ? record : item)),
-    );
+        : previous.map((item) => (item.id === record.id ? record : item));
+      writeListCache(next);
+      return next;
+    });
+    writeDetailCache(record);
     if (current.current.selectedId === record.id) show(record);
-  }, [show]);
+  }, [show, writeDetailCache, writeListCache]);
 
   const remove = useCallback((id: string) => {
     listVersion.current += 1;
     const next = current.current.records.filter((record) => record.id !== id);
     current.current.records = next;
     setRecords(next);
+    writeListCache(next);
+    if (fetchers.current.detailKey) {
+      getActiveQueryClient().removeQueries({
+        queryKey: fetchers.current.detailKey(id),
+        exact: true,
+      });
+    }
     if (current.current.selectedId === id) select(null);
-  }, [select]);
+  }, [select, writeListCache]);
 
   return { records, loading, selectedId, select, active, detailLoading, show, refresh, upsert, remove };
 }

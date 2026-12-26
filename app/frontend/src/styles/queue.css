@@ -442,14 +442,6 @@
   transition: transform 0.18s var(--ease);
 }
 
-.lane__stats {
-  gap: 4px 12px;
-}
-
-.lane__item {
-  max-width: 100%;
-}
-
 .job-row__summary[aria-expanded="true"] .job-row__chevron {
   transform: rotate(180deg);
 }
@@ -649,15 +641,5 @@
 
 .job-row--skeleton::before {
   display: none;
-}
-
-.attempts {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
-  letter-spacing: 0.06em;
 }
 

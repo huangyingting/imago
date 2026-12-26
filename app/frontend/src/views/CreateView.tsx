@@ -1,21 +1,12 @@
 import {
-  Ban,
-  Maximize2,
-  Palette,
   PanelBottomClose,
   PanelBottomOpen,
-  Save,
-  SlidersHorizontal,
-  UserRound,
-  WandSparkles,
 } from "lucide-react";
 import {
   memo,
   type ChangeEvent,
-  type ComponentType,
   useCallback,
   useEffect,
-  useMemo,
   useReducer,
   useRef,
   useState,
@@ -32,30 +23,6 @@ import {
 } from "../features/studio/components/StudioSettingsOrder";
 import { StudioWorkbench } from "../features/studio/components/StudioWorkbench";
 import {
-  createLocalizedLoraCatalog,
-  loraTriggerBuckets,
-} from "../features/studio/conditioning/catalog";
-import { loraMetadataHint } from "../features/studio/conditioning/triggers";
-import {
-  formFromDefaults,
-  formFromRecipe,
-} from "../features/studio/domain/hydration";
-import {
-  carriedModelPresetSizes,
-  matchingModelPreset,
-} from "../features/studio/domain/modelPresets";
-import {
-  composeVisualRelayModes,
-  isActiveVisualRelayMode,
-  matchingEnhancementType,
-  matchingSize,
-  outputFormatName,
-  recipeWorkflowId,
-  sizeKey,
-} from "../features/studio/domain/presentation";
-import { planPromptQueue } from "../features/studio/domain/promptQueue";
-import { canonicalRecipeFingerprint } from "../features/studio/domain/recipeFingerprint";
-import {
   STUDIO_SETTINGS_FIELDS,
   STUDIO_SETTINGS_GROUPS,
   type StudioSettingsGroup,
@@ -68,9 +35,12 @@ import { useImageDescriptionActions } from "../features/studio/hooks/useImageDes
 import { useRecipeActions } from "../features/studio/hooks/useRecipeActions";
 import { useRecipeDialogs } from "../features/studio/hooks/useRecipeDialogs";
 import { useStructureReference } from "../features/studio/hooks/useStructureReference";
+import { useStudioCapabilities } from "../features/studio/hooks/useStudioCapabilities";
 import { useStudioConfiguration } from "../features/studio/hooks/useStudioConfiguration";
 import { useStudioFieldController } from "../features/studio/hooks/useStudioFieldController";
 import { useStudioGuidanceSync } from "../features/studio/hooks/useStudioGuidanceSync";
+import { useStudioPresentation } from "../features/studio/hooks/useStudioPresentation";
+import { useStudioRecipeSync } from "../features/studio/hooks/useStudioRecipeSync";
 import { useStudioSubmission } from "../features/studio/hooks/useStudioSubmission";
 import { useStyleReferences } from "../features/studio/hooks/useStyleReferences";
 import { useVisualRelayActions } from "../features/studio/hooks/useVisualRelayActions";
@@ -86,17 +56,9 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useSidePanel } from "../hooks/useSidePanel";
 import { useI18n } from "../i18n";
 import {
-  INITIAL_GENERATION_FORM,
-  clampSteps,
-  composerWorkflow,
   dlss5FormValues,
-  expectedOutputSize,
-  loraCollectionsFor,
-  outputSizeRules,
   panelImageLimit,
   referenceMode,
-  resolveBackendCapabilities,
-  validateGenerationSettings,
   type ActiveVisualGuidanceSource,
   type GenerationDraft,
   type GenerationErrors,
@@ -108,14 +70,11 @@ import {
 } from "../lib/generation";
 import { styleReferenceSettings } from "../lib/generation/references";
 import type {
-  ComposerChoiceOption,
-  GenerationDefaults,
   IdentityReference,
   Job,
-  Recipe,
   VisualRelayMode,
 } from "../types/api";
-import type { GalleryUpdate } from "./GalleryView";
+import type { GalleryUpdate } from "../types/workspace";
 
 const EMPTY_JOBS: Job[] = [];
 
@@ -385,130 +344,58 @@ function CreateViewComponent({
   const latestVisualGuidanceSourceRef = useRef(visualGuidanceSource);
   latestVisualGuidanceSourceRef.current = visualGuidanceSource;
 
-  const selectedBackend = options?.model_backends[values.model];
-  const redrawBackend =
-    options?.model_backends[values.tiledRedrawModel || values.model];
-  const limits = options?.limits;
-  const backendCaps = resolveBackendCapabilities(selectedBackend);
-  const activeWorkflowPreset =
-    backendCaps.hasWorkflows && values.workflow !== "standard"
-      ? composerWorkflow(selectedBackend, values.workflow)
-      : undefined;
-  const latentControlsAvailable = backendCaps.supportsRefine;
-  const loraControlsAvailable = backendCaps.supportsLoras;
-  const cfgAvailable = backendCaps.supportsCfg;
-  const negativeGuidanceAvailable = backendCaps.supportsNegativeGuidance;
-
-  const structureControlCapability = options?.structure_control;
-  const styleReferenceCapability = options?.style_reference;
-  const styleReferenceAvailable = styleReferenceCapability?.available === true;
-  const { styleReferenceCharacterPaths, styleReferenceCompatiblePaths } =
-    useMemo(() => {
-      const characterPaths = new Set<string>();
-      const compatiblePaths = new Set<string>();
-      for (const collection of options?.lora_collections ?? []) {
-        for (const item of collection.items) {
-          if (collection.kind === "character") {
-            characterPaths.add(item.path);
-            compatiblePaths.add(item.path);
-          } else if (item.compatibility.style_reference === true) {
-            compatiblePaths.add(item.path);
-          }
-        }
-      }
-      return {
-        styleReferenceCharacterPaths: characterPaths,
-        styleReferenceCompatiblePaths: compatiblePaths,
-      };
-    }, [options?.lora_collections]);
-
-  const structureControlModes = useMemo(() => {
-    if (!structureControlCapability?.available) return [];
-    return structureControlCapability.modes
-      .filter(
-        (mode) =>
-          mode.available !== false &&
-          mode.compatible_models.includes(values.model),
-      )
-      .map((mode) => ({
-        ...mode,
-        label: c(mode.label),
-        description: c(mode.description),
-      }));
-  }, [c, structureControlCapability, values.model]);
-  const structureControlAvailable = structureControlModes.some(
-    (mode) => mode.id === values.structureControlMode,
-  );
-  const structureControlSourceAvailable = structureControlModes.length > 0;
-  const activeStructureReference =
-    visualGuidanceSource === "reference" ? structureReference : null;
-
-  const promptQueue = useMemo(
-    () =>
-      planPromptQueue(values, queueEachLine, locale, {
-        backend: selectedBackend,
-        redrawBackend,
-        limits,
-        structureControlAvailable,
-        structureControlReference: activeStructureReference,
-        styleReferenceAvailable,
-        styleReferenceMaxImages: styleReferenceCapability?.max_images,
-        styleReferenceEnabled,
-        styleReferences,
-        unavailableStyleReferenceIds,
-        characterPaths: styleReferenceCharacterPaths,
-        styleReferenceCompatiblePaths,
-        promptStyles: options?.prompt_styles,
-      }),
-    [
-      options?.prompt_styles,
-      locale,
-      structureControlAvailable,
-      activeStructureReference,
-      styleReferenceAvailable,
-      styleReferenceCapability?.max_images,
-      styleReferenceEnabled,
-      styleReferenceCharacterPaths,
-      styleReferenceCompatiblePaths,
-      styleReferences,
-      unavailableStyleReferenceIds,
-      queueEachLine,
-      values,
-      selectedBackend,
-      redrawBackend,
-      limits,
-    ],
-  );
-  const promptQueueOverLimit =
-    queueEachLine &&
-    limits !== undefined &&
-    promptQueue.totalBytes > limits.max_multiline_prompt_bytes;
-  const validation = promptQueue.validation;
-  const settingsValidationValuesRef = useRef<GenerationFormValues>(values);
-  const settingsOnlyKey = useMemo(() => {
-    const { prompt: _prompt, ...rest } = values;
-    return JSON.stringify(rest);
-  }, [values]);
-  settingsValidationValuesRef.current = values;
-  const settingsValidation = useMemo(
-    () =>
-      validateGenerationSettings(
-        settingsValidationValuesRef.current,
-        locale,
-        selectedBackend,
-        limits,
-        redrawBackend,
-        options?.prompt_styles,
-      ),
-    [
-      settingsOnlyKey,
-      locale,
-      selectedBackend,
-      limits,
-      redrawBackend,
-      options?.prompt_styles,
-    ],
-  );
+  const {
+    selectedBackend,
+    redrawBackend,
+    limits,
+    activeWorkflowPreset,
+    latentControlsAvailable,
+    loraControlsAvailable,
+    cfgAvailable,
+    negativeGuidanceAvailable,
+    structureControlCapability,
+    styleReferenceCapability,
+    styleReferenceAvailable,
+    styleReferenceCharacterPaths,
+    styleReferenceCompatiblePaths,
+    structureControlModes,
+    structureControlAvailable,
+    structureControlSourceAvailable,
+    activeStructureReference,
+    promptQueue,
+    promptQueueOverLimit,
+    validation,
+    settingsValidation,
+    deploymentSizes,
+    standardSizes,
+    visualRelayModes,
+    generatedVisualRelayModes,
+    visualRelayPresets,
+    selectedEnhancementPreset,
+    matchedModelPreset,
+    sizes,
+    selectedSize,
+    stack,
+    semanticItemsByPath,
+    characterItems,
+    characterPaths,
+    selectedCharacter,
+    styleStack,
+    activeStyleItems,
+    unusedStyles,
+    triggerBuckets,
+  } = useStudioCapabilities({
+    c,
+    locale,
+    options,
+    values,
+    queueEachLine,
+    visualGuidanceSource,
+    structureReference,
+    styleReferenceEnabled,
+    styleReferences,
+    unavailableStyleReferenceIds,
+  });
 
   const formRef = useRef<HTMLFormElement>(null);
   const recipeNameRef = useRef<HTMLInputElement>(null);
@@ -524,53 +411,6 @@ function CreateViewComponent({
     initialFocusSelector: '[role="menuitem"]:not(:disabled)',
     keyboardNavigation: true,
   });
-
-  const deploymentSizes = options?.sizes ?? [];
-  const standardSizes = selectedBackend?.sizes ?? deploymentSizes;
-  const visualRelayModes = useMemo(
-    () => composeVisualRelayModes(locale, options?.visual_relay_modes),
-    [locale, options?.visual_relay_modes],
-  );
-  const generatedVisualRelayModes = useMemo<
-    ComposerChoiceOption<Exclude<VisualRelayMode, "off">>[]
-  >(
-    () =>
-      options
-        ? visualRelayModes
-            .filter(isActiveVisualRelayMode)
-            .filter(
-              (mode) =>
-                !mode.compatible_models ||
-                mode.compatible_models.includes(values.model),
-            )
-        : [],
-    [options, values.model, visualRelayModes],
-  );
-  const visualRelayPresets = options?.visual_relay_presets;
-  const selectedEnhancementPreset = matchingEnhancementType(
-    options?.enhancement.presets ?? [],
-    values,
-  );
-  const matchedModelPreset = matchingModelPreset(
-    selectedBackend,
-    values,
-    options,
-  );
-  const carriedModelSizes = carriedModelPresetSizes(selectedBackend, values);
-  const carriedPresetSizes = options?.enhancement.presets
-    .map((preset) => preset.sizes)
-    .find(
-      (presetSizes) =>
-        presetSizes && matchingSize(presetSizes, values.width, values.height),
-    );
-  const sizes =
-    matchedModelPreset?.sizes ??
-    carriedModelSizes ??
-    selectedBackend?.sizes ??
-    selectedEnhancementPreset?.sizes ??
-    carriedPresetSizes ??
-    standardSizes;
-  const selectedSize = matchingSize(sizes, values.width, values.height);
 
   const toggleSettings = (group: StudioSettingsGroup) => {
     const opening = !openSettings.has(group);
@@ -702,34 +542,6 @@ function CreateViewComponent({
     }
     return validation.errors[field] ?? settingsValidation.errors[field];
   };
-
-  const compatibleLoraCollections = useMemo(
-    () => loraCollectionsFor(options?.lora_collections ?? [], selectedBackend),
-    [options?.lora_collections, selectedBackend],
-  );
-  const stack = values.loras;
-  const loraCatalog = useMemo(
-    () => createLocalizedLoraCatalog(compatibleLoraCollections, locale),
-    [compatibleLoraCollections, locale],
-  );
-  const {
-    itemsByPath: semanticItemsByPath,
-    characterItems,
-    stackableItems,
-    characterPaths,
-  } = loraCatalog;
-  const selectedCharacter =
-    stack.find((entry) => characterPaths.has(entry.name)) ?? null;
-  const styleStack = stack.filter((entry) => !characterPaths.has(entry.name));
-  const activeStyleItems = styleReferenceEnabled
-    ? stackableItems.filter((item) =>
-        styleReferenceCompatiblePaths.has(item.path),
-      )
-    : stackableItems;
-  const unusedStyles = activeStyleItems.filter(
-    (item) => !stack.some((entry) => entry.name === item.path),
-  );
-  const triggerBuckets = loraTriggerBuckets(stack, semanticItemsByPath);
 
   const {
     setField,
@@ -872,124 +684,40 @@ function CreateViewComponent({
     t,
   });
 
-  const studioWorkflows = useMemo(() => options?.workflows ?? [], [options]);
-  const guidanceCanvas =
-    visualGuidanceSource !== "off" || styleReferenceEnabled;
-  const activeWorkflow =
-    studioWorkflows.find((wf) =>
-      values.editMode
-        ? wf.edit_mode === values.editMode
-        : !wf.edit_mode &&
-          wf.canvas === (guidanceCanvas ? "guidance-references" : "prompt"),
-    ) ?? null;
-  const activeWorkflowId = activeWorkflow?.id;
-
-  const selectedRecipe =
-    recipes.find((recipe) => recipe.id === selectedRecipeId) ?? null;
-  const recipeDisplayName = (recipe: Recipe) =>
-    recipe.id === originalRecipeId ? c("Original") : recipe.name;
-  const formForRecipe = (
-    recipe: Recipe,
-    baseDefaults: GenerationDefaults | null = defaults,
-  ): GenerationFormValues => ({
-    ...formFromRecipe(
-      baseDefaults
-        ? formFromDefaults(INITIAL_GENERATION_FORM, baseDefaults)
-        : INITIAL_GENERATION_FORM,
-      recipe,
-      visualRelayPresets,
-      undefined,
-      options?.model_backends[recipe.params.model],
-    ),
-    ...(recipe.id === originalRecipeId && restoredSeedRef.current !== null
-      ? { seed: restoredSeedRef.current }
-      : {}),
+  const {
+    studioWorkflows,
+    activeWorkflow,
+    activeWorkflowId,
+    selectedRecipe,
+    recipeDisplayName,
+    formForRecipe,
+    recipeDirty,
+    revealSettingsErrors,
+    leaveRecipeDialogsForInvalidSettings,
+  } = useStudioRecipeSync({
+    c,
+    options,
+    defaults,
+    values,
+    recipes,
+    selectedRecipeId,
+    setSelectedRecipeId,
+    defaultRecipeId,
+    originalRecipeId,
+    recipeDataReady,
+    visualGuidanceSource,
+    styleReferenceEnabled,
+    visualRelayPresets,
+    restoredSeedRef,
+    recipeSelectionEstablishedRef,
+    settingsValidation,
+    formRef,
+    setTouched,
+    setSubmitError,
+    revealInvalidSettings,
+    closeRecipeDialogs: recipeDialogs.closeRecipeDialogs,
+    onNotify,
   });
-  const restoredSeed = restoredSeedRef.current;
-  const recipeFingerprints = useMemo(
-    () =>
-      new Map(
-        recipes.map((recipe) => [
-          recipe.id,
-          canonicalRecipeFingerprint(formForRecipe(recipe)),
-        ]),
-      ),
-    [
-      recipes,
-      defaults,
-      visualRelayPresets,
-      options?.model_backends,
-      originalRecipeId,
-      restoredSeed,
-    ],
-  );
-  const currentRecipeSnapshot = canonicalRecipeFingerprint(values);
-  const recipeDirty =
-    selectedRecipe !== null &&
-    recipeFingerprints.get(selectedRecipe.id) !== currentRecipeSnapshot;
-  const fallbackWorkflowId = studioWorkflows[0]?.id ?? "text-to-image";
-  const modeRecipesForMatch = activeWorkflowId
-    ? recipes.filter(
-        (recipe) =>
-          recipeWorkflowId(recipe, fallbackWorkflowId) === activeWorkflowId,
-      )
-    : recipes;
-  const matchingSavedRecipe =
-    modeRecipesForMatch.find(
-      (recipe) =>
-        recipe.id === defaultRecipeId &&
-        recipeFingerprints.get(recipe.id) === currentRecipeSnapshot,
-    ) ??
-    modeRecipesForMatch.find(
-      (recipe) => recipeFingerprints.get(recipe.id) === currentRecipeSnapshot,
-    ) ??
-    null;
-
-  useEffect(() => {
-    if (!recipeDataReady || selectedRecipeId || !matchingSavedRecipe) {
-      return;
-    }
-    recipeSelectionEstablishedRef.current = true;
-    setSelectedRecipeId(matchingSavedRecipe.id);
-  }, [matchingSavedRecipe?.id, recipeDataReady, selectedRecipeId]);
-
-  const revealSettingsErrors = () => {
-    setTouched((current) => {
-      const next = new Set(current);
-      for (const [field, error] of Object.entries(settingsValidation.errors)) {
-        if (error) {
-          next.add(field as GenerationField);
-        }
-      }
-      return next;
-    });
-    revealInvalidSettings(settingsValidation.errors);
-    const firstError = Object.values(settingsValidation.errors).find(Boolean);
-    if (firstError) {
-      setSubmitError(firstError);
-    }
-    window.requestAnimationFrame(() => {
-      const invalid = [
-        ...(formRef.current?.querySelectorAll<HTMLElement>(
-          '.composer__core-bar [aria-invalid="true"], .composer__rail [aria-invalid="true"]',
-        ) ?? []),
-      ].find((el) => !el.closest("[hidden]"));
-      if (invalid) {
-        invalid.focus();
-      } else if (firstError) {
-        onNotify({
-          tone: "error",
-          title: c("Could not update recipe"),
-          description: firstError,
-        });
-      }
-    });
-  };
-
-  const leaveRecipeDialogsForInvalidSettings = () => {
-    recipeDialogs.closeRecipeDialogs();
-    revealSettingsErrors();
-  };
 
   const uploadStyleFile = async (file: File, replaceIndex?: number) => {
     const fakeEvent = {
@@ -1158,223 +886,54 @@ function CreateViewComponent({
     : status && !status.ready && status.state !== "running"
       ? c("The service is not ready yet. Prompts will queue until it recovers.")
       : null;
-  const stepsValue = clampSteps(
-    Number(values.steps || Number.NaN),
-    selectedBackend,
-    values.workflow,
-  );
-  const sizeChoices = useMemo(() => {
-    const listed = sizes.map((preset) => ({
-      value: sizeKey(preset.width, preset.height),
-      label: preset.ratio,
-      icon: (
-        <span
-          className="ratio-glyph"
-          data-ratio={preset.ratio}
-          aria-hidden="true"
-        />
-      ),
-    }));
-    if (!selectedSize && values.width && values.height) {
-      listed.push({
-        value: sizeKey(values.width, values.height),
-        label: c("Custom"),
-        icon: (
-          <span
-            className="ratio-glyph"
-            data-ratio="custom"
-            aria-hidden="true"
-          />
-        ),
-      });
-    }
-    return listed;
-  }, [selectedSize, sizes, values.height, values.width, c]);
-
-  const styleHint =
-    limits && stack.length >= limits.max_loras
-      ? c("Adapter stack full at {count}.", { count: limits.max_loras })
-      : c("Selected visual styles are blended after character controls.");
-  const characterSummary = selectedCharacter
-    ? (semanticItemsByPath.get(selectedCharacter.name)?.label ??
-      selectedCharacter.name.replace(/\.[^.]+$/, ""))
-    : c("No character");
-  const selectedCharacterItem = selectedCharacter
-    ? semanticItemsByPath.get(selectedCharacter.name)
-    : undefined;
-  const characterHint =
-    loraMetadataHint(selectedCharacterItem, locale) ??
-    c("Select one named character and adjust its weight.");
-  const styleSummary =
-    styleStack.length === 0
-      ? c("Base model")
-      : c(styleStack.length === 1 ? "{count} style" : "{count} styles", {
-          count: styleStack.length,
-        });
-  const guidanceSummary =
-    values.negativeGuidanceStrength === ""
-      ? c("Loading guidance")
-      : Number(values.negativeGuidanceStrength) > 0
-        ? c("Negative guidance {strength}", {
-            strength: values.negativeGuidanceStrength,
-          })
-        : c("Negative guidance off");
-  const outputFormatLabel = outputFormatName(values.outputFormat);
-  const negativePromptInert =
-    Boolean(activeWorkflow?.edit_mode) &&
-    (Number(values.cfg) || 1) <= 1 &&
-    !values.negativePrompt.trim();
-  const visibleSettingsGroups = STUDIO_SETTINGS_GROUPS.filter((group) => {
-    if (activeWorkflow && !activeWorkflow.sections.includes(group)) return false;
-    if (group === "negative") return cfgAvailable && !negativePromptInert;
-    if (!loraControlsAvailable && ["style", "character"].includes(group)) {
-      return false;
-    }
-    if (group === "character") return characterItems.length > 0;
-    return true;
-  });
-  const settingsVisible = (group: StudioSettingsGroup) =>
-    visibleSettingsGroups.includes(group);
-  const allVisibleSettingsOpen = visibleSettingsGroups.every((group) =>
-    openSettings.has(group),
-  );
-  const finalSize = expectedOutputSize(
+  const {
+    stepsValue,
+    sizeChoices,
+    styleHint,
+    characterSummary,
+    selectedCharacterItem,
+    characterHint,
+    styleSummary,
+    guidanceSummary,
+    outputFormatLabel,
+    visibleSettingsGroups,
+    settingsVisible,
+    imagePipelineSummary,
+    dockEffectiveModel,
+    dockModelOptions,
+    dockShowFraming,
+    coreModelHint,
+    coreModelPresets,
+    coreModelPresetHint,
+    visibleParamTabs,
+    effectiveParamTab,
+    allParamsExpanded,
+    collapsedSummaryText,
+  } = useStudioPresentation({
+    c,
+    locale,
+    options,
     values,
-    outputSizeRules(limits, redrawBackend),
-  );
-  const imagePipelineSummary =
-    values.editMode && values.editUseSourceSize
-      ? `${c("Match source")} · ${c(selectedEnhancementPreset?.label ?? "Custom")}`
-      : `${selectedSize?.ratio ?? c("Custom")} · ${c(
-          selectedEnhancementPreset?.label ?? "Custom",
-        )}${finalSize ? ` · ${finalSize.width} × ${finalSize.height}` : ""}`;
-
-  const dockModelChoices =
-    activeWorkflow?.models && activeWorkflow.models.length > 0
-      ? activeWorkflow.models
-      : (options?.models ?? []);
-  const dockEffectiveModel = dockModelChoices.includes(values.model)
-    ? values.model
-    : (dockModelChoices[0] ?? values.model);
-  const dockModelOptions = useMemo(
-    () =>
-      options
-        ? dockModelChoices.map((name) => {
-            const meta = options.model_backends[name];
-            return {
-              value: name,
-              label: meta?.model_label ?? name,
-              hint: meta?.model_badge || undefined,
-              group: meta?.family_label,
-            };
-          })
-        : [],
-    [dockModelChoices, options],
-  );
-  const dockShowFraming = !(values.editMode && values.editUseSourceSize);
-  const coreModelHint = options
-    ? c(
-        dockModelChoices.length === 1
-          ? "{count} base model is available on this machine."
-          : "{count} base models are available on this machine.",
-        { count: dockModelChoices.length },
-      )
-    : c("Filename or model ID only; paths are not accepted.");
-  const coreModelPresets = selectedBackend?.model_presets ?? [];
-  const coreModelPresetHint = matchedModelPreset
-    ? matchedModelPreset.missing_loras?.length
-      ? c(
-          "{description} Optional preset LoRA is not installed on this worker and was skipped.",
-          { description: c(matchedModelPreset.description) },
-        )
-      : c(matchedModelPreset.description)
-    : c(
-        "Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.",
-      );
-
-  const paramTabDefs: ReadonlyArray<{
-    id: ParameterTabId;
-    label: string;
-    icon: ComponentType<{ size?: number; "aria-hidden"?: boolean }>;
-    count: number;
-  }> = [
-    {
-      id: "generation",
-      label: "Base generation",
-      icon: SlidersHorizontal,
-      count: activeWorkflowPreset ? 1 : 0,
-    },
-    {
-      id: "style",
-      label: "Style",
-      icon: Palette,
-      count: styleStack.length,
-    },
-    {
-      id: "character",
-      label: "Character",
-      icon: UserRound,
-      count: selectedCharacter ? 1 : 0,
-    },
-    {
-      id: "upscale",
-      label: "Refine & upscale",
-      icon: Maximize2,
-      count:
-        (values.seedvr2Enabled ? 1 : 0) +
-        (values.blendEnabled ? 1 : 0) +
-        (values.modelUpscaleEnabled ? 1 : 0) +
-        (values.tiledRedrawEnabled ? 1 : 0) +
-        (values.colorMatchEnabled ? 1 : 0),
-    },
-    {
-      id: "finishing",
-      label: "Image enhancements",
-      icon: WandSparkles,
-      count:
-        (values.dlss5Enabled ? 1 : 0) +
-        (values.finalCleanup ? 1 : 0) +
-        (values.restorationMode && values.restorationMode !== "off" ? 1 : 0) +
-        (values.tonalBalance ? 1 : 0),
-    },
-    {
-      id: "negative",
-      label: "Negative prompt",
-      icon: Ban,
-      count:
-        (values.negativePrompt.trim() ? 1 : 0) +
-        (Number(values.negativeGuidanceStrength) > 0 ? 1 : 0),
-    },
-    {
-      id: "delivery",
-      label: "Saving",
-      icon: Save,
-      count: values.outputSubdir.trim() ? 1 : 0,
-    },
-  ];
-  const visibleParamTabs = paramTabDefs.filter((tab) =>
-    PARAM_TAB_GROUPS[tab.id].some((group) => settingsVisible(group)),
-  );
-  const effectiveParamTab: ParameterTabId = visibleParamTabs.some(
-    (tab) => tab.id === activeParamTab,
-  )
-    ? activeParamTab
-    : (visibleParamTabs[0]?.id ?? "generation");
-  const allParamsExpanded = allVisibleSettingsOpen && showAllParamTabs;
-  const activeModelLabel =
-    dockModelOptions.find((item) => item.value === dockEffectiveModel)?.label ??
-    dockEffectiveModel;
-  const activeSizeChoice = sizeChoices.find(
-    (choice) => choice.value === sizeKey(values.width, values.height),
-  );
-  const collapsedSummaryText = [
-    activeModelLabel,
-    matchedModelPreset ? c(matchedModelPreset.label) : null,
-    dockShowFraming ? activeSizeChoice?.label : null,
-    finalSize ? `${finalSize.width} × ${finalSize.height}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    selectedBackend,
+    redrawBackend,
+    limits,
+    activeWorkflow,
+    activeWorkflowPreset,
+    cfgAvailable,
+    loraControlsAvailable,
+    sizes,
+    selectedSize,
+    selectedEnhancementPreset,
+    matchedModelPreset,
+    stack,
+    styleStack,
+    characterItems,
+    selectedCharacter,
+    semanticItemsByPath,
+    openSettings,
+    activeParamTab,
+    showAllParamTabs,
+  });
 
   const pickStarter = useCallback(
     (starter: string) => {

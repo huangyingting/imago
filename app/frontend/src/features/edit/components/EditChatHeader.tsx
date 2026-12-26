@@ -9,7 +9,7 @@ import type {
   ReferenceMode,
 } from "../../../types/api";
 import { Select, Tooltip } from "../../../ui";
-import { modelDisplayName } from "../../workflows/domain";
+import { modelDisplayName } from "../../../lib/images";
 
 export interface EditChatHeaderProps {
   session: EditSession;

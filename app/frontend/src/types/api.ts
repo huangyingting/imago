@@ -1,7 +1,9 @@
+import type { ApiSchema } from "./api.generated";
+
 export * from "./ids";
 export type ViewId = "studio" | "edit" | "workflows" | "gallery" | "compare";
 
-export type JobState = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type JobState = ApiSchema<"JobRecordWire">["state"];
 
 export interface StatusQueue {
   total?: number;
@@ -845,11 +847,10 @@ export interface ClearedJobsResponse {
   counts: JobCounts;
 }
 
-export interface ImageUrls {
-  image: string;
-  thumbnail: string;
-  generation_data: string;
-}
+export type ImageUrls = Pick<
+  ApiSchema<"ImageUrlsWire">,
+  "image" | "thumbnail" | "generation_data"
+>;
 
 export type ImageOrigin = "source" | "job" | "idle";
 
@@ -2067,5 +2068,34 @@ export interface RegionSaveRequest {
 export interface RegionSaveResponse {
   image: ImageRecord;
 }
+
+/* ----------------------------------------------------- OpenAPI contract guard */
+
+type _AssertExtends<Sub, Super> = Sub extends Super ? true : never;
+
+/**
+ * Compile-time contract guard ensuring hand-crafted domain response envelopes
+ * stay structurally compatible with the schemas emitted from `backend/imago/openapi.json`.
+ */
+export type _OpenApiContractGuard = [
+  _AssertExtends<ApiSchema<"RuntimeStatusResponse">, Pick<ServiceStatus, "instance_id" | "mode" | "state" | "ready" | "uptime_seconds">>,
+  _AssertExtends<ApiSchema<"JobsListResponse">, { jobs: unknown[]; counts: Record<string, unknown>; next_cursor?: string | null }>,
+  _AssertExtends<ApiSchema<"JobEnvelope">, { job: Record<string, unknown> }>,
+  _AssertExtends<ApiSchema<"ClearQueuedJobsResponse">, { cleared: number; counts: Record<string, unknown> }>,
+  _AssertExtends<ApiSchema<"ImagesListResponse">, { images: unknown[]; next_cursor?: string | null; total: number; favorites: number; max_bulk_ids: number }>,
+  _AssertExtends<ApiSchema<"ImageEnvelope">, { image: Record<string, unknown> }>,
+  _AssertExtends<ApiSchema<"FavoriteUpdateResponse">, { image: Record<string, unknown>; favorites: number }>,
+  _AssertExtends<ApiSchema<"BulkDeleteImagesResponse">, { deleted: string[]; missing: string[]; failed: unknown[] }>,
+  _AssertExtends<ApiSchema<"RecipesListResponse">, { recipes: unknown[]; total: number; default_recipe_id: string; original_recipe_id: string }>,
+  _AssertExtends<ApiSchema<"RecipeEnvelope">, { recipe: Record<string, unknown> }>,
+  _AssertExtends<ApiSchema<"LorasCatalogResponse">, { lora_collections: unknown[] }>,
+  _AssertExtends<ApiSchema<"ComparisonsListResponse">, { runs: unknown[] }>,
+  _AssertExtends<ApiSchema<"ComparisonEnvelope">, { run: Record<string, unknown> }>,
+  _AssertExtends<ApiSchema<"WorkflowTemplatesResponse">, { templates: unknown[]; categories: string[] }>,
+  _AssertExtends<ApiSchema<"WorkflowRunsListResponse">, { runs: unknown[] }>,
+  _AssertExtends<ApiSchema<"WorkflowRunEnvelope">, { run: Record<string, unknown> }>,
+  _AssertExtends<ApiSchema<"EditSessionsListResponse">, { sessions: unknown[] }>,
+  _AssertExtends<ApiSchema<"EditSessionEnvelope">, { session: Record<string, unknown> }>,
+];
 
 

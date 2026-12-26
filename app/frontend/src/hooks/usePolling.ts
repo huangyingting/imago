@@ -6,6 +6,7 @@ interface PollingOptions<T> {
   load: (signal: AbortSignal) => Promise<T>;
   intervalMs: number;
   enabled?: boolean;
+  initialData?: T | null;
 }
 
 interface PollingResult<T> {
@@ -21,10 +22,11 @@ export function usePolling<T>({
   load,
   intervalMs,
   enabled = true,
+  initialData = null,
 }: PollingOptions<T>): PollingResult<T> {
-  const [data, setData] = useState<T | null>(null);
+  const [data, setData] = useState<T | null>(() => initialData);
   const [error, setError] = useState<unknown>(null);
-  const [loading, setLoading] = useState(enabled);
+  const [loading, setLoading] = useState(() => enabled && initialData === null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
 
@@ -42,7 +44,7 @@ export function usePolling<T>({
     let disposed = false;
     let timer: number | undefined;
     let controller: AbortController | undefined;
-    let hasLoaded = false;
+    let hasLoaded = initialData !== null;
 
     const schedule = () => {
       if (!disposed && !document.hidden) {

@@ -1,10 +1,13 @@
 import { create } from "zustand";
 
 import type { GenerationRemix } from "../lib/generation";
-import type { ComparisonFocus } from "../views/CompareView";
-import type { EditLaunch } from "../views/EditView";
-import type { GalleryFocus } from "../views/GalleryView";
-import type { WorkflowFocus, WorkflowStagedImages } from "../views/WorkflowsView";
+import type {
+  ComparisonFocus,
+  EditLaunch,
+  GalleryFocus,
+  WorkflowFocus,
+  WorkflowStagedImages,
+} from "../types/workspace";
 
 /** A cross-view request handed to a target view once; `token` disambiguates repeats. */
 export type OneShotIntent<T> = T & { token: number };

@@ -9,7 +9,7 @@ import {
 import { dialogOpen } from "./useOverlay";
 
 /** At this width and below, side panels overlay the page instead of docking. */
-export const NARROW_PANEL_QUERY = "(max-width: 1180px)";
+const NARROW_PANEL_QUERY = "(max-width: 1180px)";
 
 function narrowNow(): boolean {
   if (typeof window === "undefined") return false;
@@ -19,7 +19,7 @@ function narrowNow(): boolean {
 }
 
 /** Whether side panels overlay the page (the same breakpoint as the CSS). */
-export function useNarrowViewport(): boolean {
+function useNarrowViewport(): boolean {
   const [narrow, setNarrow] = useState(narrowNow);
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return undefined;

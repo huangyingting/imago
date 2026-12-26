@@ -110,10 +110,6 @@ textarea:focus-visible {
   background: var(--accent-soft);
 }
 
-.muted {
-  color: var(--muted);
-}
-
 .eyebrow {
   display: inline-flex;
   align-items: center;

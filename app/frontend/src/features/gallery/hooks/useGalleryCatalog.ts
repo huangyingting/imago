@@ -18,7 +18,7 @@ import {
   refreshHead,
 } from "../../../lib/gallery";
 import type { ImageOrigin, ImageRecord } from "../../../types/api";
-import type { GalleryFocus, GalleryUpdate } from "../../../views/GalleryView";
+import type { GalleryFocus, GalleryUpdate } from "../../../types/workspace";
 
 export interface UseGalleryCatalogOptions {
   locale: Locale;

@@ -433,10 +433,6 @@
   font-size: var(--step-1);
 }
 
-.comparison-planner__suite .segmented__option {
-  gap: 5px;
-}
-
 .comparison-planner__suite .segmented__option small {
   color: var(--muted);
   font-family: var(--font-mono);
@@ -787,6 +783,7 @@
 .comparison-planner__suite .segmented__option {
   flex: 1;
   justify-content: center;
+  gap: 5px;
 }
 
 .comparison-planner__suite .segmented__option:disabled {
@@ -1128,15 +1125,12 @@
   display: flex;
   align-items: center;
   gap: 7px;
+  padding-top: 8px;
   color: var(--ink-soft);
   font-size: var(--step-1);
   font-weight: var(--weight-semibold);
   cursor: pointer;
   list-style: none;
-}
-
-.comparison-advanced > summary {
-  padding-top: 8px;
 }
 
 .comparison-advanced > summary::-webkit-details-marker {
@@ -1742,18 +1736,15 @@
 .comparison-review textarea {
   width: 100%;
   min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  max-height: 44px;
+  padding: 6px 7px;
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-xs);
   font-size: var(--step-1);
-}
-
-.comparison-review textarea {
-  height: 44px;
-  min-height: 44px;
-  max-height: 44px;
-  padding: 6px 7px;
   line-height: 1.35;
   resize: none;
 }

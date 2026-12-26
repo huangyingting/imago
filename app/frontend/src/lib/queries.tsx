@@ -7,16 +7,22 @@ import {
 import { useContext, type ReactNode } from "react";
 
 import type {
-  ComparisonOptionsResponse,
+  GenerationData,
   GenerationDefaults,
-  LorasResponse,
-  RecipesResponse,
-  RegionCapabilitiesResponse,
   ServiceStatus,
 } from "../types/api";
-import { api } from "./api";
-import { getActiveQueryClient } from "./queryClient";
+import { api, readDefaultsSnapshot } from "./api";
+import { getActiveQueryClient, isTestingQueryClient } from "./queryClient";
 import { queryKeys } from "./queryKeys";
+
+const PRODUCTION_STALE = {
+  defaults: 5 * 60_000,
+  generationData: 10 * 60_000,
+} as const;
+
+function staleTimeFor(ms: number): number {
+  return isTestingQueryClient() ? 0 : ms;
+}
 
 /**
  * Guarantees a QueryClient is available even when a component (such as `App`)
@@ -59,46 +65,46 @@ export function useDefaultsQuery(
     queryKey: queryKeys.defaults(),
     queryFn: ({ signal }) => api.defaults(signal),
     enabled,
+    staleTime: staleTimeFor(PRODUCTION_STALE.defaults),
+    // Hydrate instantly from sessionStorage on cold reload while still
+    // triggering a background revalidation (`initialDataUpdatedAt: 0`).
+    initialData: () => readDefaultsSnapshot(),
+    initialDataUpdatedAt: 0,
   });
 }
 
-export function useRecipesQuery(
-  enabled = true,
-): UseQueryResult<RecipesResponse, Error> {
-  return useQuery({
-    queryKey: queryKeys.recipes(),
-    queryFn: ({ signal }) => api.recipes(signal),
-    enabled,
+/**
+ * Cached & request-deduplicated reader for `/v1/images/:id/generation-data`.
+ * Keying on `(url, revision)` guarantees revision bumps refetch while reopening
+ * the same image revision returns immediately from memory.
+ */
+export function fetchGenerationData(
+  url: string,
+  revision?: string,
+  options: { signal?: AbortSignal; passSignal?: boolean } = {},
+): Promise<GenerationData> {
+  const client = getActiveQueryClient();
+  const key = queryKeys.images.generationData(url, revision);
+  const passSignal = options.passSignal ?? true;
+  return client.fetchQuery({
+    queryKey: key,
+    queryFn: ({ signal }) =>
+      passSignal
+        ? api.generationData(url, options.signal ?? signal)
+        : api.generationData(url),
+    staleTime: staleTimeFor(PRODUCTION_STALE.generationData),
   });
 }
 
-export function useLorasQuery(
-  enabled = true,
-): UseQueryResult<LorasResponse, Error> {
-  return useQuery({
-    queryKey: queryKeys.loras(),
-    queryFn: ({ signal }) => api.loras(signal),
-    enabled,
-  });
-}
-
-export function useComparisonOptionsQuery(
-  enabled = true,
-): UseQueryResult<ComparisonOptionsResponse, Error> {
-  return useQuery({
-    queryKey: queryKeys.comparisons.options(),
-    queryFn: ({ signal }) => api.comparisonOptions(signal),
-    enabled,
-  });
-}
-
-export function useRegionCapabilitiesQuery(
-  enabled = true,
-): UseQueryResult<RegionCapabilitiesResponse, Error> {
-  return useQuery({
-    queryKey: queryKeys.regions.capabilities(),
-    queryFn: ({ signal }) => api.regionCapabilities(signal),
-    enabled,
-    staleTime: 60_000,
+/** Speculatively warm adjacent lightbox slide metadata in production sessions. */
+export function prefetchGenerationData(url: string, revision?: string): void {
+  if (isTestingQueryClient()) {
+    return;
+  }
+  const client = getActiveQueryClient();
+  void client.prefetchQuery({
+    queryKey: queryKeys.images.generationData(url, revision),
+    queryFn: ({ signal }) => api.generationData(url, signal),
+    staleTime: PRODUCTION_STALE.generationData,
   });
 }

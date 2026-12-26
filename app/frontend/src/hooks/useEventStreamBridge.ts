@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { isActiveRunStatus, runCompletedCount } from "../features/workflows/domain";
 import { useI18n } from "../i18n";
-import { api } from "../lib/api";
+import { api, clearDefaultsSnapshot } from "../lib/api";
 import { mergeServiceStatus } from "../lib/decoders";
 import { reconcileRecentJobs, rememberJob } from "../lib/jobs";
 import { useServiceStatusQuery } from "../lib/queries";
@@ -16,7 +16,7 @@ import type {
   ServiceStatus,
   StreamState,
 } from "../types/api";
-import type { GalleryUpdate } from "../views/GalleryView";
+import type { GalleryUpdate } from "../types/workspace";
 import { useCoalescedRefresh } from "./useCoalescedRefresh";
 import type { NotificationInput } from "./useNotifications";
 import { useEventStream } from "./useEventStream";
@@ -105,6 +105,7 @@ export function useEventStreamBridge({
   const acceptStatus = useCallback(
     (next: ServiceStatus): boolean => {
       if (serviceInstanceChanged(statusRef.current, next)) {
+        clearDefaultsSnapshot();
         window.location.reload();
         return false;
       }

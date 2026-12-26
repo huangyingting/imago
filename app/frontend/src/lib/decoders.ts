@@ -31,65 +31,84 @@ type _AssertDefaultsWireContract = ApiSchema<"GenerationDefaultsWireResponse"> e
   : never;
 export const _DEFAULTS_WIRE_CONTRACT_CHECK: _AssertDefaultsWireContract = true;
 
+function findJsonStringEnd(text: string, openQuote: number): number {
+  let cursor = openQuote + 1;
+  while (cursor < text.length) {
+    const close = text.indexOf('"', cursor);
+    if (close < 0) return text.length;
+    let backslashes = 0;
+    for (let i = close - 1; i > openQuote && text.charCodeAt(i) === 92; i -= 1) {
+      backslashes += 1;
+    }
+    if ((backslashes & 1) === 0) {
+      return close + 1;
+    }
+    cursor = close + 1;
+  }
+  return text.length;
+}
+
+function isWhitespaceCode(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13;
+}
+
 function preserveLargeSeedIntegers(text: string): string {
-  let output = "";
+  let chunks: string[] | null = null;
+  let lastCopied = 0;
   let cursor = 0;
 
   while (cursor < text.length) {
-    if (text[cursor] !== '"') {
-      output += text[cursor];
-      cursor += 1;
+    const quote = text.indexOf('"', cursor);
+    if (quote < 0) break;
+    const end = findJsonStringEnd(text, quote);
+    cursor = end;
+    if (end - quote !== 6 || !text.startsWith('"seed"', quote)) {
       continue;
     }
 
-    const stringStart = cursor;
-    cursor += 1;
-    while (cursor < text.length) {
-      if (text[cursor] === "\\") {
-        cursor += 2;
-      } else if (text[cursor] === '"') {
-        cursor += 1;
-        break;
-      } else {
-        cursor += 1;
-      }
-    }
-    const token = text.slice(stringStart, cursor);
-    output += token;
-    if (token !== '"seed"') {
-      continue;
-    }
-
-    let valueStart = cursor;
-    while (/\s/.test(text[valueStart] ?? "")) {
+    let valueStart = end;
+    while (valueStart < text.length && isWhitespaceCode(text.charCodeAt(valueStart))) {
       valueStart += 1;
     }
-    if (text[valueStart] !== ":") {
+    if (text.charCodeAt(valueStart) !== 58) { // ':'
       continue;
     }
     valueStart += 1;
-    while (/\s/.test(text[valueStart] ?? "")) {
+    while (valueStart < text.length && isWhitespaceCode(text.charCodeAt(valueStart))) {
       valueStart += 1;
     }
 
     let valueEnd = valueStart;
-    while (/\d/.test(text[valueEnd] ?? "")) {
+    while (valueEnd < text.length) {
+      const code = text.charCodeAt(valueEnd);
+      if (code < 48 || code > 57) break;
       valueEnd += 1;
     }
-    if (valueEnd === valueStart || /[.eE]/.test(text[valueEnd] ?? "")) {
+    if (valueEnd === valueStart) {
+      continue;
+    }
+    const trailing = text.charCodeAt(valueEnd);
+    if (trailing === 46 || trailing === 101 || trailing === 69) { // '.', 'e', 'E'
       continue;
     }
 
-    const integer = text.slice(valueStart, valueEnd);
-    if (integer.length < 16 || BigInt(integer) <= BigInt(Number.MAX_SAFE_INTEGER)) {
+    const digits = valueEnd - valueStart;
+    if (digits < 16) {
       continue;
     }
-    output += text.slice(cursor, valueStart);
-    output += `"${integer}"`;
+    const integer = text.slice(valueStart, valueEnd);
+    if (BigInt(integer) <= BigInt(Number.MAX_SAFE_INTEGER)) {
+      continue;
+    }
+    if (!chunks) chunks = [];
+    chunks.push(text.slice(lastCopied, valueStart), `"${integer}"`);
+    lastCopied = valueEnd;
     cursor = valueEnd;
   }
 
-  return output;
+  if (!chunks) return text;
+  chunks.push(text.slice(lastCopied));
+  return chunks.join("");
 }
 
 /**

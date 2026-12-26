@@ -14,6 +14,8 @@ import { useCoalescedRefresh } from "../../../hooks/useCoalescedRefresh";
 import { useJobRefresh } from "../../../hooks/useJobRefresh";
 import { api, errorMessage } from "../../../lib/api";
 import { isEditableTarget } from "../../../lib/keyboard";
+import { getActiveQueryClient } from "../../../lib/queryClient";
+import { queryKeys } from "../../../lib/queryKeys";
 import type {
   ComparisonOptions,
   ComparisonReview,
@@ -215,6 +217,7 @@ export function useComparisonNavigation({
         setOptions(optionsResponse.options);
       }
       setRuns(response.runs);
+      getActiveQueryClient().setQueryData(queryKeys.comparisons.list(), response.runs);
       const current = selectedRunIdRef.current;
       selectRun(
         current && response.runs.some((item) => item.id === current)
@@ -324,13 +327,15 @@ export function useComparisonNavigation({
         )
           ? current.review_summary
           : null;
-        return heldReview || heldSummary
+        const nextRun = heldReview || heldSummary
           ? {
               ...detailedRun,
               review: heldReview ?? detailedRun.review,
               review_summary: heldSummary ?? detailedRun.review_summary,
             }
           : detailedRun;
+        getActiveQueryClient().setQueryData(queryKeys.comparisons.detail(nextRun.id), nextRun);
+        return nextRun;
       });
       setLoadError(null);
       setRuns((current) => {
@@ -346,11 +351,13 @@ export function useComparisonNavigation({
             review_summary: retained.review_summary,
           };
         }
-        return current.some((item) => item.id === summary.id)
+        const nextRuns = current.some((item) => item.id === summary.id)
           ? current.map((item) =>
               item.id === summary.id ? summary : item
             )
           : [summary, ...current];
+        getActiveQueryClient().setQueryData(queryKeys.comparisons.list(), nextRuns);
+        return nextRuns;
       });
       setRunActive(
         detailedRun.progress.state === "queued"
@@ -370,9 +377,12 @@ export function useComparisonNavigation({
       setRunActive(false);
       return;
     }
-    setRun((current) =>
-      current?.id === selectedRunId ? current : null
-    );
+    setRun((current) => {
+      if (current?.id === selectedRunId) return current;
+      return getActiveQueryClient().getQueryData<ComparisonRun>(
+        queryKeys.comparisons.detail(selectedRunId),
+      ) ?? null;
+    });
     const request = { runId: selectedRunId, controller: new AbortController() };
     runRequestRef.current = request;
     loadRun(selectedRunId);

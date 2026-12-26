@@ -14,7 +14,7 @@ import { ImageQualityNotice } from "../../../components/ImageQualityNotice";
 import { useI18n } from "../../../i18n";
 import type { EditSessionTurn, IdentityReference } from "../../../types/api";
 import { Tooltip } from "../../../ui";
-import { referenceThumbnailUrl } from "../../workflows/domain";
+import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditTurnComposerProps {
   composerInputRef: RefObject<HTMLTextAreaElement | null>;

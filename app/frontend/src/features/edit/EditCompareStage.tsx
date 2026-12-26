@@ -34,7 +34,7 @@ import type {
 import {
   referenceFullUrl,
   referenceThumbnailUrl,
-} from "../workflows/domain";
+} from "../../lib/images";
 import { isActiveState } from "../../lib/jobs";
 
 type CompareTarget = "original" | "parent";

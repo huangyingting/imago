@@ -11,8 +11,8 @@ const SRC = resolve("frontend/src");
 const BACKEND = resolve("backend/imago");
 const TABLES = {
   composer: { file: "features/studio/text.ts", start: "const ZH_COMPOSER_TEXT", end: "\n};\n" },
-  messages: { file: "i18n.tsx", start: "const EN_US = {", end: "\n} as const;" },
-  zhMessages: { file: "i18n.tsx", start: "const ZH_CN:", end: "\n};\n" },
+  messages: { file: "i18n/en-US.ts", start: "export const EN_US = {", end: "\n} as const;" },
+  zhMessages: { file: "i18n/zh-CN.ts", start: "export const ZH_CN:", end: "\n};\n" },
 };
 // A quoted key, or a bare identifier key.
 const ENTRY_KEY = /^ {2}(?:"((?:[^"\\]|\\.)*)"|([A-Za-z_$][\w$]*)):/gm;

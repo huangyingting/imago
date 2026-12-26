@@ -10,7 +10,7 @@ import { useI18n } from "../../../i18n";
 import { isActiveState } from "../../../lib/jobs";
 import type { EditSessionTurn } from "../../../types/api";
 import { Tooltip } from "../../../ui";
-import { referenceThumbnailUrl } from "../../workflows/domain";
+import { referenceThumbnailUrl } from "../../../lib/images";
 import { DRIFT_WARNING_DEPTH, QUICK_EDIT_PROMPTS } from "../domain";
 
 export interface EditTurnThreadProps {

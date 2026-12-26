@@ -461,12 +461,6 @@
   }
 }
 
-@keyframes browser-panel-in {
-  from {
-    transform: translateX(18px);
-  }
-}
-
 @keyframes browser-panel-up {
   from {
     transform: translateY(14px);

@@ -4,7 +4,7 @@ import { useI18n } from "../../../i18n";
 import { formatDate } from "../../../lib/format";
 import type { EditSession } from "../../../types/api";
 import { Tooltip } from "../../../ui";
-import { referenceThumbnailUrl } from "../../workflows/domain";
+import { referenceThumbnailUrl } from "../../../lib/images";
 
 export interface EditSessionSidebarProps {
   open: boolean;

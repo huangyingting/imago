@@ -1,15 +1,7 @@
 import {
-  ChevronRight,
   CircleAlert,
-  Copy,
-  FileJson2,
-  ImageIcon,
-  Info,
   LoaderCircle,
-  MessageSquareText,
-  Sparkles,
   Trash2,
-  X,
 } from "lucide-react";
 import {
   useCallback,
@@ -27,27 +19,21 @@ import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { zoomKeyAction } from "../hooks/useZoomPan";
 import {
-  type Locale,
-  type MessageKey,
   serviceLabel,
-  type Translate,
-  translate,
   useI18n,
-  workflowLabel,
 } from "../i18n";
 import { ApiError, api, errorMessage, isAbortError } from "../lib/api";
+import {
+  fetchGenerationData,
+  prefetchGenerationData,
+} from "../lib/queries";
 import { enhancementTypeFields } from "../features/studio/domain/presentation";
 import {
   INITIAL_GENERATION_FORM,
   generationRemixFromMetadata,
   type GenerationRemix,
 } from "../lib/generation";
-import {
-  fileName,
-  formatBytes,
-  formatDate,
-  formatSeed,
-} from "../lib/format";
+import { fileName } from "../lib/format";
 import {
   hasFullResolution,
   placeholderSource,
@@ -59,34 +45,21 @@ import type {
   ImageRecord,
   StudioWorkflowDefinition,
 } from "../types/api";
+import { LightboxInfoPanel } from "../features/lightbox/LightboxInfoPanel";
+import {
+  type DetailSection,
+  preloadImagePreview,
+  type PromptTab,
+  summarizeMetadata,
+} from "../features/lightbox/metadata";
 import { RedrawEditorModal } from "../features/redraw/LazyRedrawEditorModal";
 import { LightboxStage, type LightboxStageHandle } from "./LightboxStage";
 import { Modal } from "./Modal";
-import { Tooltip } from "./Tooltip";
+
+export { describeNegativeUse } from "../features/lightbox/metadata";
 
 const MOBILE_LIGHTBOX_QUERY =
   "(max-width: 820px), (hover: none) and (max-height: 500px)";
-const preloadedPreviewUrls = new Set<string>();
-
-function preloadImagePreview(record: ImageRecord | undefined) {
-  if (!record || typeof window === "undefined" || typeof Image === "undefined") {
-    return;
-  }
-  const url = previewSource(record).src;
-  if (preloadedPreviewUrls.has(url)) {
-    return;
-  }
-  if (preloadedPreviewUrls.size >= 120) {
-    const oldest = preloadedPreviewUrls.values().next().value;
-    if (oldest) {
-      preloadedPreviewUrls.delete(oldest);
-    }
-  }
-  preloadedPreviewUrls.add(url);
-  const img = new Image();
-  img.decoding = "async";
-  img.src = url;
-}
 
 function matchesMobileLightbox(): boolean {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
@@ -114,168 +87,6 @@ export interface ImageDetailDrawerProps {
   onNext?: (() => void) | null;
   position?: number;
   total?: number;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stringValue(value: unknown): string | null {
-  if (typeof value === "string" && value.trim()) {
-    return value;
-  }
-  return null;
-}
-
-function displayValue(value: unknown, locale: string, t: Translate): string {
-  if (value === null || value === undefined || value === "") {
-    return "—";
-  }
-  if (typeof value === "boolean") {
-    return value ? t("On") : t("Off");
-  }
-  if (typeof value === "number") {
-    return value.toLocaleString(locale);
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  return JSON.stringify(value);
-}
-
-type PromptTab = "recorded" | "described";
-type DetailSection = "information" | "prompt" | "raw";
-
-const PROMPT_TABS: Array<{ id: PromptTab; label: MessageKey }> = [
-  { id: "recorded", label: "Recorded" },
-  { id: "described", label: "Described" },
-];
-
-interface MetadataSummary {
-  positivePrompt: string | null;
-  negativePrompt: string | null;
-  negativeApplied: boolean;
-  negativeDetail: string;
-  renderedSize: string | null;
-  rows: Array<{ label: string; value: string; wide?: boolean }>;
-}
-
-function numberValue(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-export function describeNegativeUse(
-  base: Record<string, unknown> | null,
-  t: Translate = (key, params) => translate("en-US", key, params),
-): {
-  applied: boolean;
-  detail: string;
-} {
-  const guidance =
-    base && isRecord(base.negative_guidance) ? base.negative_guidance : null;
-  const cfg = numberValue(base?.cfg);
-  const strength = numberValue(guidance?.strength) ?? 0;
-  const steps = numberValue(guidance?.effective_steps) ?? 0;
-
-  if (guidance?.enabled === true && strength > 0 && steps > 0) {
-    return {
-      applied: true,
-      detail: t(
-        steps === 1
-          ? "Negative guidance {strength} for the first {steps} step"
-          : "Negative guidance {strength} for the first {steps} steps",
-        { strength, steps },
-      ),
-    };
-  }
-  if (cfg !== null && cfg > 1) {
-    return {
-      applied: true,
-      detail: t("Classifier-free guidance at CFG {cfg}", { cfg }),
-    };
-  }
-  return {
-    applied: false,
-    detail: t(
-      "Stored with the image but not applied: CFG is 1 and negative guidance is off.",
-    ),
-  };
-}
-
-function summarizeMetadata(
-  data: GenerationData | null,
-  image: ImageRecord,
-  locale: Locale,
-  t: Translate,
-): MetadataSummary {
-  const prompt = data && isRecord(data.prompt) ? data.prompt : null;
-  const base = data && isRecord(data.base) ? data.base : null;
-  const models = data && isRecord(data.models) ? data.models : null;
-  const imageData = data && isRecord(data.image) ? data.image : null;
-  const executionPlan =
-    data && isRecord(data.execution_plan) ? data.execution_plan : null;
-  const intent =
-    executionPlan && isRecord(executionPlan.intent)
-      ? executionPlan.intent
-      : null;
-  const seed = base?.seed;
-  const width = imageData?.width ?? base?.width ?? image.width;
-  const height = imageData?.height ?? base?.height ?? image.height;
-  const negative = describeNegativeUse(base, t);
-  const references =
-    base && isRecord(base.references) ? base.references : null;
-  const referenceCount = isRecord(references?.images)
-    ? Object.keys(references.images).length
-    : 0;
-  const referenceLabel = typeof references?.label === "string" ? references.label : "";
-
-  return {
-    positivePrompt: stringValue(prompt?.positive),
-    negativePrompt: stringValue(prompt?.negative),
-    negativeApplied: negative.applied,
-    negativeDetail: negative.detail,
-    renderedSize:
-      width !== image.width || height !== image.height
-        ? `${width} × ${height}`
-        : null,
-    rows: [
-      ...(typeof intent?.workflow === "string"
-        ? [
-            {
-              label: t("Workflow"),
-              value: workflowLabel(intent.workflow, locale, t),
-            },
-          ]
-        : []),
-      ...(referenceLabel && referenceCount
-        ? [
-            {
-              label: t("Conditioning"),
-              value: t(
-                referenceCount === 1 ? "{mode} · {count} reference" : "{mode} · {count} references",
-                { mode: serviceLabel(referenceLabel, locale, t), count: referenceCount },
-              ),
-            },
-          ]
-        : []),
-      {
-        label: t("Seed"),
-        value:
-          typeof seed === "number" || typeof seed === "string"
-            ? formatSeed(seed)
-            : "—",
-      },
-      { label: t("Steps"), value: displayValue(base?.steps, locale, t) },
-      { label: t("CFG"), value: displayValue(base?.cfg, locale, t) },
-      { label: t("Sampler"), value: displayValue(base?.sampler, locale, t) },
-      { label: t("Scheduler"), value: displayValue(base?.scheduler, locale, t) },
-      {
-        label: t("Model"),
-        value: displayValue(models?.diffusion, locale, t),
-        wide: true,
-      },
-    ],
-  };
 }
 
 export function ImageDetailDrawer({
@@ -355,9 +166,7 @@ export function ImageDetailDrawer({
       if (!model || !mode) {
         throw new Error(t("No installed model supports this edit"));
       }
-      const resp = await fetch(image.urls.image);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const blob = await resp.blob();
+      const blob = await api.fetchImageBlob(image.urls.image);
       const file = new File(
         [blob],
         image.path.split("/").pop() || "source.png",
@@ -553,6 +362,14 @@ export function ImageDetailDrawer({
     preloadImagePreview(items[index - 1]);
     preloadImagePreview(items[index + 1]);
     preloadImagePreview(items[index + 2]);
+    const prevRecord = items[index - 1];
+    if (prevRecord) {
+      prefetchGenerationData(prevRecord.urls.generation_data, prevRecord.revision);
+    }
+    const nextRecord = items[index + 1];
+    if (nextRecord) {
+      prefetchGenerationData(nextRecord.urls.generation_data, nextRecord.revision);
+    }
   }, [image.id, items]);
   const summary = useMemo(
     () => summarizeMetadata(metadata, image, locale, t),
@@ -672,8 +489,9 @@ export function ImageDetailDrawer({
     setMetadata(null);
     setMetadataMissing(false);
     setMetadataError(null);
-    void api
-      .generationData(image.urls.generation_data, controller.signal)
+    void fetchGenerationData(image.urls.generation_data, image.revision, {
+      signal: controller.signal,
+    })
       .then(setMetadata)
       .catch((error: unknown) => {
         if (isAbortError(error)) {
@@ -1118,413 +936,43 @@ export function ImageDetailDrawer({
           />
         )}
 
-        <aside
-          className="image-detail__drawer"
-          aria-hidden={!infoOpen || undefined}
-          inert={!infoOpen || undefined}
-        >
-          <div className="image-detail__drawer-inner">
-            {isMobile && (
-              <button
-                type="button"
-                className="image-detail__sheet-handle"
-                aria-label={t("Hide details")}
-                onClick={() => setInfoOpen(false)}
-                onPointerDown={handleSheetHandlePointerDown}
-                onPointerUp={handleSheetHandlePointerUp}
-                onPointerCancel={() => {
-                  sheetDragOriginYRef.current = null;
-                }}
-              >
-                <span className="image-detail__sheet-pill" aria-hidden="true" />
-              </button>
-            )}
-            <header className="image-detail__head">
-              <div className="image-detail__head-heading">
-                <Info size={15} aria-hidden="true" />
-                <span>{t("Details")}</span>
-              </div>
-              <Tooltip label={t("Hide details")} placement="bottom">
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet image-detail__drawer-close"
-                  onClick={() => {
-                    setInfoOpen(false);
-                    dialogRef.current?.focus({ preventScroll: true });
-                  }}
-                  aria-label={t("Hide details")}
-                >
-                  <X size={16} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </header>
-
-          <div className="image-detail__scroll">
-            <section
-              key={`information-${imageRevision}`}
-              className={`image-detail__section image-information ${
-                openSections.has("information") ? "is-open" : ""
-              }`.trim()}
-            >
-              <button
-                type="button"
-                className="image-detail__section-head"
-                aria-expanded={openSections.has("information")}
-                aria-controls="image-detail-information-content"
-                onClick={() =>
-                  setSectionOpen(
-                    "information",
-                    !openSections.has("information"),
-                  )
-                }
-              >
-                <ImageIcon size={15} aria-hidden="true" />
-                <span>{t("Image information")}</span>
-                <ChevronRight
-                  size={15}
-                  className="image-detail__section-chevron"
-                  aria-hidden="true"
-                />
-              </button>
-              <div
-                id="image-detail-information-content"
-                className="image-detail__section-content image-information__content"
-                hidden={!openSections.has("information")}
-              >
-                <div className="image-information__identity">
-                  <div className="image-detail__headline">
-                    <h3>
-                      <Tooltip
-                        label={t("{path} · click to copy", { path: image.path })}
-                        placement="left"
-                      >
-                        <button
-                          type="button"
-                          className="image-detail__path"
-                          onClick={() => copyText(image.path, t("Path"))}
-                        >
-                          {fileName(image.path)}
-                        </button>
-                      </Tooltip>
-                    </h3>
-                  </div>
-                  <div className="image-information__badges">
-                    <span
-                      className={`origin-badge origin-badge--${image.origin}`}
-                    >
-                      {image.origin === "job"
-                        ? t("Studio")
-                        : image.origin === "idle"
-                          ? t("Idle")
-                          : t("Source")}
-                    </span>
-                    <Tooltip
-                      label={
-                        fullLoaded
-                          ? t("Showing the original file")
-                          : t("Showing a {width} × {height} WebP preview", {
-                              width: preview.width,
-                              height: preview.height,
-                            })
-                      }
-                      placement="left"
-                    >
-                      <span
-                        className={`image-detail__layer ${
-                          fullLoaded ? "is-full" : ""
-                        }`.trim()}
-                      >
-                        {fullLoaded ? t("Full") : t("Preview")}
-                      </span>
-                    </Tooltip>
-                  </div>
-                </div>
-
-                <dl
-                  className="image-information__facts"
-                  aria-label={t("Image information")}
-                >
-                  <div className="image-information__fact">
-                    <dt>{t("Dimensions")}</dt>
-                    <dd>{image.width} × {image.height}</dd>
-                  </div>
-                  <div className="image-information__fact">
-                    <dt>{t("Format")}</dt>
-                    <dd>{image.format.toUpperCase()}</dd>
-                  </div>
-                  <div className="image-information__fact">
-                    <dt>{t("File size")}</dt>
-                    <dd>{formatBytes(image.size)}</dd>
-                  </div>
-                  <div className="image-information__fact">
-                    <dt>{t("Modified time")}</dt>
-                    <dd>{formatDate(image.modified_at, {}, locale)}</dd>
-                  </div>
-                  {summary.renderedSize && (
-                    <div className="image-information__fact image-information__fact--wide">
-                      <dt>{t("Rendered at")}</dt>
-                      <dd>{summary.renderedSize}</dd>
-                    </div>
-                  )}
-                </dl>
-
-                <section
-                  className={`image-information__group ${
-                    metadataError ? "is-error" : ""
-                  }`.trim()}
-                  aria-label={t("Generation settings")}
-                >
-                  <h3>{t("Generation settings")}</h3>
-                  {metadataLoading ? (
-                    <span className="skeleton skeleton--line image-information__loading" />
-                  ) : metadataMissing ? (
-                    <p className="image-information__status">
-                      {t("No embedded generation data")}
-                    </p>
-                  ) : metadataError ? (
-                    <p className="image-information__status">{metadataError}</p>
-                  ) : (
-                    <dl className="image-information__facts image-information__facts--generation">
-                      {summary.rows
-                        .filter((row) => row.value !== "—")
-                        .map((row) => (
-                          <div
-                            key={row.label}
-                            className={`image-information__fact ${
-                              row.wide ? "image-information__fact--wide" : ""
-                            }`.trim()}
-                          >
-                            <dt>{row.label}</dt>
-                            <dd>{row.value}</dd>
-                          </div>
-                        ))}
-                    </dl>
-                  )}
-                </section>
-              </div>
-            </section>
-
-            <section
-              key={`prompt-${imageRevision}`}
-              className={`image-detail__section prompt-panel ${
-                openSections.has("prompt") ? "is-open" : ""
-              }`.trim()}
-              aria-label={t("Prompt")}
-            >
-              <div className="prompt-panel__bar">
-                <button
-                  type="button"
-                  className="prompt-panel__head"
-                  aria-expanded={openSections.has("prompt")}
-                  aria-controls="image-detail-prompt-content"
-                  onClick={() =>
-                    setSectionOpen("prompt", !openSections.has("prompt"))
-                  }
-                >
-                  <MessageSquareText size={15} aria-hidden="true" />
-                  <span>{t("Prompt")}</span>
-                  <ChevronRight
-                    size={15}
-                    className="prompt-panel__chevron"
-                    aria-hidden="true"
-                  />
-                </button>
-                {promptCopyValue && (
-                  <Tooltip label={t("Copy")} placement="left">
-                    <button
-                      type="button"
-                      className="icon-button prompt-panel__copy"
-                      onClick={() => copyText(promptCopyValue, t("Prompt"))}
-                      aria-label={t("Copy")}
-                    >
-                      <Copy size={15} aria-hidden="true" />
-                    </button>
-                  </Tooltip>
-                )}
-              </div>
-              <div
-                id="image-detail-prompt-content"
-                className="image-detail__section-content prompt-panel__content"
-                hidden={!openSections.has("prompt")}
-              >
-                {hasDescription && (
-                  <div
-                    className="segmented segmented--tight"
-                    role="group"
-                    aria-label={t("Prompt source")}
-                  >
-                    {PROMPT_TABS.map((tab) => (
-                      <button
-                        type="button"
-                        key={tab.id}
-                        className={`segmented__option ${
-                          activePromptTab === tab.id ? "is-active" : ""
-                        }`}
-                        onClick={() => setPromptTab(tab.id)}
-                        aria-pressed={activePromptTab === tab.id}
-                      >
-                        {t(tab.label)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {activePromptTab === "described" ? (
-                  describing ? (
-                    <p className="prompt-panel__status">
-                      <LoaderCircle
-                        size={15}
-                        className="spin"
-                        aria-hidden="true"
-                      />
-                      {t("Reading this image… Runs after any active render.")}
-                    </p>
-                  ) : descriptionError ? (
-                    <>
-                      <p className="field__error">{descriptionError}</p>
-                      <div className="prompt-panel__actions">
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={handleDescribe}
-                        >
-                          {t("Try again")}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <textarea
-                        className="prompt-panel__text"
-                        value={description ?? ""}
-                        onChange={(event) => setDescription(event.target.value)}
-                        rows={7}
-                        aria-label={t("Described prompt")}
-                      />
-                      <div className="prompt-panel__actions">
-                        {onRemix && (
-                          <button
-                            type="button"
-                            className="button button--primary button--small"
-                            onClick={() =>
-                              onRemix({
-                                source: image.path,
-                                values: {
-                                  prompt: description ?? "",
-                                },
-                              })
-                            }
-                            disabled={!description?.trim()}
-                          >
-                            <Sparkles size={15} aria-hidden="true" />
-                            {t("Use as prompt")}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={handleDescribe}
-                        >
-                          {t("Describe again")}
-                        </button>
-                      </div>
-                    </>
-                  )
-                ) : metadataLoading ? (
-                  <div className="skeleton skeleton--block" />
-                ) : (
-                  <>
-                    <p className="prompt-panel__body">
-                      {summary.positivePrompt ??
-                        t("No prompt recorded with this image.")}
-                    </p>
-                    {summary.negativePrompt && (
-                      <div className="prompt-panel__negative">
-                        <div className="prompt-panel__label">
-                          <small>{t("Negative prompt")}</small>
-                          <span
-                            className={`prompt-tag ${
-                              summary.negativeApplied
-                                ? "prompt-tag--active"
-                                : "prompt-tag--idle"
-                            }`}
-                          >
-                            {summary.negativeApplied
-                              ? t("Applied")
-                              : t("Not applied")}
-                          </span>
-                        </div>
-                        <p className="prompt-panel__note">
-                          {summary.negativeDetail}
-                        </p>
-                        <p
-                          className={
-                            summary.negativeApplied ? undefined : "is-inactive"
-                          }
-                        >
-                          {summary.negativePrompt}
-                        </p>
-                      </div>
-                    )}
-                    {!hasDescription && (
-                      <div className="prompt-panel__actions">
-                        <button
-                          type="button"
-                          className="button button--secondary button--small"
-                          onClick={handleDescribe}
-                          disabled={describing}
-                          aria-busy={describing}
-                        >
-                          <MessageSquareText size={14} aria-hidden="true" />
-                          {t("Describe this image")}
-                        </button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </section>
-
-            <section
-              key={`raw-metadata-${imageRevision}`}
-              className={`image-detail__section raw-metadata ${
-                openSections.has("raw") ? "is-open" : ""
-              }`.trim()}
-            >
-              <button
-                type="button"
-                className="image-detail__section-head"
-                aria-expanded={openSections.has("raw")}
-                aria-controls="image-detail-raw-content"
-                onClick={() => setSectionOpen("raw", !openSections.has("raw"))}
-              >
-                <FileJson2 size={15} aria-hidden="true" />
-                <span>{t("Raw generation data")}</span>
-                <ChevronRight
-                  size={15}
-                  className="raw-metadata__chevron"
-                  aria-hidden="true"
-                />
-              </button>
-              <div
-                id="image-detail-raw-content"
-                className="image-detail__section-content raw-metadata__content"
-                hidden={!openSections.has("raw")}
-              >
-                {metadataLoading ? (
-                  <div className="skeleton skeleton--block" />
-                ) : metadataMissing ? (
-                  <p>{t("No embedded generation data")}</p>
-                ) : metadataError ? (
-                  <p className="field__error">{metadataError}</p>
-                ) : (
-                  <pre>{JSON.stringify(metadata, null, 2)}</pre>
-                )}
-              </div>
-            </section>
-          </div>
-          </div>
-        </aside>
+        <LightboxInfoPanel
+          image={image}
+          imageRevision={imageRevision}
+          preview={preview}
+          fullLoaded={fullLoaded}
+          summary={summary}
+          metadata={metadata}
+          metadataLoading={metadataLoading}
+          metadataMissing={metadataMissing}
+          metadataError={metadataError}
+          openSections={openSections}
+          onSetSectionOpen={setSectionOpen}
+          infoOpen={infoOpen}
+          isMobile={isMobile}
+          onCloseInfo={() => {
+            setInfoOpen(false);
+            dialogRef.current?.focus({ preventScroll: true });
+          }}
+          onSheetHandlePointerDown={handleSheetHandlePointerDown}
+          onSheetHandlePointerUp={handleSheetHandlePointerUp}
+          onSheetHandlePointerCancel={() => {
+            sheetDragOriginYRef.current = null;
+          }}
+          hasDescription={hasDescription}
+          activePromptTab={activePromptTab}
+          onSelectPromptTab={setPromptTab}
+          promptCopyValue={promptCopyValue}
+          onCopyText={copyText}
+          describing={describing}
+          description={description}
+          descriptionError={descriptionError}
+          onChangeDescription={setDescription}
+          onDescribe={() => {
+            void handleDescribe();
+          }}
+          onRemix={onRemix}
+        />
       </section>
       {redrawOpen && (
         <RedrawEditorModal

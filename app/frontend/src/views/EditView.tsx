@@ -31,6 +31,7 @@ import { serviceLabel, useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { asImageBlob } from "../lib/images";
 import { isActiveState } from "../lib/jobs";
+import { queryKeys } from "../lib/queryKeys";
 import type {
   EditSession,
   EditSessionTurn,
@@ -38,12 +39,9 @@ import type {
   ImageRecord,
   ModelBackend,
 } from "../types/api";
+import type { EditLaunch } from "../types/workspace";
 
-export interface EditLaunch {
-  imageId?: string;
-  sessionId?: string;
-  token: number;
-}
+export type { EditLaunch };
 
 interface EditViewProps {
   jobsVersion: number;
@@ -81,6 +79,8 @@ export function EditView({
     detail: loadSessionRecord,
     storageKey: STORAGE_SESSION_KEY,
     autoSelect: !creatingNew && !launch,
+    listKey: queryKeys.editSessions.list(40),
+    detailKey: queryKeys.editSessions.detail,
   });
   const {
     records: sessions, loading: sessionsLoading, selectedId: selectedSessionId, select: selectSession,

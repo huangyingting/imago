@@ -13,7 +13,6 @@ import { ComparisonSidebar } from "../features/compare/components/ComparisonSide
 import { ComparisonToolbar } from "../features/compare/components/ComparisonToolbar";
 import { FullscreenResult } from "../features/compare/components/FullscreenResult";
 import {
-  type ComparisonFocus,
   type ComparisonLoraDraft,
   PREVIEW_DELAY_MS,
   type SelectedComparisonResult,
@@ -37,6 +36,8 @@ import { useSidePanel } from "../hooks/useSidePanel";
 import { useI18n } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import { fileName } from "../lib/format";
+import { getActiveQueryClient } from "../lib/queryClient";
+import { queryKeys } from "../lib/queryKeys";
 import type {
   ComparisonExportFormat,
   ComparisonOptions,
@@ -46,6 +47,7 @@ import type {
   ComparisonRun,
   ComparisonRunSummary,
 } from "../types/api";
+import type { ComparisonFocus } from "../types/workspace";
 
 export type { ComparisonFocus };
 
@@ -73,23 +75,32 @@ function CompareViewComponent({
   onCloseQueue,
 }: CompareViewProps) {
   const { locale, t } = useI18n();
+  const cachedRuns = getActiveQueryClient().getQueryData<ComparisonRunSummary[]>(
+    queryKeys.comparisons.list(),
+  );
   const [options, setOptions] = useState<ComparisonOptions | null>(
     () => api.cachedComparisonOptions()?.options ?? null,
   );
-  const [runs, setRuns] = useState<ComparisonRunSummary[]>([]);
+  const [runs, setRuns] = useState<ComparisonRunSummary[]>(() => cachedRuns ?? []);
   const [historyQuery, setHistoryQuery] = useState("");
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [initialSelectedRunId] = useState(readStoredComparisonId);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const selectedRunIdRef = useRef<string | null>(initialSelectedRunId);
 
   useEffect(() => {
     onSelectedRunChange?.(selectedRunId);
   }, [onSelectedRunChange, selectedRunId]);
-  const [run, setRun] = useState<ComparisonRun | null>(null);
+  const [run, setRun] = useState<ComparisonRun | null>(() =>
+    initialSelectedRunId
+      ? getActiveQueryClient().getQueryData<ComparisonRun>(
+          queryKeys.comparisons.detail(initialSelectedRunId),
+        ) ?? null
+      : null,
+  );
   const [detailRefreshVersion, setDetailRefreshVersion] = useState(0);
   const [preview, setPreview] = useState<ComparisonPlan | null>(null);
   const [previewDraftKey, setPreviewDraftKey] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => cachedRuns === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [submitting, setSubmitting] = useState(false);

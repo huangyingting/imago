@@ -1,4 +1,4 @@
-import type { ImageRecord } from "../types/api";
+import type { ImageRecord, ModelBackend } from "../types/api";
 import { api } from "./api";
 
 /** Widths requested for gallery tiles; the largest never exceeds 512px. */
@@ -111,4 +111,25 @@ export function previewSource(image: ImageRecord): ImageSource {
 /** True when the original file adds detail beyond the 1024px preview. */
 export function hasFullResolution(image: ImageRecord): boolean {
   return Math.max(image.width, image.height) > PREVIEW_SIDE;
+}
+
+export function modelDisplayName(
+  modelId: string,
+  backends: Record<string, ModelBackend>,
+): string {
+  const backend = backends[modelId];
+  if (!backend) {
+    return modelId;
+  }
+  return backend.model_label && backend.model_label !== backend.display_name
+    ? `${backend.display_name} · ${backend.model_label}`
+    : backend.display_name;
+}
+
+export function referenceThumbnailUrl(refId: string): string {
+  return `/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`;
+}
+
+export function referenceFullUrl(refId: string): string {
+  return `/v1/identity-references/${encodeURIComponent(refId)}`;
 }

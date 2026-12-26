@@ -83,7 +83,6 @@
   --rail-w: 52px;
   --main-pad: clamp(10px, 1.2vw, 16px);
   --page: 1360px;
-  --page-wide: 100%;
   --side-panel-width: clamp(340px, 25vw, 400px);
   --workbench-gap: 14px;
   --workspace-canvas: var(--paper-sunk);
@@ -91,7 +90,6 @@
   --panel-surface: var(--surface);
   --control-surface: var(--surface-2);
   --control-active: var(--surface);
-  --control-hover: var(--surface-3);
   --media-canvas: var(--mat);
 
   --radius-xs: 5px;
@@ -127,7 +125,6 @@
   --dur-med: 260ms;
   --dur-slow: 420ms;
   --fast: 0.16s ease;
-  --faint: var(--muted);
   --media-ink: #f4f1ea;
   --media-muted: rgba(244, 241, 234, 0.74);
   --media-control: rgba(8, 10, 14, 0.58);
@@ -165,7 +162,6 @@
   --amber: #8a5d19;
   --amber-soft: rgba(166, 118, 34, 0.12);
   --mat: #121614;
-  --sheen: transparent;
   --glow: 0 6px 20px -8px rgba(29, 107, 86, 0.45);
   --shadow-card: 0 2px 10px -4px rgba(17, 25, 21, 0.08);
   --shadow-pop: 0 16px 40px -16px rgba(20, 30, 24, 0.28);

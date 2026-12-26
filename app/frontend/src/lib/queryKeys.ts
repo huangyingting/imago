@@ -16,6 +16,8 @@ export const queryKeys = {
     list: (filters: ImageFilters = {}, limit = 50) =>
       [...queryKeys.all, "images", "list", { filters, limit }] as const,
     detail: (id: string) => [...queryKeys.all, "images", "detail", id] as const,
+    generationData: (url: string, revision?: string) =>
+      [...queryKeys.all, "images", "generationData", url, revision ?? ""] as const,
   },
   comparisons: {
     all: () => [...queryKeys.all, "comparisons"] as const,

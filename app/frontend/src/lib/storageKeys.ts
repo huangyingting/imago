@@ -12,6 +12,8 @@ export const STORAGE_KEYS = {
   favoriteTemplates: "imago-studio:favorite-templates",
   /** Session storage: the Studio composer's unsent form. */
   studioDraft: "imago-studio-draft-v16",
+  /** Session storage: warm `/v1/defaults` wire snapshot for instant reload hydration. */
+  defaultsCache: "imago-studio:defaults-cache:v1",
 } as const;
 
 export function studioPreferenceKey(id: string): string {

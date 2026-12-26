@@ -7,15 +7,17 @@ export interface CreateQueryClientOptions {
   testing?: boolean;
 }
 
+const testingClients = new WeakSet<QueryClient>();
+
 export function createAppQueryClient(
   options: CreateQueryClientOptions = {},
 ): QueryClient {
   const testing = options.testing ?? false;
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: testing ? 0 : 30_000,
-        gcTime: testing ? 30_000 : 5 * 60_000,
+        gcTime: testing ? 30_000 : 10 * 60_000,
         refetchOnWindowFocus: false,
         refetchOnReconnect: false,
         retry: testing
@@ -32,6 +34,10 @@ export function createAppQueryClient(
       },
     },
   });
+  if (testing) {
+    testingClients.add(client);
+  }
+  return client;
 }
 
 export const appQueryClient = createAppQueryClient();
@@ -40,6 +46,10 @@ let activeQueryClient: QueryClient = appQueryClient;
 
 export function getActiveQueryClient(): QueryClient {
   return activeQueryClient;
+}
+
+export function isTestingQueryClient(client: QueryClient = activeQueryClient): boolean {
+  return testingClients.has(client);
 }
 
 /**

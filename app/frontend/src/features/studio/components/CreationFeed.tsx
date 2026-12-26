@@ -24,9 +24,10 @@ import {
   thumbnailSrcSet,
   thumbnailUrl,
 } from "../../../lib/images";
+import { fetchGenerationData } from "../../../lib/queries";
 import type { ImageRecord, Job } from "../../../types/api";
+import type { GalleryUpdate } from "../../../types/workspace";
 import type { StudioStatus } from "../domain/studioStatus";
-import type { GalleryUpdate } from "../../../views/GalleryView";
 
 const FEED_LIMIT = 24;
 const FEED_SIZES = "112px";
@@ -183,7 +184,11 @@ export const CreationFeed = memo(function CreationFeed({
       if (!onRemix || remixPendingId === image.id) return;
       setRemixPendingId(image.id);
       try {
-        const data = await api.generationData(image.urls.generation_data);
+        const data = await fetchGenerationData(
+          image.urls.generation_data,
+          `${image.id}:${image.revision}`,
+          { passSignal: false },
+        );
         if (!mountedRef.current) return;
         const remix = generationRemixFromMetadata(data, image.path);
         if (remix) {

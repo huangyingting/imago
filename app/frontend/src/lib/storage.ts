@@ -1,28 +1,39 @@
 // Browser storage is best effort: private browsing modes and quotas may reject
 // it, and every preference still works for the page without it.
 
-export function readStored(key: string): string | null {
+export type StorageArea = "local" | "session";
+
+function storageArea(area: StorageArea): Storage {
+  return area === "session" ? window.sessionStorage : window.localStorage;
+}
+
+export function readStored(key: string, area: StorageArea = "local"): string | null {
+  if (typeof window === "undefined") return null;
   try {
-    return window.localStorage.getItem(key);
+    return storageArea(area).getItem(key);
   } catch {
     return null;
   }
 }
 
 /** Store ``value`` under ``key``; ``null`` or an empty string removes it. */
-export function writeStored(key: string, value: string | null): void {
+export function writeStored(
+  key: string,
+  value: string | null,
+  area: StorageArea = "local",
+): void {
+  if (typeof window === "undefined") return;
   try {
+    const store = storageArea(area);
     if (value) {
-      window.localStorage.setItem(key, value);
+      store.setItem(key, value);
     } else {
-      window.localStorage.removeItem(key);
+      store.removeItem(key);
     }
   } catch {
     // The in-page state still applies.
   }
 }
-
-export type StorageArea = "local" | "session";
 
 /** A JSON value read from browser storage. */
 export type StoredJson =
@@ -30,10 +41,6 @@ export type StoredJson =
   | { status: "found"; value: unknown }
   /** The browser refused access, or the stored text is not JSON. */
   | { status: "unreadable" };
-
-function storageArea(area: StorageArea): Storage {
-  return area === "session" ? window.sessionStorage : window.localStorage;
-}
 
 export function readStoredJson(key: string, area: StorageArea = "local"): StoredJson {
   if (typeof window === "undefined") return { status: "missing" };

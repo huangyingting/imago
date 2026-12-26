@@ -564,23 +564,8 @@ export function runCompletedCount(run: WorkflowRun): number {
   return succeeded + failed + cancelled + missing;
 }
 
-export function modelDisplayName(
-  modelId: string,
-  backends: Record<string, ModelBackend>,
-): string {
-  const backend = backends[modelId];
-  if (!backend) {
-    return modelId;
-  }
-  return backend.model_label && backend.model_label !== backend.display_name
-    ? `${backend.display_name} · ${backend.model_label}`
-    : backend.display_name;
-}
-
-export function referenceThumbnailUrl(refId: string): string {
-  return `/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`;
-}
-
-export function referenceFullUrl(refId: string): string {
-  return `/v1/identity-references/${encodeURIComponent(refId)}`;
-}
+export {
+  modelDisplayName,
+  referenceFullUrl,
+  referenceThumbnailUrl,
+} from "../../lib/images";

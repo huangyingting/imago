@@ -3,11 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   api,
+  clearDefaultsSnapshot,
+  invalidateRecipeConfiguration,
   invalidateStudioConfiguration,
   parseApiError,
   parseApiJson,
+  readDefaultsSnapshot,
 } from "../src/lib/api";
 import { serviceText } from "../src/i18n";
+import { fetchGenerationData } from "../src/lib/queries";
+import { createAppQueryClient, setActiveQueryClient } from "../src/lib/queryClient";
+import { STORAGE_KEYS } from "../src/lib/storageKeys";
 import { MODEL_BACKENDS } from "./backendFixtures";
 
 afterEach(() => {
@@ -570,6 +576,93 @@ describe("studio configuration cache", () => {
     await api.deleteRecipe("a");
     expect(api.cachedRecipes()).toBeNull();
     expect(api.cachedDefaults()).toBeNull();
+  });
+
+  it("keeps the LoRA catalog warm across recipe mutations", async () => {
+    invalidateStudioConfiguration();
+    const lorasPayload = { lora_collections: [{ id: "styles", label: "Styles", items: [] }] };
+    stubJson([
+      lorasPayload,
+      { recipes: [], default_recipe_id: "a", original_recipe_id: "a" },
+      undefined,
+    ]);
+    const loras = await api.loras();
+    await api.recipes();
+
+    await api.deleteRecipe("a");
+    expect(api.cachedRecipes()).toBeNull();
+    expect(api.cachedLoras()).toBe(loras);
+
+    invalidateRecipeConfiguration();
+    expect(api.cachedLoras()).toBe(loras);
+  });
+
+  it("persists defaults snapshot to sessionStorage only on production QueryClients", async () => {
+    clearDefaultsSnapshot();
+    const [model, backend] = Object.entries(MODEL_BACKENDS)[0];
+    const wirePayload = {
+      params: { seed: 18446744073709551615n },
+      options: {
+        backend_families: { [backend.id]: backend },
+        model_backends: { [model]: { backend_id: backend.id } },
+      },
+    };
+    const wireText = JSON.stringify({
+      ...wirePayload,
+      params: { seed: "__SEED__" },
+    }).replace('"__SEED__"', "18446744073709551615");
+
+    // Testing client bypasses sessionStorage snapshot persistence.
+    const restoreTesting = setActiveQueryClient(createAppQueryClient({ testing: true }));
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(wireText, { status: 200 })));
+      await api.defaults();
+      expect(window.sessionStorage.getItem(STORAGE_KEYS.defaultsCache)).toBeNull();
+      expect(readDefaultsSnapshot()).toBeUndefined();
+    } finally {
+      restoreTesting();
+    }
+
+    // Production client writes and re-hydrates exact 64-bit seeds.
+    const restoreProd = setActiveQueryClient(createAppQueryClient({ testing: false }));
+    try {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(wireText, { status: 200 })));
+      await api.defaults();
+      expect(window.sessionStorage.getItem(STORAGE_KEYS.defaultsCache)).not.toBeNull();
+      const hydrated = readDefaultsSnapshot();
+      expect(hydrated?.params.seed).toBe("18446744073709551615");
+      expect(hydrated?.options.model_backends[model]).toBeDefined();
+    } finally {
+      clearDefaultsSnapshot();
+      restoreProd();
+    }
+  });
+
+  it("caches generation-data per revision and preserves large seeds after escaped quotes", async () => {
+    const parsed = parseApiJson(
+      '{"prompt":"quote \\"\\\\\\"seed\\":123","seed":18446744073709551615,"small":{"seed":42}}',
+    ) as { prompt: string; seed: string; small: { seed: number } };
+    expect(parsed.seed).toBe("18446744073709551615");
+    expect(parsed.small.seed).toBe(42);
+
+    const restoreProd = setActiveQueryClient(createAppQueryClient({ testing: false }));
+    try {
+      const fetchMock = vi.fn(async () =>
+        new Response(JSON.stringify({ prompt: "warm", seed: 7 }), { status: 200 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const first = await fetchGenerationData("/v1/images/1/generation-data", "1:revA");
+      const second = await fetchGenerationData("/v1/images/1/generation-data", "1:revA");
+      expect(first).toEqual({ prompt: "warm", seed: 7 });
+      expect(second).toBe(first);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await fetchGenerationData("/v1/images/1/generation-data", "1:revB");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      restoreProd();
+    }
   });
 });
 

@@ -18,7 +18,9 @@ import { slotLabel, templateTitle, uploadKindForSlot } from "../domain";
 import { GalleryPickerModal } from "./GalleryPickerModal";
 import { MaskPainterModal } from "./MaskPainterModal";
 import { useWorkflowWizard } from "./useWorkflowWizard";
-import { InputsStep, ReviewStep, TemplateStep } from "./WorkflowWizardSteps";
+import { InputsStep } from "./WorkflowInputsStep";
+import { ReviewStep } from "./WorkflowReviewStep";
+import { TemplateStep } from "./WorkflowTemplateStep";
 
 export interface WizardReusePayload {
   templateId: string;

@@ -356,6 +356,8 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
 }
 
 /* Short controls read as an inspector row rather than a stacked block: one
@@ -424,7 +426,7 @@
 .field__label-row label,
 .field__group-label {
   font-size: var(--step-2);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
   letter-spacing: -0.005em;
 }
 
@@ -433,16 +435,6 @@
   font-family: var(--font-mono);
   font-size: var(--step-0);
   letter-spacing: 0.02em;
-}
-
-.field__label {
-  color: var(--ink-soft);
-  font-family: var(--font-sans);
-}
-
-.field__label-row label,
-.field__group-label {
-  font-weight: var(--weight-medium);
 }
 
 .field input,

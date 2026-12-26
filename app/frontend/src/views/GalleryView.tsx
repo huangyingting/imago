@@ -43,24 +43,9 @@ import { previewSource } from "../lib/images";
 import { isEditableTarget } from "../lib/keyboard";
 import { writeStored } from "../lib/storage";
 import type { ImageRecord } from "../types/api";
+import type { GalleryFocus, GalleryUpdate } from "../types/workspace";
 
-export interface GalleryFocus {
-  /** Absolute path reported by the job that produced the image. */
-  path: string;
-  /** Distinguishes repeat requests for the same path. */
-  token: number;
-}
-
-export interface GalleryUpdate {
-  /** Distinguishes each live catalog mutation. */
-  token: number;
-  /** True while this mutation still needs a catalog refresh. */
-  pending: boolean;
-  /** False when reconnect recovery requires an authoritative first page. */
-  preserveTail: boolean;
-  /** Image IDs deleted in this or another browser tab. */
-  deletedIds: string[];
-}
+export type { GalleryFocus, GalleryUpdate };
 
 interface GalleryViewProps {
   /** Whether the gallery view is currently visible (false while kept alive in background). */

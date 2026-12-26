@@ -20,9 +20,12 @@ import { useJobRefresh } from "../hooks/useJobRefresh";
 import { useSelectedRecords } from "../hooks/useSelectedRecords";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { api, errorMessage } from "../lib/api";
+import { getActiveQueryClient } from "../lib/queryClient";
+import { queryKeys } from "../lib/queryKeys";
 import type {
   ComposerOptions,
   IdentityReference,
+  IdentityReferencesResponse,
   ModelBackend,
   NumericRange,
   SizePresetOption,
@@ -31,21 +34,14 @@ import type {
   WorkflowTemplateDraft,
   WorkflowTemplatesResponse,
 } from "../types/api";
+import type { WorkflowFocus, WorkflowStagedImages } from "../types/workspace";
+
+export type { WorkflowFocus, WorkflowStagedImages };
 
 const loadRunList = (signal?: AbortSignal) =>
   api.workflowRuns(30, signal).then((response) => response.runs);
 const loadRunRecord = (id: string, signal?: AbortSignal) =>
   api.workflowRun(id, signal).then((response) => response.run);
-
-export interface WorkflowFocus {
-  runId: string;
-  token: number;
-}
-
-export interface WorkflowStagedImages {
-  imageIds: string[];
-  token: number;
-}
 
 interface WorkflowsViewProps {
   jobsVersion: number;
@@ -77,8 +73,16 @@ export function WorkflowsView({
   onNotify,
 }: WorkflowsViewProps) {
   const { locale, t } = useI18n();
+  const cachedCatalog = getActiveQueryClient().getQueryData<WorkflowTemplatesResponse>(
+    queryKeys.workflows.templates(),
+  );
+  const cachedRefs = getActiveQueryClient().getQueryData<IdentityReferencesResponse>(
+    queryKeys.references.identity(),
+  );
   const [tab, setTab] = useState<WorkflowsTab>("wizard");
-  const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
+  const [templates, setTemplates] = useState<WorkflowTemplate[]>(
+    () => cachedCatalog?.templates ?? [],
+  );
   const [modelBackends, setModelBackends] = useState<Record<string, ModelBackend>>(
     () => api.cachedDefaults()?.options.model_backends ?? {},
   );
@@ -88,13 +92,21 @@ export function WorkflowsView({
   const [enhancementPresets, setEnhancementPresets] = useState<
     ComposerOptions["enhancement"]["presets"]
   >(() => api.cachedDefaults()?.options.enhancement.presets ?? []);
-  const [maxSlotItems, setMaxSlotItems] = useState(1);
-  const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(null);
-  const [categories, setCategories] = useState<WorkflowTemplatesResponse["categories"]>([]);
+  const [maxSlotItems, setMaxSlotItems] = useState(
+    () => cachedCatalog?.max_slot_items ?? 1,
+  );
+  const [outputSide, setOutputSide] = useState<Required<NumericRange> | null>(
+    () => cachedCatalog?.output_side ?? null,
+  );
+  const [categories, setCategories] = useState<WorkflowTemplatesResponse["categories"]>(
+    () => cachedCatalog?.categories ?? [],
+  );
   const [limits, setLimits] = useState(() => api.cachedDefaults()?.options.limits ?? null);
-  const [recentReferences, setRecentReferences] = useState<IdentityReference[]>([]);
+  const [recentReferences, setRecentReferences] = useState<IdentityReference[]>(
+    () => cachedRefs?.references ?? [],
+  );
   const [stagedImageIds, setStagedImageIds] = useState<string[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(() => cachedCatalog === undefined);
   // Kept raw so its message follows the current language.
   const [catalogError, setCatalogError] = useState<unknown>(null);
 
@@ -106,6 +118,8 @@ export function WorkflowsView({
     detail: loadRunRecord,
     storageKey: WORKFLOW_RUN_STORAGE_KEY,
     autoSelect: true,
+    listKey: queryKeys.workflows.runs(30),
+    detailKey: queryKeys.workflows.run,
   });
 
   useEffect(() => {
@@ -124,7 +138,10 @@ export function WorkflowsView({
   const [reusePayload, setReusePayload] = useState<WizardReusePayload | null>(null);
 
   const loadCatalog = useCallback(async (signal?: AbortSignal) => {
-    setCatalogLoading(true);
+    const queryClient = getActiveQueryClient();
+    if (!queryClient.getQueryData(queryKeys.workflows.templates())) {
+      setCatalogLoading(true);
+    }
     setCatalogError(null);
     try {
       const [catalog, refs, defaults] = await Promise.all([
@@ -134,6 +151,8 @@ export function WorkflowsView({
         api.currentDefaults(signal).catch(() => null),
       ]);
       if (signal?.aborted) return;
+      queryClient.setQueryData(queryKeys.workflows.templates(), catalog);
+      queryClient.setQueryData(queryKeys.references.identity(), refs);
       setTemplates(catalog.templates);
       setMaxSlotItems(catalog.max_slot_items);
       setOutputSide(catalog.output_side);
