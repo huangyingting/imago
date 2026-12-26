@@ -26,12 +26,14 @@ from .routes import (
 from .runtime import (
     ApiContext,
     ApiRoute,
+    EncodedJson,
+    ResponseCache,
+    UiStaticCache,
     check_cors_simple_content_type,
     check_host_header,
     check_mutation_guards,
     dispatch_route,
     error_response,
-    json_response,
     read_request_body,
     ui_static_response,
 )
@@ -113,7 +115,9 @@ def create_asgi_app(
     ui_root_getter: Callable[[], Path],
 ) -> ASGIApp:
     """Create the Starlette/ASGI application backed by ``plane``."""
-    openapi_cache: dict[str, Any] | None = None
+    openapi_cache: EncodedJson | None = None
+    response_cache = ResponseCache()
+    ui_static_cache = UiStaticCache()
 
     async def handle_http(request: StarletteRequest) -> Response:
         server_address = server_address_getter()
@@ -132,6 +136,7 @@ def create_asgi_app(
             path=path,
             raw_query=raw_query,
             parts=parts,
+            response_cache=response_cache,
         )
 
         # Read-only OpenAPI 3.1 contract endpoint.
@@ -144,12 +149,14 @@ def create_asgi_app(
                 )
             nonlocal openapi_cache
             if openapi_cache is None:
-                openapi_cache = build_openapi_document(ALL_ROUTES)
-            return json_response(ctx, HTTPStatus.OK, openapi_cache, revalidate=True)
+                openapi_cache = EncodedJson.from_value(
+                    build_openapi_document(ALL_ROUTES)
+                )
+            return openapi_cache.response(ctx)
 
         # Built Studio SPA assets (GET / HEAD).
         if method in {"GET", "HEAD"}:
-            static = ui_static_response(ctx, ui_root_getter())
+            static = ui_static_response(ctx, ui_root_getter(), ui_static_cache)
             if static is not None:
                 return static
 

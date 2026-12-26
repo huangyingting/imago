@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _ORIGINAL_BUILD_COMPOSER_OPTIONS = composer_options.build_composer_options
+_ORIGINAL_BUILD_LORA_COLLECTIONS = composer_options.build_lora_collections
 
 _LIVE_CONFIG_FIELDS: tuple[str, ...] = (
     "prompt",
@@ -151,13 +152,33 @@ class DefaultsService:
             )
         return builder(cfg)
 
+    def peek_loras(self, cfg: WorkflowConfig | None = None) -> dict[str, Any] | None:
+        if composer_options.build_lora_collections is not _ORIGINAL_BUILD_LORA_COLLECTIONS:
+            return None
+        target = cfg if cfg is not None else self.config_snapshot()
+        return self._loras_cache.peek(target)
+
     def loras(self, cfg: WorkflowConfig | None = None) -> dict[str, Any]:
         target = cfg if cfg is not None else self.config_snapshot()
         return self._loras_cache.get(target)
 
+    def peek_composer_options(
+        self, cfg: WorkflowConfig | None = None
+    ) -> dict[str, Any] | None:
+        if composer_options.build_composer_options is not _ORIGINAL_BUILD_COMPOSER_OPTIONS:
+            return None
+        target = cfg if cfg is not None else self.config_snapshot()
+        return self._composer_cache.peek(target)
+
     def composer_options(self, cfg: WorkflowConfig | None = None) -> dict[str, Any]:
         target = cfg if cfg is not None else self.config_snapshot()
         return self._composer_cache.get(target)
+
+    def peek_comparison_options(
+        self, cfg: WorkflowConfig | None = None
+    ) -> dict[str, Any] | None:
+        target = cfg if cfg is not None else self.config_snapshot()
+        return self._comparison_options_cache.peek(target)
 
     def comparison_options(self, cfg: WorkflowConfig | None = None) -> dict[str, Any]:
         target = cfg if cfg is not None else self.config_snapshot()

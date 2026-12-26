@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
+import uvloop
 
 from .api.app import create_asgi_app
 from .api.runtime import (
@@ -228,8 +229,8 @@ class HttpApiServer:
                 asgi_app,
                 host=str(bound_host),
                 port=int(bound_port),
-                http="h11",
-                loop="asyncio",
+                http="httptools",
+                loop="uvloop",
                 log_config=None,
                 access_log=False,
                 server_header=False,
@@ -245,7 +246,10 @@ class HttpApiServer:
 
             def _serve() -> None:
                 try:
-                    asyncio.run(server.serve(sockets=[sock]))
+                    asyncio.run(
+                        server.serve(sockets=[sock]),
+                        loop_factory=uvloop.new_event_loop,
+                    )
                 except BaseException as exc:  # pragma: no cover - defensive
                     startup_errors.append(exc)
                 finally:

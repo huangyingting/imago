@@ -282,18 +282,27 @@ _SIGNATURES: dict[tuple[str, str | None], tuple[float, tuple]] = {}
 _SIGNATURES_LOCK = threading.Lock()
 
 
-def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
-    """The model library's signature, walked again at most every
-    :data:`_SIGNATURE_TTL_SECONDS`."""
+def peek_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple | None:
+    """Return the cached model-library signature if still within TTL, else ``None``."""
     key = (model_root, seedvr2_dir)
     now = time.monotonic()
     with _SIGNATURES_LOCK:
         cached = _SIGNATURES.get(key)
     if cached is not None and now - cached[0] < _SIGNATURE_TTL_SECONDS:
         return cached[1]
+    return None
+
+
+def _composer_model_signature(model_root: str, seedvr2_dir: str | None) -> tuple:
+    """The model library's signature, walked again at most every
+    :data:`_SIGNATURE_TTL_SECONDS`."""
+    cached = peek_model_signature(model_root, seedvr2_dir)
+    if cached is not None:
+        return cached
+    key = (model_root, seedvr2_dir)
     signature = _walk_model_signature(model_root, seedvr2_dir)
     with _SIGNATURES_LOCK:
-        _SIGNATURES[key] = (now, signature)
+        _SIGNATURES[key] = (time.monotonic(), signature)
     return signature
 
 
@@ -343,6 +352,17 @@ class _ModelLibraryCache:
         self._lock = threading.Lock()
         self._key: tuple | None = None
         self._value: dict[str, Any] | None = None
+
+    def peek(self, cfg: WorkflowConfig) -> dict[str, Any] | None:
+        """Return the cached value without disk I/O when the TTL signature and config match."""
+        sig = peek_model_signature(cfg.model_root, cfg.seedvr2.model_dir)
+        if sig is None:
+            return None
+        key = (repr(cfg), sig)
+        with self._lock:
+            if key == self._key and self._value is not None:
+                return self._value
+        return None
 
     def get(self, cfg: WorkflowConfig) -> dict[str, Any]:
         key = (repr(cfg), _composer_model_signature(cfg.model_root, cfg.seedvr2.model_dir))

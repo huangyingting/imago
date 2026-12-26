@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import sqlite3
+import stat as stat_mod
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -18,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, quote, urlsplit
 
 import anyio
+import orjson
 from starlette.requests import ClientDisconnect, Request as StarletteRequest
 from starlette.responses import Response, StreamingResponse
 
@@ -71,6 +74,8 @@ logger = logging.getLogger("imago.http_api")
 
 # Smaller JSON bodies fit a TCP window; compressing them only adds latency.
 JSON_GZIP_MIN_BYTES = 1_024
+JSON_GZIP_DYNAMIC_LEVEL = 1
+JSON_GZIP_CACHED_LEVEL = 5
 LISTEN_BACKLOG = 128
 MAX_JOB_REQUEST_BYTES = 64 * 1024
 MAX_BATCH_JOB_REQUEST_BYTES = 2 * 1024 * 1024
@@ -79,7 +84,9 @@ MAX_REGION_REQUEST_BYTES = 40 * 1024 * 1024
 # A 32-case review can contain 68,000 Unicode characters of valid notes.
 MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 MAX_EVENT_STREAMS = DEFAULT_MAX_SUBSCRIBERS
-STREAM_CHUNK_BYTES = 64 * 1024
+INLINE_FILE_MAX_BYTES = 512 * 1024
+STREAM_CHUNK_BYTES = 512 * 1024
+UI_STATIC_CACHE_MAX_ENTRIES = 256
 
 UI_CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -149,6 +156,7 @@ class ApiContext:
     parts: list[str]
     body: Any = None
     content_type: str = ""
+    response_cache: ResponseCache | None = None
 
     @property
     def method(self) -> str:
@@ -277,6 +285,102 @@ def not_modified_response(
     return Response(content=b"", status_code=int(HTTPStatus.NOT_MODIFIED), headers=headers)
 
 
+def _encode_json(body: Any) -> bytes:
+    """Serialize JSON to compact UTF-8 bytes via orjson with stdlib fallback."""
+    try:
+        return orjson.dumps(body)
+    except TypeError:
+        return json.dumps(
+            body,
+            allow_nan=False,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+
+
+@dataclass(frozen=True, slots=True)
+class EncodedJson:
+    """Pre-serialized JSON bytes, optional pre-gzipped bytes, and ETag base."""
+
+    raw: bytes
+    gzip: bytes | None
+    etag_base: str
+
+    @classmethod
+    def from_value(cls, body: Any) -> EncodedJson:
+        raw = _encode_json(body)
+        digest = blake2b(raw, digest_size=16).hexdigest()
+        compressed = (
+            gzip.compress(raw, compresslevel=JSON_GZIP_CACHED_LEVEL, mtime=0)
+            if len(raw) >= JSON_GZIP_MIN_BYTES
+            else None
+        )
+        return cls(raw=raw, gzip=compressed, etag_base=digest)
+
+    def response(
+        self,
+        ctx: ApiContext,
+        status: HTTPStatus | int = HTTPStatus.OK,
+        *,
+        cache_control: str = "private, no-cache",
+    ) -> Response:
+        encodings = accepted_encodings(ctx.request)
+        variant = (
+            "gzip"
+            if encodings.get("gzip", encodings.get("*", 0.0)) > 0
+            else "identity"
+        )
+        etag = f'"{self.etag_base}-{variant}"'
+        if matches_etag(ctx.request, etag):
+            return not_modified_response(etag, cache_control, "Accept-Encoding")
+        use_gzip = self.gzip is not None and variant == "gzip"
+        body = self.gzip if use_gzip else self.raw
+        assert body is not None
+        headers = _base_headers(
+            cache_control=cache_control,
+            etag=etag,
+            content_encoding="gzip" if use_gzip else None,
+            vary="Accept-Encoding",
+        )
+        headers["Content-Length"] = str(len(body))
+        return Response(
+            content=b"" if ctx.is_head else body,
+            status_code=int(status),
+            headers=headers,
+            media_type="application/json; charset=utf-8",
+        )
+
+
+class ResponseCache:
+    """Per-app thread-safe single-slot cache of pre-encoded JSON responses."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[Any, Any, EncodedJson]] = {}
+
+    def peek(self, slot: str, key: Any) -> EncodedJson | None:
+        with self._lock:
+            entry = self._entries.get(slot)
+            if entry is not None and entry[0] == key:
+                return entry[2]
+        return None
+
+    def get_or_build(
+        self,
+        slot: str,
+        key: Any,
+        anchors: Any,
+        build: Callable[[], Any],
+    ) -> EncodedJson:
+        cached = self.peek(slot, key)
+        if cached is not None:
+            return cached
+        encoded = EncodedJson.from_value(build())
+        with self._lock:
+            self._entries[slot] = (key, anchors, encoded)
+        return encoded
+
+
 def json_response(
     ctx: ApiContext,
     status: HTTPStatus | int,
@@ -300,12 +404,7 @@ def json_response(
         if matches_etag(ctx.request, etag):
             return not_modified_response(etag, cache_control, "Accept-Encoding")
 
-    raw = json.dumps(
-        body,
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    ).encode()
+    raw = _encode_json(body)
     large = len(raw) >= JSON_GZIP_MIN_BYTES
     coding = "gzip" if large and variant == "gzip" else None
     if revalidate and etag is None:
@@ -316,7 +415,7 @@ def json_response(
             return not_modified_response(etag, cache_control, "Accept-Encoding")
     vary = "Accept-Encoding" if large or etag is not None else None
     if coding is not None:
-        raw = gzip.compress(raw, compresslevel=5, mtime=0)
+        raw = gzip.compress(raw, compresslevel=JSON_GZIP_DYNAMIC_LEVEL, mtime=0)
     headers = _base_headers(
         cache_control=cache_control,
         etag=etag,
@@ -340,12 +439,7 @@ def error_response(
     *,
     close_connection: bool = False,
 ) -> Response:
-    raw = json.dumps(
-        {"error": {"code": code, "message": message}},
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    ).encode()
+    raw = _encode_json({"error": {"code": code, "message": message}})
     headers = _base_headers(close_connection=close_connection)
     headers["Content-Length"] = str(len(raw))
     return Response(
@@ -461,6 +555,19 @@ def file_response(
             media_type=content_type,
         )
 
+    if stat.st_size <= INLINE_FILE_MAX_BYTES:
+        try:
+            data = fh.read()
+        finally:
+            fh.close()
+        headers["Content-Length"] = str(len(data))
+        return Response(
+            content=data,
+            status_code=int(HTTPStatus.OK),
+            headers=headers,
+            media_type=content_type,
+        )
+
     async def _stream() -> AsyncIterator[bytes]:
         try:
             while True:
@@ -510,7 +617,127 @@ def archive_file_response(archive: Path, filename: str) -> Response:
     )
 
 
-def ui_static_response(ctx: ApiContext, ui_root: Path) -> Response | None:
+_StatKey = tuple[int, int, int, int, int]
+
+
+def _lstat_regular(path: Path) -> _StatKey | None:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat_mod.S_ISREG(st.st_mode):
+        return None
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+
+def _asset_etag(stat_key: _StatKey, coding: str | None) -> str:
+    dev, ino, size, mtime_ns, ctime_ns = stat_key
+    return (
+        f'"asset-{dev:x}-{ino:x}-{mtime_ns:x}-'
+        f'{ctime_ns:x}-{size:x}-{coding or "identity"}"'
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedAssetRep:
+    path: Path
+    etag: str
+    size: int
+    data: bytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class _CachedUiEntry:
+    original_key: _StatKey
+    sidecar_keys: tuple[_StatKey | None, _StatKey | None]
+    content_type: str
+    cache_control: str
+    reps: dict[str | None, _CachedAssetRep]
+
+
+class UiStaticCache:
+    """Bounded per-app cache of Studio asset metadata and small inline payloads."""
+
+    def __init__(self, max_entries: int = UI_STATIC_CACHE_MAX_ENTRIES) -> None:
+        self._max_entries = max_entries
+        self._lock = threading.Lock()
+        self._roots: dict[str, tuple[tuple[int, int], Path]] = {}
+        self._entries: dict[tuple[Path, str], _CachedUiEntry] = {}
+
+    def resolve_root(self, ui_root: Path) -> Path | None:
+        raw = str(ui_root)
+        try:
+            st = os.stat(raw)
+        except OSError:
+            return None
+        if not stat_mod.S_ISDIR(st.st_mode):
+            return None
+        key = (st.st_dev, st.st_ino)
+        with self._lock:
+            cached = self._roots.get(raw)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+        resolved = ui_root.resolve()
+        with self._lock:
+            self._roots[raw] = (key, resolved)
+        return resolved
+
+    def get(
+        self,
+        cache_key: tuple[Path, str],
+        original_key: _StatKey,
+        sidecar_keys: tuple[_StatKey | None, _StatKey | None],
+    ) -> _CachedUiEntry | None:
+        with self._lock:
+            entry = self._entries.get(cache_key)
+            if (
+                entry is not None
+                and entry.original_key == original_key
+                and entry.sidecar_keys == sidecar_keys
+            ):
+                return entry
+        return None
+
+    def put(self, cache_key: tuple[Path, str], entry: _CachedUiEntry) -> None:
+        with self._lock:
+            if (
+                cache_key not in self._entries
+                and len(self._entries) >= self._max_entries
+            ):
+                self._entries.clear()
+            self._entries[cache_key] = entry
+
+
+def _build_asset_rep(
+    path: Path,
+    stat_key: _StatKey,
+    coding: str | None,
+) -> _CachedAssetRep | None:
+    size = stat_key[2]
+    data: bytes | None = None
+    if size <= INLINE_FILE_MAX_BYTES:
+        try:
+            with path.open("rb") as fh:
+                st = os.fstat(fh.fileno())
+                if (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) != stat_key:
+                    return None
+                data = fh.read()
+        except OSError:
+            return None
+        size = len(data)
+    return _CachedAssetRep(
+        path=path,
+        etag=_asset_etag(stat_key, coding),
+        size=size,
+        data=data,
+    )
+
+
+def ui_static_response(
+    ctx: ApiContext,
+    ui_root: Path,
+    cache: UiStaticCache | None = None,
+) -> Response | None:
     """Serve built Studio SPA assets with brotli/gzip sidecar quality negotiation."""
     request_path = ctx.path
     if request_path == "/":
@@ -526,63 +753,120 @@ def ui_static_response(ctx: ApiContext, ui_root: Path) -> Response | None:
         for part in relative.parts
     ):
         return None
-    resolved_root = ui_root.resolve()
-    candidate = (resolved_root / relative).resolve()
-    try:
-        candidate.relative_to(resolved_root)
-    except ValueError:
-        return None
-    if not candidate.is_file() or candidate.is_symlink():
-        return None
-    content_type = UI_CONTENT_TYPES.get(candidate.suffix.lower())
+    content_type = UI_CONTENT_TYPES.get(relative.suffix.lower())
     if content_type is None:
         return None
 
-    original_stat = candidate.stat()
+    resolved_root = (
+        cache.resolve_root(ui_root)
+        if cache is not None
+        else ui_root.resolve()
+    )
+    if resolved_root is None:
+        return None
+
+    # Verify every intermediate directory is a real directory (not a symlink)
+    # so the path cannot escape ``resolved_root``.
+    cursor = resolved_root
+    for part in relative.parts[:-1]:
+        cursor = cursor / part
+        try:
+            parent_st = os.lstat(cursor)
+        except OSError:
+            return None
+        if not stat_mod.S_ISDIR(parent_st.st_mode):
+            return None
+
+    candidate = cursor / relative.parts[-1]
+    original_key = _lstat_regular(candidate)
+    if original_key is None:
+        return None
+
+    gz_path = candidate.with_name(candidate.name + ".gz")
+    br_path = candidate.with_name(candidate.name + ".br")
+    gz_key = _lstat_regular(gz_path)
+    br_key = _lstat_regular(br_path)
+    sidecar_keys = (gz_key, br_key)
+    cache_key = (resolved_root, str(relative))
+    entry = (
+        cache.get(cache_key, original_key, sidecar_keys)
+        if cache is not None
+        else None
+    )
+    if entry is None:
+        cache_control = (
+            "public, max-age=31536000, immutable"
+            if relative.parts[0] == "assets"
+            else "no-cache"
+        )
+        identity_rep = _build_asset_rep(candidate, original_key, None)
+        if identity_rep is None:
+            return None
+        reps: dict[str | None, _CachedAssetRep] = {None: identity_rep}
+        for coding, sidecar_path, sidecar_key in (
+            ("gzip", gz_path, gz_key),
+            ("br", br_path, br_key),
+        ):
+            if sidecar_key is not None and sidecar_key[3] >= original_key[3]:
+                rep = _build_asset_rep(sidecar_path, sidecar_key, coding)
+                if rep is not None:
+                    reps[coding] = rep
+        entry = _CachedUiEntry(
+            original_key=original_key,
+            sidecar_keys=sidecar_keys,
+            content_type=content_type,
+            cache_control=cache_control,
+            reps=reps,
+        )
+        if cache is not None:
+            cache.put(cache_key, entry)
+
     encodings = accepted_encodings(ctx.request)
     identity_quality = encodings.get(
         "identity",
         0.0 if encodings.get("*") == 0 else 0.001,
     )
-    choices: list[tuple[float, int, Path, str | None]] = [
-        (identity_quality, 0, candidate, None)
-    ]
-    for preference, coding, suffix in ((1, "gzip", ".gz"), (2, "br", ".br")):
-        quality = encodings.get(coding, encodings.get("*", 0.0))
-        compressed = candidate.with_name(candidate.name + suffix)
-        if (
-            quality > 0
-            and compressed.is_file()
-            and not compressed.is_symlink()
-            and compressed.stat().st_mtime_ns >= original_stat.st_mtime_ns
-        ):
-            choices.append((quality, preference, compressed, coding))
-    quality, _preference, representation, coding = max(choices)
+    choices: list[tuple[float, int, str | None]] = [(identity_quality, 0, None)]
+    for preference, coding in ((1, "gzip"), (2, "br")):
+        if coding in entry.reps:
+            quality = encodings.get(coding, encodings.get("*", 0.0))
+            if quality > 0:
+                choices.append((quality, preference, coding))
+    quality, _preference, chosen_coding = max(choices)
     if quality <= 0:
         return error_response(
             HTTPStatus.NOT_ACCEPTABLE,
             "not_acceptable",
             "no acceptable asset encoding is available",
         )
-    representation_stat = representation.stat()
+
+    rep = entry.reps[chosen_coding]
+    if matches_etag(ctx.request, rep.etag):
+        return not_modified_response(
+            rep.etag, entry.cache_control, "Accept-Encoding"
+        )
+    if rep.data is not None and rep.size <= INLINE_FILE_MAX_BYTES:
+        headers = _base_headers(
+            cache_control=entry.cache_control,
+            etag=rep.etag,
+            content_encoding=chosen_coding,
+            vary="Accept-Encoding",
+        )
+        headers["Content-Length"] = str(rep.size)
+        return Response(
+            content=b"" if ctx.is_head else rep.data,
+            status_code=int(HTTPStatus.OK),
+            headers=headers,
+            media_type=entry.content_type,
+        )
     return file_response(
         ctx,
-        representation,
-        content_type,
-        content_encoding=coding,
+        rep.path,
+        entry.content_type,
+        content_encoding=chosen_coding,
         vary="Accept-Encoding",
-        etag=(
-            f'"asset-{representation_stat.st_dev:x}-'
-            f'{representation_stat.st_ino:x}-'
-            f'{representation_stat.st_mtime_ns:x}-'
-            f'{representation_stat.st_ctime_ns:x}-'
-            f'{representation_stat.st_size:x}-{coding or "identity"}"'
-        ),
-        cache_control=(
-            "public, max-age=31536000, immutable"
-            if relative.parts[0] == "assets"
-            else "no-cache"
-        ),
+        etag=rep.etag,
+        cache_control=entry.cache_control,
     )
 
 

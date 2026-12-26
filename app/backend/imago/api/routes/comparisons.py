@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from http import HTTPStatus
 
+import anyio
 from starlette.responses import Response
 
 from ...comparison_runs import (
@@ -22,6 +23,7 @@ from ...image_catalog import InvalidImageRequest
 from ..runtime import (
     ApiContext,
     ApiRoute,
+    EncodedJson,
     MAX_COMPARISON_REVIEW_REQUEST_BYTES,
     bytes_response,
     empty_response,
@@ -45,13 +47,34 @@ _JOB_SERVICES = ("submitted_jobs", "job_config")
 _COMPARISONS_UNAVAILABLE = ("comparison_store_error", "comparison history is unavailable")
 
 
-def get_comparisons_options(ctx: ApiContext) -> Response:
+def _build_comparisons_options_encoded(ctx: ApiContext) -> EncodedJson:
+    options = ctx.defaults_service.comparison_options()
+    if ctx.response_cache is None:
+        return EncodedJson.from_value({"options": options})
+    return ctx.response_cache.get_or_build(
+        "comparisons_options",
+        id(options),
+        options,
+        lambda: {"options": options},
+    )
+
+
+async def get_comparisons_options(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         raise InvalidImageRequest(
             "comparison options does not accept query parameters"
         )
-    options = ctx.defaults_service.comparison_options()
-    return json_response(ctx, HTTPStatus.OK, {"options": options}, revalidate=True)
+    cache = ctx.response_cache
+    if cache is not None:
+        options = ctx.defaults_service.peek_comparison_options()
+        if options is not None:
+            cached = cache.peek("comparisons_options", id(options))
+            if cached is not None:
+                return cached.response(ctx)
+    encoded = await anyio.to_thread.run_sync(
+        _build_comparisons_options_encoded, ctx
+    )
+    return encoded.response(ctx)
 
 
 def get_comparisons(ctx: ApiContext) -> Response:
@@ -207,6 +230,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         invalid_code="invalid_request",
         store_error=_COMPARISONS_UNAVAILABLE,
         response_model=ComparisonOptionsResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",

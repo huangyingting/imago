@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from http import HTTPStatus
 from typing import Any
 
+import anyio
 from starlette.responses import Response, StreamingResponse
 
 from ... import performance
@@ -21,6 +22,7 @@ from ...stages import FINISH_SPECS, PRODUCT_SPECS, RENDER_SPECS
 from ..runtime import (
     ApiContext,
     ApiRoute,
+    EncodedJson,
     error_response,
     json_response,
     parse_query,
@@ -43,7 +45,7 @@ EVENT_HEARTBEAT_SECONDS = 15.0
 EVENT_RETRY_MS = 3_000
 
 
-def get_health(ctx: ApiContext) -> Response:
+async def get_health(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         raise InvalidImageRequest("health does not accept query parameters")
     snapshot = ctx.plane.status.snapshot()
@@ -71,13 +73,13 @@ def get_status(ctx: ApiContext) -> Response:
     return json_response(ctx, HTTPStatus.OK, snapshot)
 
 
-def get_performance(ctx: ApiContext) -> Response:
+async def get_performance(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         raise InvalidImageRequest("performance does not accept query parameters")
     return json_response(ctx, HTTPStatus.OK, performance.PERFORMANCE.snapshot())
 
 
-def get_memory(ctx: ApiContext) -> Response:
+async def get_memory(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         raise InvalidImageRequest("memory does not accept query parameters")
     return json_response(
@@ -87,72 +89,142 @@ def get_memory(ctx: ApiContext) -> Response:
     )
 
 
-def get_defaults(ctx: ApiContext) -> Response:
+def _build_defaults_encoded(ctx: ApiContext) -> EncodedJson:
+    service = ctx.defaults_service
+    recipes = ctx.plane.recipes
+    with service.lock:
+        snapshot = service.config_snapshot()
+        default_recipe = recipes.get_default()
+        default_id = recipes.default_recipe_id
+        original_id = recipes.original_recipe_id
+        payload = service.defaults_payload(include_options=False)
+    options = service.composer_options(snapshot)
+    key = (
+        repr(snapshot),
+        default_id,
+        original_id,
+        id(default_recipe),
+        default_recipe.updated_at,
+        id(options),
+    )
+
+    if ctx.response_cache is None:
+        return EncodedJson.from_value({**payload, "options": options})
+    return ctx.response_cache.get_or_build(
+        "defaults",
+        key,
+        (default_recipe, options),
+        lambda: {**payload, "options": options},
+    )
+
+
+async def get_defaults(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         raise InvalidImageRequest("defaults does not accept query parameters")
-    return json_response(
-        ctx,
-        HTTPStatus.OK,
-        ctx.defaults_service.get_defaults(),
-        revalidate=True,
+    cache = ctx.response_cache
+    if cache is not None:
+        service = ctx.defaults_service
+        recipes = ctx.plane.recipes
+        with service.lock:
+            snapshot = service.config_snapshot()
+            default_recipe = recipes.get_default()
+            default_id = recipes.default_recipe_id
+            original_id = recipes.original_recipe_id
+        options = service.peek_composer_options(snapshot)
+        if options is not None:
+            key = (
+                repr(snapshot),
+                default_id,
+                original_id,
+                id(default_recipe),
+                default_recipe.updated_at,
+                id(options),
+            )
+            cached = cache.peek("defaults", key)
+            if cached is not None:
+                return cached.response(ctx)
+    encoded = await anyio.to_thread.run_sync(_build_defaults_encoded, ctx)
+    return encoded.response(ctx)
+
+
+def _build_loras_encoded(ctx: ApiContext) -> EncodedJson:
+    payload = ctx.defaults_service.loras()
+    if ctx.response_cache is None:
+        return EncodedJson.from_value(payload)
+    return ctx.response_cache.get_or_build(
+        "loras", id(payload), payload, lambda: payload
     )
 
 
-def get_loras(ctx: ApiContext) -> Response:
+async def get_loras(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         raise InvalidImageRequest("loras does not accept query parameters")
-    return json_response(
-        ctx,
-        HTTPStatus.OK,
-        ctx.defaults_service.loras(),
-        revalidate=True,
-    )
+    cache = ctx.response_cache
+    if cache is not None:
+        payload = ctx.defaults_service.peek_loras()
+        if payload is not None:
+            cached = cache.peek("loras", id(payload))
+            if cached is not None:
+                return cached.response(ctx)
+    encoded = await anyio.to_thread.run_sync(_build_loras_encoded, ctx)
+    return encoded.response(ctx)
 
 
-def get_models(ctx: ApiContext) -> Response:
+def _build_models_encoded(ctx: ApiContext) -> EncodedJson:
+    cfg = ctx.defaults_service.config_snapshot()
+    options = ctx.defaults_service.composer_options(cfg)
+    key = (cfg.model_root, id(options))
+
+    def _build() -> dict[str, Any]:
+        installed = set(options["models"])
+        bundles = {bundle.model: bundle for bundle in declared_bundles()}
+        for model in installed - bundles.keys():
+            backend = backend_for_model(cfg.model_root, model)
+            bundles[model] = resolve_bundle(cfg, model, backend)
+        models = []
+        for model, bundle in sorted(bundles.items()):
+            descriptor = descriptor_for(bundle.backend)
+            models.append(
+                {
+                    **bundle.as_json(cfg.model_root),
+                    "selectable": model in installed,
+                    "tasks": sorted(descriptor.tasks),
+                    "reference_modes": [
+                        mode.id for mode in descriptor.reference_modes
+                    ],
+                }
+            )
+        return {"root": cfg.model_root, "models": models}
+
+    if ctx.response_cache is None:
+        return EncodedJson.from_value(_build())
+    return ctx.response_cache.get_or_build("models", key, options, _build)
+
+
+async def get_models(ctx: ApiContext) -> Response:
     if ctx.raw_query:
         return error_response(
             HTTPStatus.BAD_REQUEST,
             "invalid_request",
             "model catalog unavailable",
         )
-    cfg = ctx.defaults_service.config_snapshot()
-    installed = set(ctx.defaults_service.composer_options(cfg)["models"])
-    bundles = {bundle.model: bundle for bundle in declared_bundles()}
-    for model in installed - bundles.keys():
-        backend = backend_for_model(cfg.model_root, model)
-        bundles[model] = resolve_bundle(cfg, model, backend)
-    models = []
-    for model, bundle in sorted(bundles.items()):
-        descriptor = descriptor_for(bundle.backend)
-        models.append(
-            {
-                **bundle.as_json(cfg.model_root),
-                "selectable": model in installed,
-                "tasks": sorted(descriptor.tasks),
-                "reference_modes": [mode.id for mode in descriptor.reference_modes],
-            }
-        )
-    return json_response(
-        ctx,
-        HTTPStatus.OK,
-        {"root": cfg.model_root, "models": models},
-        revalidate=True,
-    )
+    cache = ctx.response_cache
+    if cache is not None:
+        cfg = ctx.defaults_service.config_snapshot()
+        options = ctx.defaults_service.peek_composer_options(cfg)
+        if options is not None:
+            cached = cache.peek("models", (cfg.model_root, id(options)))
+            if cached is not None:
+                return cached.response(ctx)
+    encoded = await anyio.to_thread.run_sync(_build_models_encoded, ctx)
+    return encoded.response(ctx)
 
 
-def get_capabilities(ctx: ApiContext) -> Response:
-    if ctx.raw_query:
-        return error_response(
-            HTTPStatus.BAD_REQUEST,
-            "invalid_request",
-            "capabilities unavailable",
-        )
+def _build_capabilities_encoded(ctx: ApiContext) -> EncodedJson:
     options = ctx.defaults_service.composer_options()
-    return json_response(
-        ctx,
-        HTTPStatus.OK,
-        {
+
+    def _build() -> dict[str, Any]:
+        return {
             "schema": 1,
             "models": expand_model_backends(options),
             "stages": {
@@ -173,9 +245,31 @@ def get_capabilities(ctx: ApiContext) -> Response:
                     **PRODUCT_SPECS,
                 }.items()
             },
-        },
-        revalidate=True,
+        }
+
+    if ctx.response_cache is None:
+        return EncodedJson.from_value(_build())
+    return ctx.response_cache.get_or_build(
+        "capabilities", id(options), options, _build
     )
+
+
+async def get_capabilities(ctx: ApiContext) -> Response:
+    if ctx.raw_query:
+        return error_response(
+            HTTPStatus.BAD_REQUEST,
+            "invalid_request",
+            "capabilities unavailable",
+        )
+    cache = ctx.response_cache
+    if cache is not None:
+        options = ctx.defaults_service.peek_composer_options()
+        if options is not None:
+            cached = cache.peek("capabilities", id(options))
+            if cached is not None:
+                return cached.response(ctx)
+    encoded = await anyio.to_thread.run_sync(_build_capabilities_encoded, ctx)
+    return encoded.response(ctx)
 
 
 async def get_events(ctx: ApiContext) -> Response:
@@ -264,6 +358,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         summary="Service readiness health check",
         tag="service",
         response_model=HealthResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",
@@ -282,6 +377,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         summary="Inference timing and stage performance snapshot",
         tag="service",
         response_model=PerformanceResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",
@@ -291,6 +387,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         summary="GPU memory residency and loaded components snapshot",
         tag="service",
         response_model=MemoryResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",
@@ -301,6 +398,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         tag="service",
         requires=("job_config",),
         response_model=GenerationDefaultsWireResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",
@@ -311,6 +409,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         tag="service",
         requires=("job_config",),
         response_model=LorasCatalogResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",
@@ -321,6 +420,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         tag="service",
         requires=("job_config",),
         response_model=ModelsCatalogResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",
@@ -331,6 +431,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         tag="service",
         requires=("job_config",),
         response_model=CapabilitiesResponse,
+        is_async=True,
     ),
     ApiRoute(
         method="GET",

@@ -32,6 +32,9 @@ dependencies = [
     "comfy-kitchen==0.2.44",
     "torchsde==0.2.6",
     "mcp==2.3.0",
+    "orjson>=3.13.0",
+    "uvloop>=0.24.0",
+    "httptools>=0.9.0",
 ]
 
 [dependency-groups]

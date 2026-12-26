@@ -1517,6 +1517,7 @@ def test_http_api_ignores_client_disconnect_while_streaming(
             raise BrokenPipeError
         return await original_run_sync(func, *args, **kwargs)
 
+    monkeypatch.setattr(api_runtime, "INLINE_FILE_MAX_BYTES", 0)
     monkeypatch.setattr(api_runtime.anyio.to_thread, "run_sync", disconnect_stream_once)
     caplog.set_level("DEBUG", logger="imago.http_api")
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
@@ -5119,4 +5120,248 @@ def test_http_api_jobs_batch_repeat_items_and_validation(tmp_path):
                 headers=json_headers,
             )
             assert code == HTTPStatus.BAD_REQUEST
+
+
+def test_http_api_defaults_cache_invalidates_on_recipe_mutation_and_revalidates(tmp_path):
+    """Pre-encoded JSON cache hits on repeat requests and invalidates on recipe mutations."""
+    import gzip
+
+    model_root = tmp_path / "models"
+    write_model_root(model_root)
+    config = WorkflowConfig(model_root=str(model_root), loras=[])
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    runtime = RuntimeStatus("service")
+    runtime.ready()
+    json_headers = {"Content-Type": "application/json"}
+
+    with (
+        SubmittedJobQueue(tmp_path / "state") as jobs,
+        HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server,
+    ):
+        host, port = server.address
+        base = f"http://{host}:{port}"
+        conn = HTTPConnection(host, port, timeout=10)
+        try:
+            # Cold & warm /v1/defaults with gzip + 304 + HEAD parity.
+            conn.request("GET", "/v1/defaults", headers={"Accept-Encoding": "gzip"})
+            first = conn.getresponse()
+            raw_gz = first.read()
+            assert first.status == HTTPStatus.OK
+            assert first.getheader("Content-Encoding") == "gzip"
+            etag_gz = first.getheader("ETag")
+            assert etag_gz and etag_gz.endswith('-gzip"')
+            defaults_v1 = json.loads(gzip.decompress(raw_gz))
+
+            # Repeat gzip request hits cache and returns identical bytes + ETag.
+            conn.request("GET", "/v1/defaults", headers={"Accept-Encoding": "gzip"})
+            second = conn.getresponse()
+            assert second.status == HTTPStatus.OK
+            assert second.getheader("ETag") == etag_gz
+            assert second.read() == raw_gz
+
+            # Conditional GET returns 304 with empty body.
+            conn.request(
+                "GET",
+                "/v1/defaults",
+                headers={"Accept-Encoding": "gzip", "If-None-Match": etag_gz},
+            )
+            revalidated = conn.getresponse()
+            assert revalidated.status == HTTPStatus.NOT_MODIFIED
+            assert revalidated.read() == b""
+
+            # HEAD returns empty body with matching Content-Length.
+            conn.request("HEAD", "/v1/defaults", headers={"Accept-Encoding": "gzip"})
+            head = conn.getresponse()
+            assert head.status == HTTPStatus.OK
+            assert head.getheader("Content-Length") == str(len(raw_gz))
+            assert head.read() == b""
+
+            # Create a second recipe with a distinct steps count and select it as default.
+            new_recipe = _recipe_payload("Fast Test Recipe")
+            new_recipe["params"]["loras"] = []
+            new_recipe["params"]["steps"] = 6
+            new_recipe["enhancement"] = {"preset": "base-only", "revision": 1}
+            code, _ct, created_body = _request(
+                base,
+                "/v1/recipes",
+                method="POST",
+                data=json.dumps(new_recipe).encode("utf-8"),
+                headers=json_headers,
+            )
+            assert code == HTTPStatus.CREATED, created_body
+            recipe_id = json.loads(created_body)["recipe"]["id"]
+
+            code, _ct, select_body = _request(
+                base,
+                "/v1/defaults",
+                method="PUT",
+                data=json.dumps({"recipe_id": recipe_id}).encode("utf-8"),
+                headers=json_headers,
+            )
+            assert code == HTTPStatus.OK, select_body
+
+            # Cached /v1/defaults must immediately reflect the newly selected recipe.
+            conn.request("GET", "/v1/defaults", headers={"Accept-Encoding": "gzip"})
+            after_select = conn.getresponse()
+            after_gz = after_select.read()
+            assert after_select.status == HTTPStatus.OK
+            etag_v2 = after_select.getheader("ETag")
+            assert etag_v2 != etag_gz
+            defaults_v2 = json.loads(gzip.decompress(after_gz))
+            assert defaults_v2["default_recipe_id"] == recipe_id
+            assert defaults_v2["params"]["steps"] == 6
+
+            # Updating the active default recipe must also invalidate /v1/defaults.
+            updated_recipe = {
+                **new_recipe,
+                "params": {**new_recipe["params"], "steps": 7},
+            }
+            code, _ct, _body = _request(
+                base,
+                f"/v1/recipes/{recipe_id}",
+                method="PUT",
+                data=json.dumps(updated_recipe).encode("utf-8"),
+                headers=json_headers,
+            )
+            assert code == HTTPStatus.OK
+
+            conn.request("GET", "/v1/defaults", headers={"Accept-Encoding": "identity"})
+            after_update = conn.getresponse()
+            defaults_v3 = json.loads(after_update.read())
+            assert after_update.status == HTTPStatus.OK
+            assert defaults_v3["params"]["steps"] == 7
+
+            # Pre-encoded /openapi.json serves gzip + 304 cleanly.
+            conn.request("GET", "/openapi.json", headers={"Accept-Encoding": "gzip"})
+            spec_res = conn.getresponse()
+            spec_gz = spec_res.read()
+            assert spec_res.status == HTTPStatus.OK
+            assert spec_res.getheader("Content-Encoding") == "gzip"
+            spec_etag = spec_res.getheader("ETag")
+            assert json.loads(gzip.decompress(spec_gz))["openapi"] == "3.1.0"
+
+            conn.request(
+                "GET",
+                "/openapi.json",
+                headers={"Accept-Encoding": "gzip", "If-None-Match": spec_etag},
+            )
+            spec_304 = conn.getresponse()
+            assert spec_304.status == HTTPStatus.NOT_MODIFIED
+            assert spec_304.read() == b""
+        finally:
+            conn.close()
+
+
+def test_http_api_ui_static_cache_tracks_sidecars_and_rejects_symlink_swap(
+    tmp_path, monkeypatch
+):
+    """Static asset cache immediately reflects content/sidecar edits and symlink swaps."""
+    import gzip
+    from imago import http_api as http_api_module
+
+    ui_root = tmp_path / "ui"
+    assets = ui_root / "assets"
+    assets.mkdir(parents=True)
+    index = ui_root / "index.html"
+    index.write_text("<html>v1</html>", encoding="utf-8")
+    asset = assets / "app.js"
+    asset.write_text("console.log('v1');", encoding="utf-8")
+    outside = tmp_path / "secret.js"
+    outside.write_text("secret", encoding="utf-8")
+
+    monkeypatch.setattr(http_api_module, "UI_ROOT", ui_root)
+    runtime = RuntimeStatus("source")
+    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        conn = HTTPConnection(host, port, timeout=5)
+        try:
+            conn.request("GET", "/", headers={"Accept-Encoding": "gzip"})
+            r1 = conn.getresponse()
+            assert r1.status == HTTPStatus.OK
+            assert r1.read() == b"<html>v1</html>"
+            assert r1.getheader("Content-Encoding") is None
+
+            # Add a fresh .gz sidecar after index.html is cached -> must be served immediately.
+            gz_bytes = gzip.compress(b"<html>v1</html>")
+            gz_sidecar = ui_root / "index.html.gz"
+            gz_sidecar.write_bytes(gz_bytes)
+            st = index.stat()
+            os.utime(gz_sidecar, ns=(st.st_atime_ns + 1_000, st.st_mtime_ns + 1_000))
+
+            conn.request("GET", "/", headers={"Accept-Encoding": "gzip"})
+            r2 = conn.getresponse()
+            assert r2.status == HTTPStatus.OK
+            assert r2.getheader("Content-Encoding") == "gzip"
+            assert r2.read() == gz_bytes
+
+            # Cache /assets/app.js, then swap it with a symlink -> must immediately reject (404).
+            conn.request("GET", "/assets/app.js")
+            r3 = conn.getresponse()
+            assert r3.status == HTTPStatus.OK
+            assert r3.read() == b"console.log('v1');"
+
+            asset.unlink()
+            asset.symlink_to(outside)
+            conn.request("GET", "/assets/app.js")
+            r4 = conn.getresponse()
+            assert r4.status == HTTPStatus.NOT_FOUND
+            r4.read()
+        finally:
+            conn.close()
+
+
+def test_http_api_file_response_inline_and_streaming_parity_and_orjson_fallback(
+    tmp_path, monkeypatch
+):
+    """Inline small-file responses and streamed large-file responses match exactly."""
+    from imago.api import runtime as api_runtime
+
+    # Verify orjson fallback handles integers beyond 64-bit cleanly.
+    encoded = api_runtime._encode_json({"huge": 1 << 80, "label": "中文"})
+    assert json.loads(encoded) == {"huge": 1 << 80, "label": "中文"}
+
+    output = tmp_path / "output"
+    img_path = output / "sample.png"
+    _image(img_path, size=(512, 512))
+    catalog = ImageCatalog(output, tmp_path / "state")
+    record = catalog.search(limit=1)[0][0]
+    runtime = RuntimeStatus("source")
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
+        host, port = server.address
+        conn = HTTPConnection(host, port, timeout=5)
+        try:
+            # Inline path (file size <= INLINE_FILE_MAX_BYTES).
+            conn.request("GET", f"/v1/images/{record.image_id}")
+            inline_res = conn.getresponse()
+            inline_body = inline_res.read()
+            inline_etag = inline_res.getheader("ETag")
+            inline_len = inline_res.getheader("Content-Length")
+            assert inline_res.status == HTTPStatus.OK
+            assert inline_body == img_path.read_bytes()
+
+            # Streaming path (force INLINE_FILE_MAX_BYTES = 0).
+            monkeypatch.setattr(api_runtime, "INLINE_FILE_MAX_BYTES", 0)
+            conn.request("GET", f"/v1/images/{record.image_id}")
+            stream_res = conn.getresponse()
+            stream_body = stream_res.read()
+            assert stream_res.status == HTTPStatus.OK
+            assert stream_body == inline_body
+            assert stream_res.getheader("ETag") == inline_etag
+            assert stream_res.getheader("Content-Length") == inline_len
+
+            # Conditional GET & HEAD work identically.
+            conn.request(
+                "GET",
+                f"/v1/images/{record.image_id}",
+                headers={"If-None-Match": inline_etag},
+            )
+            r304 = conn.getresponse()
+            assert r304.status == HTTPStatus.NOT_MODIFIED
+            assert r304.read() == b""
+        finally:
+            conn.close()
+
 
