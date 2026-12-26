@@ -699,29 +699,31 @@ export default function App() {
       }
     >
       {view === "studio" && (
-        <CreateView
-          key={studioRemix.sequence}
-          draft={studioDraft}
-          onDraftChange={saveStudioDraft}
-          onDraftFlush={flushStudioDraft}
-          status={studioStatus}
-          serviceUnreachable={statusError !== null}
-          acceptedJobs={acceptedJobs}
-          galleryUpdate={galleryUpdate}
-          queueOpen={queueOpen}
-          onOpenQueue={openQueue}
-          onCloseQueue={closeQueue}
-          onOpenGallery={handleOpenGallery}
-          onRemix={handleRemix}
-          onOpenChatEdit={handleOpenImageChatEdit}
-          onSendToWorkflow={handleSendToWorkflow}
-          remix={studioRemix.request}
-          onRemixHandled={handleRemixHandled}
-          onAccepted={handleAccepted}
-          onNotify={notify}
-          queueEachLine={queueEachPromptLine}
-          onQueueEachLineChange={setQueueEachPromptLine}
-        />
+        <ViewLoadBoundary key={`studio-${studioRemix.sequence}`}>
+          <CreateView
+            key={studioRemix.sequence}
+            draft={studioDraft}
+            onDraftChange={saveStudioDraft}
+            onDraftFlush={flushStudioDraft}
+            status={studioStatus}
+            serviceUnreachable={statusError !== null}
+            acceptedJobs={acceptedJobs}
+            galleryUpdate={galleryUpdate}
+            queueOpen={queueOpen}
+            onOpenQueue={openQueue}
+            onCloseQueue={closeQueue}
+            onOpenGallery={handleOpenGallery}
+            onRemix={handleRemix}
+            onOpenChatEdit={handleOpenImageChatEdit}
+            onSendToWorkflow={handleSendToWorkflow}
+            remix={studioRemix.request}
+            onRemixHandled={handleRemixHandled}
+            onAccepted={handleAccepted}
+            onNotify={notify}
+            queueEachLine={queueEachPromptLine}
+            onQueueEachLineChange={setQueueEachPromptLine}
+          />
+        </ViewLoadBoundary>
       )}
       <ViewLoadBoundary key={view === "gallery" ? "gallery" : view}>
         <Suspense fallback={<div className="view-loading" aria-busy="true" />}>

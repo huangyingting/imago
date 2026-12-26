@@ -12,6 +12,23 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.view-loading__detail {
+  max-width: 560px;
+  margin: 0;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.view-loading__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .app-shell {
