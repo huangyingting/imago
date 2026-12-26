@@ -3,6 +3,7 @@ import type {
   BulkDeleteResponse,
   ClearedJobsResponse,
   ComparisonOptionsResponse,
+  ComparisonRunId,
   ComparisonRunResponse,
   ComparisonPreviewResponse,
   ComparisonExportFormat,
@@ -10,10 +11,11 @@ import type {
   ComparisonReviewUpdate,
   ComparisonSubmission,
   ComparisonsResponse,
-  ComposerOptions,
   CreateEditSessionRequest,
+  EditSessionId,
   EditSessionResponse,
   EditSessionsResponse,
+  EditTurnId,
   FavoriteResponse,
   GenerationData,
   GenerationDefaults,
@@ -21,23 +23,23 @@ import type {
   PromoteEditTurnResponse,
   RetryEditTurnRequest,
   RecipeDraft,
+  RecipeId,
   RecipeResponse,
   RecipesResponse,
   ImageFilters,
   ImageDescriptionResponse,
+  ImageId,
   ImagesResponse,
   ImageResponse,
   IdentityReferenceResponse,
   IdentityReferencesResponse,
   JobBatchRequest,
   JobBatchResponse,
+  JobId,
   JobResponse,
   JobsResponse,
   JobSubmission,
-  LoraCollection,
   LorasResponse,
-  ModelBackend,
-  ModelBackendRef,
   RegionCapabilitiesResponse,
   RegionDetectRequest,
   RegionDetectResponse,
@@ -56,6 +58,7 @@ import type {
   WorkflowRunCancelResponse,
   WorkflowRunExportReferencesRequest,
   WorkflowRunExportReferencesResponse,
+  WorkflowRunId,
   WorkflowRunPreviewResponse,
   WorkflowRunPromoteRequest,
   WorkflowRunPromoteResponse,
@@ -65,173 +68,30 @@ import type {
   WorkflowRunsResponse,
   WorkflowRunSubmission,
   WorkflowTemplateDraft,
+  WorkflowTemplateId,
   WorkflowTemplateResponse,
   WorkflowTemplatesResponse,
 } from "../types/api";
-import { registerServiceTranslations, translate } from "../i18n";
+import { ApiError, errorMessage, isAbortError, parseApiError } from "./apiErrors";
+import {
+  decodeGenerationDefaults,
+  exactSeed,
+  parseApiJson,
+  serializeExactJson,
+  type GenerationDefaultsWire,
+} from "./decoders";
+import { getActiveQueryClient } from "./queryClient";
+import { queryKeys } from "./queryKeys";
 
-interface ApiErrorPayload {
-  error?: {
-    code?: unknown;
-    message?: unknown;
-  };
-}
-
-export class ApiError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly payload: unknown;
-
-  constructor(
-    message: string,
-    options: {
-      status: number;
-      code: string;
-      payload?: unknown;
-    },
-  ) {
-    super(message);
-    this.name = "ApiError";
-    this.status = options.status;
-    this.code = options.code;
-    this.payload = options.payload;
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function parseApiError(
-  status: number,
-  statusText: string,
-  payload: unknown,
-): ApiError {
-  const body = isRecord(payload) ? (payload as ApiErrorPayload) : undefined;
-  const nested = body?.error;
-  const code =
-    nested && typeof nested.code === "string" && nested.code.trim()
-      ? nested.code
-      : "http_error";
-  const message =
-    nested && typeof nested.message === "string" && nested.message.trim()
-      ? nested.message
-      : statusText || `Request failed with status ${status}`;
-
-  return new ApiError(message, { status, code, payload });
-}
-
-export function errorMessage(error: unknown, locale = "en-US"): string {
-  if (error instanceof ApiError) {
-    return error.message;
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return translate(
-    locale.toLowerCase().startsWith("zh") ? "zh-CN" : "en-US",
-    "Something went wrong. Please try again.",
-  );
-}
-
-function preserveLargeSeedIntegers(text: string): string {
-  let output = "";
-  let cursor = 0;
-
-  while (cursor < text.length) {
-    if (text[cursor] !== '"') {
-      output += text[cursor];
-      cursor += 1;
-      continue;
-    }
-
-    const stringStart = cursor;
-    cursor += 1;
-    while (cursor < text.length) {
-      if (text[cursor] === "\\") {
-        cursor += 2;
-      } else if (text[cursor] === '"') {
-        cursor += 1;
-        break;
-      } else {
-        cursor += 1;
-      }
-    }
-    const token = text.slice(stringStart, cursor);
-    output += token;
-    if (token !== '"seed"') {
-      continue;
-    }
-
-    let valueStart = cursor;
-    while (/\s/.test(text[valueStart] ?? "")) {
-      valueStart += 1;
-    }
-    if (text[valueStart] !== ":") {
-      continue;
-    }
-    valueStart += 1;
-    while (/\s/.test(text[valueStart] ?? "")) {
-      valueStart += 1;
-    }
-
-    let valueEnd = valueStart;
-    while (/\d/.test(text[valueEnd] ?? "")) {
-      valueEnd += 1;
-    }
-    if (valueEnd === valueStart || /[.eE]/.test(text[valueEnd] ?? "")) {
-      continue;
-    }
-
-    const integer = text.slice(valueStart, valueEnd);
-    if (integer.length < 16 || BigInt(integer) <= BigInt(Number.MAX_SAFE_INTEGER)) {
-      continue;
-    }
-    output += text.slice(cursor, valueStart);
-    output += `"${integer}"`;
-    cursor = valueEnd;
-  }
-
-  return output;
-}
-
-/**
- * A seed exactly as a 64-bit integer: typed digits, or a seed the API
- * returned (which ``parseApiJson`` leaves as a string past 2^53, where a
- * number would round). ``undefined`` unless it is an unsigned integer.
- */
-export function exactSeed(value: unknown): bigint | undefined {
-  if (typeof value === "bigint") return value >= 0n ? value : undefined;
-  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? BigInt(value) : undefined;
-  if (typeof value === "string" && /^\d+$/.test(value.trim())) return BigInt(value.trim());
-  return undefined;
-}
-
-export function parseApiJson(text: string): unknown {
-  if (!text.includes('"seed"')) {
-    return JSON.parse(text);
-  }
-  return JSON.parse(preserveLargeSeedIntegers(text));
-}
-
-/** ``payload`` as JSON with every bigint written as an exact integer. */
-export function serializeExactJson(payload: unknown): string {
-  const markers = new Map<string, string>();
-  let index = 0;
-  const serialized = JSON.stringify(payload, (_key, value) => {
-    if (typeof value !== "bigint") {
-      return value;
-    }
-    const marker = `__IMAGO_EXACT_INTEGER_${index++}__`;
-    markers.set(marker, value.toString());
-    return marker;
-  });
-  return [...markers].reduce(
-    (body, [marker, integer]) =>
-      body.replace(`"${marker}"`, integer),
-    serialized,
-  );
-}
+export {
+  ApiError,
+  errorMessage,
+  exactSeed,
+  isAbortError,
+  parseApiError,
+  parseApiJson,
+  serializeExactJson,
+};
 
 /** The error a failed response reports, from its JSON body when it has one. */
 async function responseError(response: Response): Promise<ApiError> {
@@ -276,69 +136,18 @@ async function requestJson<T>(
   }
 }
 
-interface CachedResponse<T> {
-  value: T;
-  key: string;
+/**
+ * Store a response in the active TanStack Query cache while preserving object
+ * identity for structurally identical payloads via TanStack Query's structural
+ * sharing (`replaceEqualDeep`).
+ */
+function storeInQueryCache<T>(queryKey: readonly unknown[], nextValue: T): T {
+  const client = getActiveQueryClient();
+  return client.setQueryData<T>(queryKey, nextValue) ?? nextValue;
 }
 
-// The Studio remounts on every navigation; remembering the last
-// configuration lets it render immediately while a refetch revalidates.
-let cachedDefaults: CachedResponse<GenerationDefaults> | null = null;
-let cachedRecipes: CachedResponse<RecipesResponse> | null = null;
-let cachedLoras: CachedResponse<LorasResponse> | null = null;
-let cachedComparisonOptions: CachedResponse<ComparisonOptionsResponse> | null = null;
-
-type ComposerOptionsWire = Omit<ComposerOptions, "model_backends" | "lora_collections"> & {
-  backend_families: Record<string, ModelBackend>;
-  model_backends: Record<string, ModelBackendRef>;
-  lora_collections?: LoraCollection[];
-};
-
-type GenerationDefaultsWire = Omit<GenerationDefaults, "options"> & {
-  options: ComposerOptionsWire;
-};
-
-function expandModelBackends(
-  rawBackends: Record<string, ModelBackendRef>,
-  families: Record<string, ModelBackend>,
-): Record<string, ModelBackend> {
-  const expanded: Record<string, ModelBackend> = {};
-  for (const [modelId, entry] of Object.entries(rawBackends)) {
-    const family = families[entry.backend_id];
-    if (!family) {
-      throw new Error(`Unknown backend family: ${entry.backend_id}`);
-    }
-    expanded[modelId] = {
-      ...family,
-      ...(entry.model_label !== undefined ? { model_label: entry.model_label } : {}),
-      ...(entry.model_badge !== undefined ? { model_badge: entry.model_badge } : {}),
-    };
-  }
-  return expanded;
-}
-
-function hydrateGenerationDefaults(raw: GenerationDefaultsWire): GenerationDefaults {
-  const { backend_families, model_backends, lora_collections, ...restOptions } = raw.options;
-  const hydrated: GenerationDefaults = {
-    ...raw,
-    options: {
-      ...restOptions,
-      model_backends: expandModelBackends(model_backends, backend_families),
-      lora_collections: lora_collections ?? [],
-    },
-  };
-  for (const backend of Object.values(hydrated.options.model_backends)) {
-    registerServiceTranslations(backend.translations);
-  }
-  return hydrated;
-}
-
-function remember<T>(
-  previous: CachedResponse<T> | null,
-  value: T,
-): CachedResponse<T> {
-  const key = serializeExactJson(value);
-  return previous?.key === key ? previous : { value, key };
+function readFromQueryCache<T>(queryKey: readonly unknown[]): T | null {
+  return getActiveQueryClient().getQueryData<T>(queryKey) ?? null;
 }
 
 // Bumped whenever a configuration mutation starts or settles, so a read that
@@ -347,10 +156,11 @@ let configurationGeneration = 0;
 
 export function invalidateStudioConfiguration(): void {
   configurationGeneration += 1;
-  cachedDefaults = null;
-  cachedRecipes = null;
-  cachedLoras = null;
-  cachedComparisonOptions = null;
+  const client = getActiveQueryClient();
+  client.removeQueries({ queryKey: queryKeys.defaults(), exact: true });
+  client.removeQueries({ queryKey: queryKeys.recipes(), exact: true });
+  client.removeQueries({ queryKey: queryKeys.loras(), exact: true });
+  client.removeQueries({ queryKey: queryKeys.comparisons.options(), exact: true });
 }
 
 function mutateStudioConfiguration<T>(request: () => Promise<T>): Promise<T> {
@@ -401,12 +211,13 @@ export const api = {
       "/v1/comparisons/options",
       { signal },
     );
-    cachedComparisonOptions = remember(cachedComparisonOptions, response);
-    return cachedComparisonOptions.value;
+    return storeInQueryCache(queryKeys.comparisons.options(), response);
   },
 
   cachedComparisonOptions(): ComparisonOptionsResponse | null {
-    return cachedComparisonOptions?.value ?? null;
+    return readFromQueryCache<ComparisonOptionsResponse>(
+      queryKeys.comparisons.options(),
+    );
   },
 
   async currentComparisonOptions(
@@ -416,7 +227,7 @@ export const api = {
   },
 
   comparison(
-    id: string,
+    id: ComparisonRunId,
     signal?: AbortSignal,
   ): Promise<ComparisonRunResponse> {
     return requestJson(`/v1/comparisons/${encodeURIComponent(id)}`, {
@@ -425,7 +236,7 @@ export const api = {
   },
 
   renameComparison(
-    id: string,
+    id: ComparisonRunId,
     name: string,
     signal?: AbortSignal,
   ): Promise<ComparisonRunResponse> {
@@ -438,7 +249,7 @@ export const api = {
   },
 
   async deleteComparison(
-    id: string,
+    id: ComparisonRunId,
     signal?: AbortSignal,
   ): Promise<void> {
     await requestJson<undefined>(
@@ -472,7 +283,7 @@ export const api = {
   },
 
   saveComparisonReview(
-    id: string,
+    id: ComparisonRunId,
     review: ComparisonReviewUpdate,
     signal?: AbortSignal,
   ): Promise<ComparisonReviewResponse> {
@@ -488,7 +299,7 @@ export const api = {
   },
 
   async exportComparison(
-    id: string,
+    id: ComparisonRunId,
     format: ComparisonExportFormat,
     signal?: AbortSignal,
   ): Promise<Blob> {
@@ -509,14 +320,16 @@ export const api = {
 
   /** Unchanged responses keep the previously returned object identity. */
   async defaults(signal?: AbortSignal): Promise<GenerationDefaults> {
-    const raw = await readStudioConfiguration<GenerationDefaultsWire>("/v1/defaults", signal);
-    const response = hydrateGenerationDefaults(raw);
-    cachedDefaults = remember(cachedDefaults, response);
-    return cachedDefaults.value;
+    const raw = await readStudioConfiguration<GenerationDefaultsWire>(
+      "/v1/defaults",
+      signal,
+    );
+    const hydrated = decodeGenerationDefaults(raw);
+    return storeInQueryCache(queryKeys.defaults(), hydrated);
   },
 
   cachedDefaults(): GenerationDefaults | null {
-    return cachedDefaults?.value ?? null;
+    return readFromQueryCache<GenerationDefaults>(queryKeys.defaults());
   },
 
   /** The defaults already loaded, or loaded now. */
@@ -525,17 +338,19 @@ export const api = {
   },
 
   async loras(signal?: AbortSignal): Promise<LorasResponse> {
-    const response = await readStudioConfiguration<LorasResponse>("/v1/loras", signal);
-    cachedLoras = remember(cachedLoras, response);
-    return cachedLoras.value;
+    const response = await readStudioConfiguration<LorasResponse>(
+      "/v1/loras",
+      signal,
+    );
+    return storeInQueryCache(queryKeys.loras(), response);
   },
 
   cachedLoras(): LorasResponse | null {
-    return cachedLoras?.value ?? null;
+    return readFromQueryCache<LorasResponse>(queryKeys.loras());
   },
 
   async setDefaultRecipe(
-    recipeId: string,
+    recipeId: RecipeId,
     signal?: AbortSignal,
   ): Promise<AppliedGenerationDefaults> {
     const raw = await mutateStudioConfiguration(() =>
@@ -546,17 +361,20 @@ export const api = {
         signal,
       }),
     );
-    return hydrateGenerationDefaults(raw);
+    const hydrated = decodeGenerationDefaults(raw);
+    return storeInQueryCache(queryKeys.defaults(), hydrated);
   },
 
   async recipes(signal?: AbortSignal): Promise<RecipesResponse> {
-    const response = await readStudioConfiguration<RecipesResponse>("/v1/recipes", signal);
-    cachedRecipes = remember(cachedRecipes, response);
-    return cachedRecipes.value;
+    const response = await readStudioConfiguration<RecipesResponse>(
+      "/v1/recipes",
+      signal,
+    );
+    return storeInQueryCache(queryKeys.recipes(), response);
   },
 
   cachedRecipes(): RecipesResponse | null {
-    return cachedRecipes?.value ?? null;
+    return readFromQueryCache<RecipesResponse>(queryKeys.recipes());
   },
 
   createRecipe(
@@ -572,7 +390,7 @@ export const api = {
   },
 
   updateRecipe(
-    id: string,
+    id: RecipeId,
     recipe: RecipeDraft,
     signal?: AbortSignal,
   ): Promise<RecipeResponse> {
@@ -584,7 +402,7 @@ export const api = {
     }));
   },
 
-  async deleteRecipe(id: string, signal?: AbortSignal): Promise<void> {
+  async deleteRecipe(id: RecipeId, signal?: AbortSignal): Promise<void> {
     await mutateStudioConfiguration(() => requestJson<undefined>(
       `/v1/recipes/${encodeURIComponent(id)}`,
       { method: "DELETE", signal },
@@ -649,7 +467,7 @@ export const api = {
   },
 
   promoteJob(
-    id: string,
+    id: JobId,
     enhancement?: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<JobResponse> {
@@ -670,7 +488,7 @@ export const api = {
     });
   },
 
-  async cancelJob(id: string, signal?: AbortSignal): Promise<void> {
+  async cancelJob(id: JobId, signal?: AbortSignal): Promise<void> {
     await requestJson<undefined>(`/v1/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",
       signal,
@@ -701,7 +519,7 @@ export const api = {
   },
 
   setFavorite(
-    imageId: string,
+    imageId: ImageId,
     favorite: boolean,
     signal?: AbortSignal,
   ): Promise<FavoriteResponse> {
@@ -732,7 +550,7 @@ export const api = {
   },
 
   describeCatalogImage(
-    id: string,
+    id: ImageId,
     signal?: AbortSignal,
   ): Promise<ImageDescriptionResponse> {
     return requestJson(
@@ -752,7 +570,7 @@ export const api = {
     return requestJson(url, { signal });
   },
 
-  async deleteImage(id: string, signal?: AbortSignal): Promise<void> {
+  async deleteImage(id: ImageId, signal?: AbortSignal): Promise<void> {
     await requestJson<undefined>(
       `/v1/images/${encodeURIComponent(id)}`,
       {
@@ -763,7 +581,7 @@ export const api = {
   },
 
   deleteImages(
-    ids: string[],
+    ids: ImageId[],
     signal?: AbortSignal,
   ): Promise<BulkDeleteResponse> {
     return requestJson("/v1/images/delete", {
@@ -774,7 +592,7 @@ export const api = {
     });
   },
 
-  async archiveImages(ids: string[], signal?: AbortSignal): Promise<Blob> {
+  async archiveImages(ids: ImageId[], signal?: AbortSignal): Promise<Blob> {
     const response = await fetch("/v1/images/archive", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -805,7 +623,7 @@ export const api = {
   },
 
   updateWorkflowTemplate(
-    id: string,
+    id: WorkflowTemplateId,
     draft: WorkflowTemplateDraft,
     signal?: AbortSignal,
   ): Promise<WorkflowTemplateResponse> {
@@ -818,7 +636,7 @@ export const api = {
   },
 
   async deleteWorkflowTemplate(
-    id: string,
+    id: WorkflowTemplateId,
     signal?: AbortSignal,
   ): Promise<void> {
     await requestJson<undefined>(
@@ -828,7 +646,7 @@ export const api = {
   },
 
   saveWorkflowTemplatePreview(
-    id: string,
+    id: WorkflowTemplateId,
     payload: SaveWorkflowTemplatePreviewRequest,
     signal?: AbortSignal,
   ): Promise<WorkflowTemplateResponse> {
@@ -851,7 +669,7 @@ export const api = {
   },
 
   workflowRun(
-    id: string,
+    id: WorkflowRunId,
     signal?: AbortSignal,
   ): Promise<WorkflowRunResponse> {
     return requestJson(`/v1/workflow-runs/${encodeURIComponent(id)}`, {
@@ -884,7 +702,7 @@ export const api = {
   },
 
   retryWorkflowRunItem(
-    runId: string,
+    runId: WorkflowRunId,
     index: number,
     payload: WorkflowRunRetryRequest = {},
     signal?: AbortSignal,
@@ -901,7 +719,7 @@ export const api = {
   },
 
   cancelWorkflowRun(
-    runId: string,
+    runId: WorkflowRunId,
     signal?: AbortSignal,
   ): Promise<WorkflowRunCancelResponse> {
     return requestJson(
@@ -916,7 +734,7 @@ export const api = {
   },
 
   exportWorkflowRunReferences(
-    runId: string,
+    runId: WorkflowRunId,
     payload: WorkflowRunExportReferencesRequest = {},
     signal?: AbortSignal,
   ): Promise<WorkflowRunExportReferencesResponse> {
@@ -944,7 +762,7 @@ export const api = {
   },
 
   async deleteWorkflowRun(
-    runId: string,
+    runId: WorkflowRunId,
     signal?: AbortSignal,
   ): Promise<void> {
     await requestJson<undefined>(
@@ -954,7 +772,7 @@ export const api = {
   },
 
   promoteWorkflowRun(
-    runId: string,
+    runId: WorkflowRunId,
     payload: WorkflowRunPromoteRequest = {},
     signal?: AbortSignal,
   ): Promise<WorkflowRunPromoteResponse> {
@@ -970,7 +788,7 @@ export const api = {
   },
 
   retryFailedWorkflowRun(
-    runId: string,
+    runId: WorkflowRunId,
     signal?: AbortSignal,
   ): Promise<WorkflowRunRetryFailedResponse> {
     return requestJson(
@@ -992,7 +810,7 @@ export const api = {
   },
 
   editSession(
-    id: string,
+    id: EditSessionId,
     signal?: AbortSignal,
   ): Promise<EditSessionResponse> {
     return requestJson(`/v1/edit-sessions/${encodeURIComponent(id)}`, {
@@ -1013,7 +831,7 @@ export const api = {
   },
 
   submitEditTurn(
-    sessionId: string,
+    sessionId: EditSessionId,
     payload: SubmitEditTurnRequest,
     signal?: AbortSignal,
   ): Promise<SubmitEditTurnResponse> {
@@ -1029,8 +847,8 @@ export const api = {
   },
 
   promoteEditTurn(
-    sessionId: string,
-    turnId: string,
+    sessionId: EditSessionId,
+    turnId: EditTurnId,
     payload: PromoteEditTurnRequest = {},
     signal?: AbortSignal,
   ): Promise<PromoteEditTurnResponse> {
@@ -1046,8 +864,8 @@ export const api = {
   },
 
   retryEditTurn(
-    sessionId: string,
-    turnId: string,
+    sessionId: EditSessionId,
+    turnId: EditTurnId,
     payload: RetryEditTurnRequest = {},
     signal?: AbortSignal,
   ): Promise<SubmitEditTurnResponse> {
@@ -1063,7 +881,7 @@ export const api = {
   },
 
   renameEditSession(
-    sessionId: string,
+    sessionId: EditSessionId,
     title: string,
     signal?: AbortSignal,
   ): Promise<EditSessionResponse> {
@@ -1076,7 +894,7 @@ export const api = {
   },
 
   async deleteEditSession(
-    sessionId: string,
+    sessionId: EditSessionId,
     signal?: AbortSignal,
   ): Promise<void> {
     await requestJson<undefined>(
@@ -1086,8 +904,8 @@ export const api = {
   },
 
   deleteEditTurn(
-    sessionId: string,
-    turnId: string,
+    sessionId: EditSessionId,
+    turnId: EditTurnId,
     signal?: AbortSignal,
   ): Promise<EditSessionResponse> {
     return requestJson(
@@ -1150,8 +968,3 @@ export const api = {
     });
   },
 };
-
-/** True for the rejection of a request whose AbortSignal fired. */
-export function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
-}

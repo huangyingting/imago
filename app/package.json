@@ -7,15 +7,19 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
+    "api:types": "node tools/generate_api_types.mjs",
+    "api:types:check": "node tools/generate_api_types.mjs --check",
     "dev": "vite --config frontend/vite.config.ts",
     "build": "tsc --project frontend/tsconfig.json --noEmit && vite build --config frontend/vite.config.ts",
     "test": "vitest run --config frontend/vitest.config.ts",
     "typecheck": "tsc --project frontend/tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.10",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "zustand": "^5.1.1"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

@@ -16,34 +16,26 @@ import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./components/QueuePanel";
 import { StatusBar } from "./components/StatusBar";
 import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
-import { useEventStream } from "./hooks/useEventStream";
+import {
+  serviceInstanceChanged,
+  useEventStreamBridge,
+} from "./hooks/useEventStreamBridge";
 import { useNotifications } from "./hooks/useNotifications";
-import { usePolling } from "./hooks/usePolling";
 import { useStudioDraft } from "./hooks/useStudioDraft";
 import { useOneShot } from "./hooks/useOneShot";
 import { useViewNavigation } from "./hooks/useViewNavigation";
 import { useStudioStatus } from "./features/studio/domain/studioStatus";
 import { useI18n } from "./i18n";
-import { api } from "./lib/api";
-import { reconcileRecentJobs, rememberJob } from "./lib/jobs";
 import type { GenerationRemix } from "./lib/generation";
-import type {
-  ImagesEvent,
-  Job,
-  JobCounts,
-  JobEvent,
-  ServiceStatus,
-  ViewId,
-} from "./types/api";
+import { EnsureQueryProvider, useDefaultsQuery } from "./lib/queries";
+import type { ViewId } from "./types/api";
 import { CreateView } from "./views/CreateView";
 import type { ComparisonFocus } from "./views/CompareView";
 import type { EditLaunch } from "./views/EditView";
-import type { GalleryFocus, GalleryUpdate } from "./views/GalleryView";
+import type { GalleryFocus } from "./views/GalleryView";
 import type { WorkflowFocus, WorkflowStagedImages } from "./views/WorkflowsView";
-import { useCoalescedRefresh } from "./hooks/useCoalescedRefresh";
-import { isActiveRunStatus, runCompletedCount } from "./features/workflows/domain";
 
-const FALLBACK_POLL_MS = 5_000;
+export { serviceInstanceChanged };
 
 // The Studio is the landing view; Edit, Workflows, Gallery and Compare load on
 // demand, then prefetch while the browser is idle so switching stays instant.
@@ -82,14 +74,15 @@ function prefetchViewsWhenIdle(): () => void {
   return () => window.clearTimeout(handle);
 }
 
-export function serviceInstanceChanged(
-  previous: ServiceStatus | null,
-  next: ServiceStatus,
-): boolean {
-  return previous !== null && previous.instance_id !== next.instance_id;
+export default function App() {
+  return (
+    <EnsureQueryProvider>
+      <AppWorkspace />
+    </EnsureQueryProvider>
+  );
 }
 
-export default function App() {
+function AppWorkspace() {
   const { t } = useI18n();
   const { view, params: routeParams, setView: navigate, updateParams } =
     useViewNavigation();
@@ -113,24 +106,10 @@ export default function App() {
     },
     [flushStudioDraft, navigate],
   );
-  const [acceptedJobs, setAcceptedJobs] = useState<Job[]>([]);
-  const [status, setStatus] = useState<ServiceStatus | null>(null);
-  const statusRef = useRef<ServiceStatus | null>(null);
-  const [counts, setCounts] = useState<JobCounts | null>(null);
-  const [jobsVersion, setJobsVersion] = useState(0);
-  const [workflowsChange, setWorkflowsChange] = useState<{ version: number; id: string | null }>({ version: 0, id: null });
-  const [editSessionsChange, setEditSessionsChange] = useState<{ version: number; id: string | null }>({ version: 0, id: null });
-  const [comparisonsChange, setComparisonsChange] = useState<{ version: number; id: string | null }>({ version: 0, id: null });
   const [queueOpen, setQueueOpen] = useState(false);
   const queueButtonRef = useRef<HTMLButtonElement>(null);
   const queuePopoverId = useId();
   const [queueEachPromptLine, setQueueEachPromptLine] = useState(false);
-  const [galleryUpdate, setGalleryUpdate] = useState<GalleryUpdate>({
-    token: 0,
-    pending: false,
-    preserveTail: true,
-    deletedIds: [],
-  });
   const galleryFocus = useOneShot<Omit<GalleryFocus, "token">>();
   const comparisonFocus = useOneShot<Omit<ComparisonFocus, "token">>();
   const workflowFocus = useOneShot<Omit<WorkflowFocus, "token">>();
@@ -183,11 +162,14 @@ export default function App() {
     [clearGalleryFocus, issueGalleryFocus, setView],
   );
 
-  const handleOpenComparison = useCallback((runId: string) => {
-    issueComparisonFocus({ runId });
-    setQueueOpen(false);
-    setView("compare");
-  }, [issueComparisonFocus, setView]);
+  const handleOpenComparison = useCallback(
+    (runId: string) => {
+      issueComparisonFocus({ runId });
+      setQueueOpen(false);
+      setView("compare");
+    },
+    [issueComparisonFocus, setView],
+  );
 
   const handleOpenWorkflow = useCallback(
     (runId: string) => {
@@ -207,64 +189,6 @@ export default function App() {
     },
     [issueWorkflowStaged, setView],
   );
-
-  const acceptStatus = useCallback((next: ServiceStatus): boolean => {
-    if (serviceInstanceChanged(statusRef.current, next)) {
-      window.location.reload();
-      return false;
-    }
-    const merged: ServiceStatus = {
-      ...next,
-      storage: next.storage ?? statusRef.current?.storage,
-    };
-    statusRef.current = merged;
-    setStatus(merged);
-    return true;
-  }, []);
-
-  const handleStatus = useCallback((next: ServiceStatus) => {
-    acceptStatus(next);
-  }, [acceptStatus]);
-
-  const handleHello = useCallback(
-    (
-      next: ServiceStatus,
-      resumed: boolean,
-      replayComplete: boolean,
-      nextCounts?: JobCounts,
-    ) => {
-      if (!acceptStatus(next)) {
-        return;
-      }
-      if (nextCounts) {
-        setCounts(nextCounts);
-      }
-      if (resumed && !replayComplete) {
-        setAcceptedJobs([]);
-        setJobsVersion((version) => version + 1);
-        setGalleryUpdate((current) => ({
-          ...current,
-          token: current.token + 1,
-          pending: true,
-          preserveTail: false,
-        }));
-      }
-    },
-    [acceptStatus],
-  );
-
-  const handleGalleryUpdateHandled = useCallback((token: number) => {
-    setGalleryUpdate((current) =>
-      current.token === token
-        ? {
-            ...current,
-            pending: false,
-            preserveTail: true,
-            deletedIds: [],
-          }
-        : current,
-    );
-  }, []);
 
   const handleRemix = useCallback(
     (remix: GenerationRemix) => {
@@ -291,255 +215,32 @@ export default function App() {
     [handleRemix],
   );
 
-  const refreshComparisonNotification = useCoalescedRefresh(async (runId: string) => {
-    try {
-      const { run } = await api.comparison(runId);
-      const { progress } = run;
-      const terminal = progress.state === "succeeded" || progress.state === "failed";
-      const statePriority = terminal ? 2 : progress.state === "running" ? 1 : 0;
-      notify({
-        key: `comparison:${runId}`,
-        priority: progress.completed * 4 + statePriority,
-        tone: progress.state === "succeeded"
-          ? "success"
-          : progress.state === "failed"
-            ? "error"
-            : "progress",
-        title: progress.state === "succeeded"
-          ? t("Comparison ready")
-          : progress.state === "failed"
-            ? t("Comparison incomplete")
-            : t("Generating comparison"),
-        description: t("{completed} of {total} prompts rendered", {
-          completed: progress.completed,
-          total: progress.total,
-        }),
-        action: {
-          label: t("Compare"),
-          onSelect: () => handleOpenComparison(runId),
-        },
-      });
-    } catch (error) {
-      console.warn(`Could not refresh comparison ${runId}`, error);
-    }
+  const {
+    status,
+    statusError,
+    streamState,
+    streamLive,
+    counts,
+    acceptedJobs,
+    jobsVersion,
+    workflowsChange,
+    editSessionsChange,
+    comparisonsChange,
+    galleryUpdate,
+    handleGalleryUpdateHandled,
+    handleAccepted,
+    handleJobsLoaded,
+  } = useEventStreamBridge({
+    notify,
+    onOpenGallery: handleOpenGallery,
+    onOpenChatEdit: handleOpenChatEdit,
+    onOpenComparison: handleOpenComparison,
+    onOpenWorkflow: handleOpenWorkflow,
   });
 
-  const refreshWorkflowNotification = useCoalescedRefresh(async (runId: string) => {
-    try {
-      const { run } = await api.workflowRun(runId);
-      const { status: runStatus } = run;
-      const completed = runCompletedCount(run);
-      const statePriority = !isActiveRunStatus(runStatus) ? 2 : runStatus === "running" ? 1 : 0;
-      notify({
-        key: `workflow:${runId}`,
-        priority: completed * 4 + statePriority,
-        tone:
-          runStatus === "completed"
-            ? "success"
-            : runStatus === "failed" || runStatus === "completed_with_errors"
-              ? "error"
-              : runStatus === "cancelled"
-                ? "info"
-                : "progress",
-        title:
-          runStatus === "completed"
-            ? t("Workflow ready")
-            : runStatus === "failed" || runStatus === "completed_with_errors"
-              ? t("Workflow finished with errors")
-              : runStatus === "cancelled"
-                ? t("Workflow cancelled")
-                : t("Running workflow"),
-        description: t("{completed} of {total} shots rendered", {
-          completed,
-          total: run.counts.total,
-        }),
-        action: {
-          label: t("View run"),
-          onSelect: () => handleOpenWorkflow(runId),
-        },
-      });
-    } catch (error) {
-      console.warn(`Could not refresh workflow run ${runId}`, error);
-    }
-  });
-
-  const handleJobEvent = useCallback(
-    (event: JobEvent) => {
-      if (event.counts) {
-        setCounts(event.counts);
-      }
-      const job = event.job;
-      const scope = event.scope ?? null;
-      if (event.event === "cleared") {
-        setAcceptedJobs((current) => current.filter((item) => item.state !== "queued"));
-        setJobsVersion((version) => version + 1);
-        if (event.workflow_run_ids?.length) {
-          const onlyId = event.workflow_run_ids.length === 1 ? event.workflow_run_ids[0] : null;
-          setWorkflowsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
-          for (const wfRunId of event.workflow_run_ids) {
-            refreshWorkflowNotification(wfRunId);
-          }
-        }
-        if (event.edit_session_ids?.length) {
-          const onlyId = event.edit_session_ids.length === 1 ? event.edit_session_ids[0] : null;
-          setEditSessionsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
-        }
-        if (event.comparison_ids?.length) {
-          const onlyId = event.comparison_ids.length === 1 ? event.comparison_ids[0] : null;
-          setComparisonsChange((prev) => ({ version: prev.version + 1, id: onlyId }));
-          for (const runId of event.comparison_ids) {
-            refreshComparisonNotification(runId);
-          }
-        }
-        return;
-      }
-      if (!job || event.event === "cancelled") {
-        if (job) {
-          setAcceptedJobs((current) => current.filter((item) => item.id !== job.id));
-          if (scope?.kind === "comparison") {
-            setComparisonsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
-            refreshComparisonNotification(scope.id);
-          } else if (scope?.kind === "workflow") {
-            setWorkflowsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
-            refreshWorkflowNotification(scope.id);
-          } else if (scope?.kind === "edit") {
-            setEditSessionsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
-          }
-        }
-        setJobsVersion((version) => version + 1);
-        return;
-      }
-      setAcceptedJobs((current) => rememberJob(current, job));
-      if (scope?.kind === "comparison") {
-        setComparisonsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
-        refreshComparisonNotification(scope.id);
-        return;
-      }
-      if (scope?.kind === "workflow") {
-        setWorkflowsChange((prev) => ({ version: prev.version + 1, id: scope.id }));
-        refreshWorkflowNotification(scope.id);
-        return;
-      }
-      if (scope?.kind === "edit") {
-        const sessionId = scope.id;
-        setEditSessionsChange((prev) => ({ version: prev.version + 1, id: sessionId }));
-        const notificationKey = `edit:${job.id}`;
-        if (event.event === "succeeded") {
-          notify({
-            key: notificationKey,
-            priority: 2,
-            tone: "success",
-            title: job.request.draft ? t("Edit turn ready") : t("4K edit ready"),
-            action: {
-              label: t("Open edit"),
-              onSelect: () => handleOpenChatEdit({ sessionId }),
-            },
-          });
-        } else if (event.event === "failed") {
-          notify({
-            key: notificationKey,
-            priority: 2,
-            tone: "error",
-            title: t("Edit turn failed"),
-            description: job.error ?? undefined,
-            action: {
-              label: t("Open edit"),
-              onSelect: () => handleOpenChatEdit({ sessionId }),
-            },
-          });
-        }
-        return;
-      }
-      const notificationKey = `job:${job.id}`;
-      if (event.event === "running") {
-        notify({
-          key: notificationKey,
-          priority: 1,
-          tone: "progress",
-          title: t("Generating"),
-        });
-        return;
-      }
-      if (event.event === "succeeded") {
-        const output = job.result?.paths?.[0] ?? null;
-        notify({
-          key: notificationKey,
-          priority: 2,
-          tone: "success",
-          title: t("Image ready"),
-          action: {
-            // The render itself is what the reader wants to see, so the
-            // notification opens it rather than dropping them in the grid.
-            label: output ? t("View image") : t("Open gallery"),
-            onSelect: () => handleOpenGallery(output ?? undefined),
-          },
-        });
-        return;
-      }
-      if (event.event === "failed") {
-        notify({
-          key: notificationKey,
-          priority: 2,
-          tone: "error",
-          title: t("Generation failed"),
-          description: job.error ?? undefined,
-        });
-      }
-    },
-    [
-      handleOpenChatEdit,
-      handleOpenGallery,
-      notify,
-      refreshComparisonNotification,
-      refreshWorkflowNotification,
-      t,
-    ],
-  );
-
-  const handleImages = useCallback((event: ImagesEvent) => {
-    setGalleryUpdate((current) => ({
-      token: current.token + 1,
-      pending: true,
-      preserveTail: current.preserveTail,
-      deletedIds: [
-        ...new Set([...current.deletedIds, ...(event.deleted ?? [])]),
-      ],
-    }));
-  }, []);
-
-  const stream = useEventStream({
-    onHello: handleHello,
-    onStatus: handleStatus,
-    onJob: handleJobEvent,
-    onImages: handleImages,
-  });
-
-  // The models' translations of their labels arrive with the defaults; the
-  // queue and gallery show those labels on every page.
-  useEffect(() => {
-    const controller = new AbortController();
-    api.defaults(controller.signal).catch(() => {
-      // The Studio reports configuration failures where they matter.
-    });
-    return () => controller.abort();
-  }, []);
-
-  const streamLive = stream.state === "live";
-  const loadStatus = useCallback(
-    (signal: AbortSignal) => api.status(signal),
-    [],
-  );
-  const fallback = usePolling({
-    load: loadStatus,
-    intervalMs: FALLBACK_POLL_MS,
-    enabled: !streamLive,
-  });
-
-  useEffect(() => {
-    if (fallback.data) {
-      acceptStatus(fallback.data);
-    }
-  }, [acceptStatus, fallback.data]);
+  // Warm the shared TanStack Query cache with service defaults and model
+  // label translations so every workspace view renders immediately.
+  useDefaultsQuery();
 
   const diskWarning =
     status?.storage?.some((entry) => entry.level !== "ok") ?? false;
@@ -638,17 +339,6 @@ export default function App() {
     }
   }, [clearGalleryFocus, view]);
 
-  // Submitting already raises a notification, so the drawer stays under the
-  // reader's control instead of covering the composer they just used.
-  const handleAccepted = useCallback((job: Job) => {
-    setAcceptedJobs((current) => rememberJob(current, job));
-  }, []);
-
-  const handleJobsLoaded = useCallback((jobs: Job[]) => {
-    setAcceptedJobs((current) => reconcileRecentJobs(current, jobs));
-  }, []);
-
-  const statusError = streamLive ? null : fallback.error;
   const studioStatus = useStudioStatus(status);
 
   return (
@@ -659,7 +349,7 @@ export default function App() {
         <StatusBar
           status={status}
           diskWarning={diskWarning}
-          streamState={stream.state}
+          streamState={streamState}
           counts={counts}
           queueOpen={queueOpen}
           queueButtonRef={queueButtonRef}

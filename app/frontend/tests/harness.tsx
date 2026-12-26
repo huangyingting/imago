@@ -1,3 +1,4 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -5,6 +6,10 @@ import {
   I18nProvider,
   type Locale,
 } from "../src/i18n";
+import {
+  createAppQueryClient,
+  setActiveQueryClient,
+} from "../src/lib/queryClient";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -25,6 +30,8 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   document.body.append(container);
+  const queryClient = createAppQueryClient({ testing: true });
+  const restoreQueryClient = setActiveQueryClient(queryClient);
   let root: Root | null = null;
   const box: { current: T } = { current: undefined as T };
 
@@ -36,9 +43,11 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
   act(() => {
     root = createRoot(container);
     root.render(
-      <I18nProvider initialLocale="en-US" persist={false}>
-        <Probe />
-      </I18nProvider>,
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider initialLocale="en-US" persist={false}>
+          <Probe />
+        </I18nProvider>
+      </QueryClientProvider>,
     );
   });
 
@@ -49,9 +58,11 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
     rerender() {
       act(() => {
         root?.render(
-          <I18nProvider initialLocale="en-US" persist={false}>
-            <Probe />
-          </I18nProvider>,
+          <QueryClientProvider client={queryClient}>
+            <I18nProvider initialLocale="en-US" persist={false}>
+              <Probe />
+            </I18nProvider>
+          </QueryClientProvider>,
         );
       });
     },
@@ -59,6 +70,8 @@ export function renderHook<T>(hook: () => T): HookHarness<T> {
       act(() => {
         root?.unmount();
       });
+      queryClient.clear();
+      restoreQueryClient();
       container.remove();
     },
   };
@@ -87,17 +100,21 @@ export function render(
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement("div");
   document.body.append(container);
+  const queryClient = createAppQueryClient({ testing: true });
+  const restoreQueryClient = setActiveQueryClient(queryClient);
   let root: Root | null = null;
 
   act(() => {
     root = createRoot(container);
     root.render(
-      <I18nProvider
-        initialLocale={locale ?? undefined}
-        persist={persist}
-      >
-        {element}
-      </I18nProvider>,
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider
+          initialLocale={locale ?? undefined}
+          persist={persist}
+        >
+          {element}
+        </I18nProvider>
+      </QueryClientProvider>,
     );
   });
 
@@ -112,6 +129,8 @@ export function render(
       act(() => {
         root?.unmount();
       });
+      queryClient.clear();
+      restoreQueryClient();
       container.remove();
     },
   };
