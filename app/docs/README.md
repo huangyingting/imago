@@ -20,6 +20,16 @@ from intent to implementation without reconstructing the system from code.
 | [Loraholic probe evidence](loraholic-probes.md) | How are adapter-off, negative, and positive strengths compared and retained? | Model-library operators and reviewers |
 | [Style and GirlsLike probe evidence](style-character-probes.md) | How were the public style and character adapters probed, and what was retained? | Model-library operators and reviewers |
 
+## Proposals
+
+Accepted directions that are not implemented yet. They state which current
+decisions they replace; until they land, the documents above remain the
+description of the system.
+
+| Proposal | Primary question |
+| --- | --- |
+| [Multi-user control plane and GPU workers](proposals/multi-user-control-plane.md) | How does Imago become a self-hosted multi-user service with sign-in, workspaces, quotas, pluggable storage and shared GPU workers? |
+
 ## Suggested reading order
 
 1. Start with [Design](design.md) for goals, constraints, configuration
