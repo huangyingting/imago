@@ -4,8 +4,8 @@
 - `huangyingting/imago`, branch `dev`. Commit and push completed work to `origin/dev`, with a `Co-authored-by` trailer.
 - The repository is public. Never commit host names, SSH details, keys, or other access information.
 - Layout (all under `app/` except `infra/` and `monitor/`):
-  - `backend/imago/` — inference engine, HTTP API (`:8787`), MCP server (`:8790/mcp`), and the built Studio (`backend/imago/web/`)
-  - `frontend/` — Studio UI (React 19, TypeScript, Vite). `npm run build` writes into `backend/imago/web/`.
+  - `backend/imago/` — inference engine, transport-agnostic `ControlPlane` (`services/`), Starlette + Uvicorn ASGI HTTP API (`api/`, `http_api.py`, `:8787`, OpenAPI 3.1 `openapi.json`), MCP server (`:8790/mcp`), and the built Studio (`backend/imago/web/`)
+  - `frontend/` — Studio UI (React 19, TypeScript, Vite, TanStack Query + SSE cache bridge, Zustand `workspaceStore`, feature slices under `src/features/`, shared primitives in `src/ui/`). `npm run build` writes into `backend/imago/web/`.
   - `tests/`, `deploy/`, `tools/`
   - `training/` — LoKR training automation for model families whose descriptor declares a training profile
   - `docs/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
@@ -13,6 +13,11 @@
   - `infra/` (repo root) — provisioning and the asset manifest `infra/models.yml`
   - `monitor/` (repo root) — the Azure Function monitor and VM recovery
 - Per-model defaults (steps, sampler, scheduler) are server presets. The UI reads them from `/v1/defaults` and never hardcodes them.
+
+### API & Frontend contract
+HTTP routes live under `backend/imago/api/routes/` with Pydantic v2 wire schemas in `backend/imago/api/schemas.py` and shared domain logic in `backend/imago/services/` (`ControlPlane`). Both HTTP and MCP call `ControlPlane` rather than duplicating business logic. After changing API routes or schemas, regenerate the contract files in order (tests fail while either is stale):
+1. `backend/imago/openapi.json`: `cd app && .venv/bin/python tools/export_openapi.py` (`--check` to verify).
+2. `frontend/src/types/api.generated.ts`: `cd app && npm run api:types` (`npm run api:types:check` to verify).
 
 ### Model contract
 A model family is one backend. Everything specific to it lives in its contract module plus its runtime module or package under `backend/imago/backends/`, with weight code in `backend/imago/models/`:
@@ -32,6 +37,7 @@ Run these from the repo root:
 |---|---|
 | Backend, CPU-safe | `cd app && .venv/bin/python -m pytest -q --ignore=tests/test_gpu.py` |
 | Fast checks (contracts, naming, fonts) | `cd app && .venv/bin/python -m pytest -q tests/test_backend_contracts.py tests/test_naming.py tests/test_frontend_fonts.py` |
+| API contract sync (OpenAPI + TS) | `cd app && .venv/bin/python tools/export_openapi.py --check && npm run api:types:check` |
 | Frontend tests and build | `cd app && npm test && npm run build` |
 | Infra contracts (worker provisioning, models manifest, Caddy) | `cd app && .venv/bin/python -m pytest -q ../infra/tests` |
 
