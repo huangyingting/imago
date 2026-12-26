@@ -23,7 +23,7 @@ export function StudioDisclosure({ id, title, forceOpen = false, children }: Pro
       <button
         id={`${id}-toggle`}
         type="button"
-        className="studio-disclosure__toggle"
+        className="studio-disclosure__toggle inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-2xs font-medium cursor-pointer justify-between w-full min-h-[var(--compact-control-height,_28px)]"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setExpanded(!open)}

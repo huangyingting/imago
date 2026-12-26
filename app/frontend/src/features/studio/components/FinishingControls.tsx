@@ -6,7 +6,7 @@ import {
   type GenerationFormValues,
 } from "../../../lib/generation";
 import { Select } from "../../../components/Select";
-import { Badge } from "../../../components/ui";
+import { Badge, Switch } from "../../../components/ui";
 import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 import { publishedLabel } from "../domain/presentation";
@@ -63,17 +63,14 @@ export function FinishingControls({
     error?: string,
   ) => (
     <Field id={id} label={c(label)} hint={c(hint)} error={error} inline>
-      <label className="field__switch" htmlFor={id}>
-        <input
-          id={id}
-          type="checkbox"
-          checked={values[field]}
-          onChange={(event) => onChange({ [field]: event.target.checked })}
-          aria-invalid={Boolean(error)}
-          aria-describedby={description(id, error, c(hint))}
-        />
-        <span>{c(values[field] ? "On" : "Off")}</span>
-      </label>
+      <Switch
+        id={id}
+        checked={values[field]}
+        onChange={(checked) => onChange({ [field]: checked })}
+        label={c(values[field] ? "On" : "Off")}
+        invalid={Boolean(error)}
+        describedBy={description(id, error, c(hint))}
+      />
     </Field>
   );
 
@@ -116,19 +113,19 @@ export function FinishingControls({
   );
 
   return (
-    <div className="finishing-stack">
-      <p className="finishing-stack__intro">
+    <div className="grid gap-1">
+      <p className="mt-0 mx-0 mb-1 text-muted text-2xs leading-[1.5]">
         {c("Optional enhancements for any recipe. Choose when DLSS runs.")}
       </p>
-      <section className="finishing-card" data-enabled={values.finalCleanup} aria-label={c("Artifact cleanup")}>
-        <div className="finishing-card__header">
+      <section className="finishing-card data-[enabled=true]:pl-2 min-w-0 overflow-hidden" data-enabled={values.finalCleanup} aria-label={c("Artifact cleanup")}>
+        <div className="py-1 px-0.5">
           {toggle(
             "final-cleanup", "finalCleanup", "Artifact cleanup",
             "Suppresses low-contrast artifacts in flat regions while protecting hair, facial features, fabric, and structural edges.",
           )}
         </div>
         {(values.finalCleanup || errorFor("finalCleanupStrength")) && (
-          <div className="finishing-card__body">
+          <div className="grid gap-1.5 pt-1 px-0.5 pb-1.5">
             {strength(
               "final-cleanup-strength", "finalCleanupStrength", "Cleanup strength",
               limits?.final_cleanup_strength,
@@ -141,11 +138,11 @@ export function FinishingControls({
         )}
       </section>
       <section
-        className="finishing-card"
+        className="finishing-card data-[enabled=true]:pl-2 min-w-0 overflow-hidden"
         data-enabled={values.restorationMode !== "off"}
         aria-label={c("Restoration")}
       >
-        <div className="finishing-card__header">
+        <div className="py-1 px-0.5">
           <Field
             id="restoration-mode"
             label={c("Restoration")}
@@ -174,7 +171,7 @@ export function FinishingControls({
           </Field>
         </div>
         {(values.restorationMode !== "off" || errorFor("restorationStrength")) && (
-          <div className="finishing-card__body">
+          <div className="grid gap-1.5 pt-1 px-0.5 pb-1.5">
             {strength(
               "restoration-strength",
               "restorationStrength",
@@ -185,16 +182,16 @@ export function FinishingControls({
           </div>
         )}
       </section>
-      <section className="finishing-card" data-enabled={values.tonalBalance} aria-label={c("Automatic tonal correction")}>
-        <div className="finishing-card__header">
+      <section className="finishing-card data-[enabled=true]:pl-2 min-w-0 overflow-hidden" data-enabled={values.tonalBalance} aria-label={c("Automatic tonal correction")}>
+        <div className="py-1 px-0.5">
           {toggle(
             "tonal-balance", "tonalBalance", "Automatic tonal correction",
             "Preserves image color while correcting a conservative global cast and mapping perceptual endpoints to deep black and true white.",
           )}
         </div>
       </section>
-      <section className="finishing-card" data-enabled={values.dlss5Enabled} aria-label="DLSS 5">
-        <div className="finishing-card__header">
+      <section className="finishing-card data-[enabled=true]:pl-2 min-w-0 overflow-hidden" data-enabled={values.dlss5Enabled} aria-label="DLSS 5">
+        <div className="py-1 px-0.5">
           {toggle(
             "dlss5-enabled", "dlss5Enabled", "DLSS 5",
             "Runs DLSS5NR without changing image size. Requires locally installed weights.",
@@ -202,15 +199,15 @@ export function FinishingControls({
           )}
         </div>
         {(values.dlss5Enabled || dlssError) && (
-          <div className="finishing-card__body">
-            <div className="finishing-card__preset">
+          <div className="grid gap-1.5 pt-1 px-0.5 pb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <Badge tone={recommended ? "accent" : "neutral"}>
                 {c(recommended ? "Bright natural" : "Custom")}
               </Badge>
               <button
                 id="dlss5-bright-natural"
                 type="button"
-                className="finishing-card__reset"
+                className="inline-flex items-center gap-1.5 py-[5px] px-0 border-0 bg-transparent text-accent-ink text-2xs font-medium cursor-pointer disabled:text-muted disabled:opacity-55 disabled:cursor-default"
                 disabled={recommended || brightNaturalForm === undefined}
                 onClick={() => brightNaturalForm && onChange({ ...brightNaturalForm })}
                 aria-label={c("Reset to bright natural")}

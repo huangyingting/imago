@@ -139,9 +139,9 @@ export function ImageQualityNotice({
   if (badge) {
     const entries = quality.warnings.map((warning) => localizedWarning(warning, t));
     const tooltipContent = (
-      <span className="quality-badge__tooltip">
+      <span className="flex flex-col gap-1">
         {entries.map((entry, idx) => (
-          <span key={idx} className="quality-badge__tooltip-item">
+          <span key={idx} className="block">
             <strong>{entry.title}</strong>
             {entry.tip ? ` — ${entry.tip}` : ""}
           </span>
@@ -162,7 +162,7 @@ export function ImageQualityNotice({
       <Tooltip label={tooltipContent} placement="bottom" openOnClick>
         <button
           type="button"
-          className={`chip chip--sm ${chipTone} quality-badge ${iconOnly ? "quality-badge--icon" : ""}`}
+          className={`chip chip--sm ${chipTone} gap-1 min-h-0 ${iconOnly ? "size-[26px] p-0 flex-none" : ""}`}
           aria-label={ariaLabel}
         >
           {tone === "info" ? (
@@ -186,9 +186,9 @@ export function ImageQualityNotice({
       compact={compact}
       role="status"
       ariaLive="polite"
-      className={`quality-notice quality-notice--${tone}`}
+      className="items-stretch [&_.notice__body]:flex [&_.notice__body]:flex-col [&_.notice__body]:gap-[5px]"
     >
-      <div className="quality-notice__head">
+      <div className="flex items-center gap-1.5 font-medium">
         {tone === "info" ? (
           <Info size={14} aria-hidden="true" />
         ) : (
@@ -199,21 +199,21 @@ export function ImageQualityNotice({
           {summaryTitle}
         </span>
         {quality.metrics && (
-          <span className="quality-notice__dims">
+          <span className="ml-auto font-mono text-2xs text-muted">
             {quality.metrics.width}×{quality.metrics.height}
           </span>
         )}
       </div>
 
-      <ul className="quality-notice__list">
+      <ul className="m-0 pl-4 flex flex-col gap-[3px]">
         {quality.warnings.map((warning) => {
           const copy = localizedWarning(warning, t);
           return (
-            <li key={warning.code} className="quality-notice__item">
+            <li key={warning.code} className="leading-[1.4]">
               <strong>{copy.title}</strong>
               {!compact && copy.tip ? <span> — {copy.tip}</span> : null}
               {compact && copy.tip ? (
-                <span className="quality-notice__tip">{copy.tip}</span>
+                <span className="block text-muted mt-px">{copy.tip}</span>
               ) : null}
             </li>
           );

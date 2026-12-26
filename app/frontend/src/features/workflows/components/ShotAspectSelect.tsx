@@ -26,7 +26,7 @@ export function ShotAspectSelect<T extends WorkflowTemplateShot>({
   return (
     <Select
       compact
-      className="workflow-shot-aspect"
+      className="workflow-shot-aspect min-w-[108px]"
       ariaLabel={t("Shot aspect ratio")}
       disabled={disabled}
       value={shotAspectPresetId(shot)}

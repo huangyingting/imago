@@ -66,12 +66,6 @@
 }
 
 .notification__icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex: none;
-  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--muted);
 }
@@ -92,15 +86,6 @@
   color: var(--accent);
 }
 
-.notification__body {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  max-width: 278px;
-  overflow: hidden;
-}
-
 .notification__message {
   min-width: 0;
   margin: 0;
@@ -109,46 +94,8 @@
   white-space: nowrap;
 }
 
-.notification__title {
-  font-size: var(--step-2);
-  font-weight: var(--weight-semibold);
-  letter-spacing: -0.01em;
-}
-
-.notification__separator {
-  margin-inline: 0.45em;
-  color: var(--muted);
-}
-
-.notification__description {
-  color: var(--muted);
-  font-size: var(--step-1);
-}
-
 .notification__action {
-  flex: none;
-  max-width: 96px;
-  padding: 0;
-  overflow: hidden;
-  background: none;
-  border: 0;
-  color: var(--accent);
   font: inherit;
-  font-size: var(--step-1);
-  font-weight: var(--weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.notification__action:hover {
-  text-decoration: underline;
-}
-
-.notification__close {
-  width: 26px;
-  height: 26px;
-  flex: none;
 }
 
 .notification.is-collapsing .notification__body,
@@ -157,14 +104,7 @@
 }
 
 .notification__timer {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  width: 100%;
-  transform-origin: left;
   background: var(--accent);
-  opacity: 0.5;
   animation: notification-timer linear forwards;
   animation-duration: var(--notification-duration, 5s);
 }
@@ -192,51 +132,7 @@
   padding: 15px 24px;
 }
 
-.shortcuts-sections {
-  display: grid;
-  gap: 24px;
-  padding: 20px 24px 24px;
-}
-
-.shortcuts-top-grid,
-.shortcuts-subgrid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px 36px;
-  align-items: start;
-}
-
-.shortcuts-group {
-  display: grid;
-  align-content: start;
-  gap: 8px;
-  min-width: 0;
-}
-
-.shortcuts-group__title {
-  margin: 0;
-  padding-bottom: 7px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--step-1);
-  font-weight: var(--weight-semibold);
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.shortcuts-list {
-  display: grid;
-  gap: 0;
-  margin: 0;
-}
-
 .shortcuts-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 38px;
-  padding: 6px 2px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 
@@ -244,53 +140,10 @@
   border-bottom: 0;
 }
 
-.shortcuts-row__label {
-  min-width: 0;
-  font-size: var(--step-2);
-  color: var(--ink);
-  line-height: 1.35;
-}
-
-.shortcuts-keys {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0;
-  flex: none;
-}
-
-.shortcuts-key-part {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.shortcuts-plus {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
-  line-height: 1;
-  user-select: none;
-}
-
 .shortcuts-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xs);
-  background: var(--surface-2);
   box-shadow:
     inset 0 -1px 0 var(--line),
     0 1px 1px color-mix(in srgb, var(--ink) 6%, transparent);
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
-  font-weight: var(--weight-medium);
-  line-height: 1;
 }
 
 /* ------------------------------------------------------------- skeletons */
@@ -440,8 +293,6 @@
 }
 
 .empty-state p {
-  max-width: 46ch;
-  color: var(--muted);
   font-size: var(--step-3);
 }
 
@@ -520,84 +371,15 @@
     padding: 14px 16px;
   }
 
-  .shortcuts-sections {
-    gap: 20px;
-    padding: 16px;
-  }
-
-  .shortcuts-top-grid,
-  .shortcuts-subgrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .shortcuts-subgrid {
-    gap: 0;
-  }
-
   .shortcuts-subgrid .shortcuts-list:not(:last-child) .shortcuts-row:last-child {
     border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   }
 }
 
-
 /* Access tokens dialog: field, notice and empty-state primitives carry the
    rest; these rules only lay out the secret and the token list. */
-.access-tokens__form {
-  display: grid;
-  gap: 10px;
-}
-
-.access-tokens__created p {
-  margin: 0;
-}
 
 .access-tokens__created .notice__body {
   display: grid;
   gap: 8px;
-}
-
-.access-tokens__created small {
-  margin: 0;
-  color: var(--muted);
-}
-
-.access-tokens__secret code {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 8px;
-  background: var(--control-surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xs);
-  font-family: var(--font-mono);
-  font-size: var(--step-1);
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.access-tokens__list {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.access-tokens__item {
-  flex-direction: row;
-  gap: 10px;
-}
-
-.access-tokens__item-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.access-tokens__item-text strong {
-  font-size: var(--step-2);
-}
-
-.access-tokens__item-text span {
-  color: var(--muted);
-  font-size: var(--step-0);
 }

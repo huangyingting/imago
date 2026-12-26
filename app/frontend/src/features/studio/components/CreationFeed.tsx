@@ -231,8 +231,8 @@ export const CreationFeed = memo(function CreationFeed({
 
   return (
     <section className="creation-feed" aria-label={t("Recent creations")}>
-      <div className="creation-feed__bar">
-        <div className="creation-feed__filters" role="group" aria-label={t("Recent creations")}>
+      <div className="creation-feed__bar flex items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-[3px] p-0.5 bg-surface border border-line rounded-full" role="group" aria-label={t("Recent creations")}>
           <button
             type="button"
             className={`chip chip--sm creation-feed__pill ${!savedOnly ? "is-active" : ""}`.trim()}
@@ -252,11 +252,11 @@ export const CreationFeed = memo(function CreationFeed({
           </button>
         </div>
 
-        <div className="creation-feed__bar-right">
+        <div className="inline-flex items-center gap-1.5">
           {activeJobs.length > 0 && (
             <button
               type="button"
-              className="chip chip--sm creation-feed__active-chip"
+              className="chip chip--sm creation-feed__active-chip font-semibold"
               onClick={onOpenQueue}
             >
               <LoaderCircle size={12} className="spin" aria-hidden="true" />
@@ -279,22 +279,22 @@ export const CreationFeed = memo(function CreationFeed({
       </div>
 
       {loading && !hasContent ? (
-        <div className="creation-feed__strip scroll-none" aria-busy="true">
+        <div className="creation-feed__strip snap-x snap-proximity overflow-x-auto overflow-y-hidden items-stretch gap-2 pt-0.5 px-px pb-1 scroll-none" aria-busy="true">
           {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="creation-feed__skeleton" />
+            <div key={index} className="creation-feed__skeleton flex-none rounded-sm border border-line" />
           ))}
         </div>
       ) : !hasContent ? (
         savedOnly ? (
-          <EmptyState as="div" inline className="creation-feed__empty">
-            <strong>{t("Nothing saved yet")}</strong>
+          <EmptyState as="div" inline className="creation-feed__empty min-h-24">
+            <strong className="text-ink font-semibold">{t("Nothing saved yet")}</strong>
             <span>
               {t("Use the heart on a tile to keep the frames worth returning to.")}
             </span>
           </EmptyState>
         ) : null
       ) : (
-        <div className="creation-feed__strip scroll-none" role="list">
+        <div className="creation-feed__strip snap-x snap-proximity overflow-x-auto overflow-y-hidden items-stretch gap-2 pt-0.5 px-px pb-1 scroll-none" role="list">
           {activeJobs.map((job) => {
             const running = job.state === "running";
             const stage = running && status?.state === "running" ? status.stage : null;
@@ -310,15 +310,15 @@ export const CreationFeed = memo(function CreationFeed({
             return (
               <article
                 key={job.id}
-                className={`creation-feed__live-card ${running ? "is-running" : "is-queued"}`}
+                className={`creation-feed__live-card snap-start flex-none rounded-sm overflow-hidden border border-accent-line shadow-md ${running ? "is-running" : "is-queued"}`}
                 role="listitem"
               >
                 <button
                   type="button"
-                  className="creation-feed__live-button"
+                  className="size-full relative z-1 flex flex-col justify-between pt-2 px-[9px] pb-2.5 bg-transparent border-0 text-ink text-left cursor-pointer"
                   onClick={onOpenQueue}
                 >
-                  <div className="badge badge--accent creation-feed__live-badge">
+                  <div className="badge badge--accent w-fit border border-accent-line backdrop-blur-[10px]">
                     {running ? (
                       <LoaderCircle size={12} className="spin" aria-hidden="true" />
                     ) : (
@@ -326,11 +326,11 @@ export const CreationFeed = memo(function CreationFeed({
                     )}
                     <span>{running ? t("Generating") : t("Queued")}</span>
                   </div>
-                  <div className="creation-feed__live-body">
-                    <p className="creation-feed__live-prompt">
+                  <div className="grid gap-[3px] mt-auto">
+                    <p className="line-clamp-2 overflow-hidden text-2xs font-medium leading-[1.3] text-ink">
                       {job.request.prompt?.trim() || t("Generating")}
                     </p>
-                    <span className="creation-feed__live-meta">
+                    <span className="inline-flex items-center gap-1 text-muted font-mono text-2xs">
                       {stage ? (
                         <>
                           <span>{stage}</span>
@@ -343,7 +343,7 @@ export const CreationFeed = memo(function CreationFeed({
                       ) : null}
                     </span>
                   </div>
-                  <span className="creation-feed__live-bar" aria-hidden="true" />
+                  <span className="creation-feed__live-bar h-[3px] overflow-hidden" aria-hidden="true" />
                 </button>
               </article>
             );
@@ -356,12 +356,12 @@ export const CreationFeed = memo(function CreationFeed({
             return (
               <article
                 key={image.id}
-                className="creation-feed__card"
+                className="creation-feed__card snap-start hover:-translate-y-px relative flex-none rounded-sm overflow-hidden bg-surface border border-line shadow-md hover:border-accent-line hover:shadow-lg"
                 role="listitem"
               >
                 <button
                   type="button"
-                  className="creation-feed__media-button"
+                  className="creation-feed__media-button size-full relative block p-0 bg-media border-0 cursor-pointer overflow-hidden"
                   onClick={() => setSelectedId(image.id)}
                   aria-label={t("View details for {path}", { path: image.path })}
                 >
@@ -379,7 +379,7 @@ export const CreationFeed = memo(function CreationFeed({
 
                 <button
                   type="button"
-                  className={`media-btn media-btn--sm media-btn--fav creation-feed__fav ${favorite ? "is-on" : ""}`.trim()}
+                  className={`media-btn media-btn--sm media-btn--fav creation-feed__fav top-[5px] right-[5px] size-6 absolute z-2 ${favorite ? "is-on" : ""}`.trim()}
                   onClick={() => void handleToggleFavorite(image)}
                   disabled={favBusy}
                   aria-pressed={favorite}
@@ -390,13 +390,13 @@ export const CreationFeed = memo(function CreationFeed({
                   <Heart size={12} aria-hidden="true" />
                 </button>
 
-                <div className="creation-feed__overlay">
-                  <div className="creation-feed__actions">
+                <div className="creation-feed__overlay absolute z-2 flex items-center justify-center pt-4.5 px-[5px] pb-[5px] text-media-ink max-tablet:justify-center">
+                  <div className="inline-flex items-center gap-1 flex-none">
                     {onRemix && (
                       <Tooltip label={t("Remix")} placement="top">
                         <button
                           type="button"
-                          className="media-btn media-btn--sm creation-feed__action"
+                          className="media-btn media-btn--sm size-6"
                           onClick={() => void handleQuickRemix(image)}
                           disabled={remixBusy}
                           aria-label={t("Remix")}
@@ -413,7 +413,7 @@ export const CreationFeed = memo(function CreationFeed({
                       <Tooltip label={t("Chat edit")} placement="top">
                         <button
                           type="button"
-                          className="media-btn media-btn--sm creation-feed__action"
+                          className="media-btn media-btn--sm size-6"
                           onClick={() => onOpenChatEdit(image.id)}
                           aria-label={t("Chat edit")}
                         >
@@ -425,7 +425,7 @@ export const CreationFeed = memo(function CreationFeed({
                       <Tooltip label={t("Workflows")} placement="top">
                         <button
                           type="button"
-                          className="media-btn media-btn--sm creation-feed__action"
+                          className="media-btn media-btn--sm size-6"
                           onClick={() => onSendToWorkflow([image.id])}
                           aria-label={t("Workflows")}
                         >

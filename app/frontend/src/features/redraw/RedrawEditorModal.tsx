@@ -47,7 +47,7 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
 
   const modal = (
     <div
-      className="modal-layer redraw-editor__backdrop"
+      className="modal-layer p-[clamp(10px,2vw,24px)] z-[var(--z-modal-top)]"
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -56,28 +56,28 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
       }}
     >
       <section
-        className="modal surface-panel redraw-editor"
+        className="modal surface-panel redraw-editor w-[min(1380px,_96vw)] h-[min(92vh,_920px)] max-w-[96vw] p-0 flex flex-col overflow-hidden border-line-strong shadow-lg"
         role="dialog"
         aria-modal="true"
         aria-label={t("Region redraw editor")}
         ref={dialogRef}
       >
-        <header className="redraw-editor__head">
-          <div className="redraw-editor__title-wrap">
-            <span className="redraw-editor__emblem" aria-hidden="true">
+        <header className="flex items-center justify-between gap-3 min-h-[50px] pt-0 pr-3 pb-0 pl-4 border-b border-b-line bg-panel shrink-0">
+          <div className="flex items-center gap-[9px] min-w-0">
+            <span className="size-[26px] inline-grid place-items-center rounded-sm bg-accent-soft border border-accent-line text-accent flex-none" aria-hidden="true">
               <ScanFace size={15} />
             </span>
-            <h2 className="redraw-editor__title">{t("Region redraw editor")}</h2>
-            <span className="badge badge--neutral badge--mono redraw-editor__meta">
+            <h2 className="m-0 text-base font-semibold text-ink tracking-[-0.015em] whitespace-nowrap">{t("Region redraw editor")}</h2>
+            <span className="badge badge--neutral badge--mono text-muted tabular-nums whitespace-nowrap">
               {activeStep.width} × {activeStep.height}
               {activeStep.totalMs ? ` · ${(activeStep.totalMs / 1000).toFixed(1)}s` : ""}
             </span>
           </div>
 
-          <div className="redraw-editor__head-actions">
+          <div className="inline-flex items-center gap-2 shrink-0">
             {activeStep.previewId && (
               <SegmentedControl
-                className="segmented--tight redraw-editor__stage-tabs"
+                className="segmented--tight"
                 ariaLabel={t("Viewer mode")}
                 value={stageMode}
                 onChange={setStageMode}
@@ -106,7 +106,7 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
 
             <button
               type="button"
-              className="button button--primary button--small redraw-editor__save-btn"
+              className="button button--primary button--small min-h-[30px] px-[11px]"
               disabled={!activeStep.previewId || saving || activeStepSaved}
               aria-busy={saving}
               onClick={() => void handleSaveToGallery()}
@@ -121,12 +121,12 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
               <span>{activeStepSaved ? t("Saved") : t("Save to Gallery")}</span>
             </button>
 
-            <span className="redraw-editor__divider" aria-hidden="true" />
+            <span className="w-px h-4.5 bg-line flex-none" aria-hidden="true" />
 
             <Tooltip label={t("Close")} placement="bottom">
               <button
                 type="button"
-                className="icon-button icon-button--quiet icon-button--sm redraw-editor__close"
+                className="icon-button icon-button--quiet icon-button--sm flex-none"
                 aria-label={t("Close")}
                 onClick={onClose}
               >
@@ -136,9 +136,9 @@ export function RedrawEditorModal(props: RedrawEditorModalProps) {
           </div>
         </header>
 
-        <div className="redraw-editor__body">
+        <div className="grid grid-cols-[minmax(0,1fr)_var(--side-panel-width)] flex-auto min-h-0 overflow-hidden max-desktop:grid-cols-1 max-desktop:overflow-y-auto">
           {/* Left: Toolbar + Interactive Darkroom Stage + Timeline */}
-          <div className="redraw-editor__workspace">
+          <div className="flex flex-col min-w-0 min-h-0 bg-media">
             <RedrawToolbars editor={editor} />
 
             {/* Canvas or Before/After Comparison Stage */}

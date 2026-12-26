@@ -628,7 +628,7 @@ export function EditView({
 
   return (
     <div
-      className="edit-view"
+      className="edit-view relative grid grid-cols-1 items-stretch h-[calc(100dvh_-_var(--topbar-h)_-_var(--main-pad)_*_2)] min-h-[460px] overflow-hidden max-desktop:h-auto max-desktop:min-h-[calc(100dvh_-_var(--topbar-h)_-_var(--main-pad)_*_2)] max-desktop:overflow-visible"
       data-sidebar-open={sidebarOpen ? "true" : "false"}
     >
       <h1 className="sr-only">{t("Chat edit")}</h1>
@@ -669,7 +669,7 @@ export function EditView({
           onBackToActiveSession={() => setCreatingNew(false)}
         />
       ) : (
-        <div className="edit-workspace">
+        <div className="grid grid-cols-[minmax(0,1fr)_clamp(336px,31vw,404px)] gap-3 h-full min-h-0 max-desktop:grid-cols-1 max-desktop:h-auto">
           <EditCompareStage
             session={activeSession}
             turns={turns}
@@ -696,7 +696,7 @@ export function EditView({
             }
           />
 
-          <section className="surface-panel edit-chat" aria-label={t("Edit conversation")}>
+          <section className="surface-panel relative flex flex-col h-full min-h-0 overflow-hidden max-desktop:h-auto max-desktop:overflow-visible" aria-label={t("Edit conversation")}>
             <EditChatHeader
               session={activeSession}
               settingsWrapRef={settingsWrapRef}

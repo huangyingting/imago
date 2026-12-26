@@ -13,7 +13,7 @@ function loadStylesheet(entryPath: string): string {
   return raw.replace(
     /@import\s+["']([^"']+)["'](?:\s+layer\([^)]+\))?\s*;/g,
     (_, specifier: string) =>
-      loadStylesheet(resolve(dirname(absolute), specifier)),
+      specifier.startsWith(".") ? loadStylesheet(resolve(dirname(absolute), specifier)) : "",
   );
 }
 

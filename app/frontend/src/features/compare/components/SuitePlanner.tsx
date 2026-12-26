@@ -7,7 +7,7 @@ import { Notice } from "../../../components/ui";
 import type { ComparisonOptions, ComparisonSuite, ComparisonTemplate } from "../../../types/api";
 import { type AdditionalConfigurationDraft, configurationBadge, protocolLabel, templateDescription } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
-import { HelpTip } from "./HelpTip";
+import { HelpTip } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SuitePlannerProps {
@@ -73,11 +73,11 @@ export function SuitePlanner({
   } = planner;
   return (
     <>
-      <section className="surface-card surface-card--compact comparison-workflow-section">
-        <header>
-          <span>
-            <b>1</b>
-            <strong>{t("Choose a prompt template")}</strong>
+      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
+        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">1</b>
+            <strong className="text-ink text-xs">{t("Choose a prompt template")}</strong>
           </span>
           <HelpTip
             label={t(
@@ -114,7 +114,7 @@ export function SuitePlanner({
             </small>
           </div>
           <SegmentedControl
-            className="comparison-planner__suite"
+            className="segmented--fill [&_.segmented__option]:gap-[5px]"
             ariaLabel={t("Evaluation depth")}
             options={(options?.protocols ?? []).map(({ id: value }) => ({
               id: value,
@@ -131,16 +131,16 @@ export function SuitePlanner({
             value={protocol}
             onChange={setProtocol}
           />
-          <label className="comparison-seed-batches" htmlFor="comparison-suite-seed-batches">
-            <span>
-              <strong>{t("Seed batches")}</strong>
+          <label className="grid grid-cols-[minmax(0,1fr)_58px] items-center gap-2 min-w-0 text-muted text-2xs" htmlFor="comparison-suite-seed-batches">
+            <span className="grid gap-px min-w-0">
+              <strong className="text-ink-soft text-2xs">{t("Seed batches")}</strong>
               <small>
                 {t(
                   "Repeat every planned configuration group with another matched seed.",
                 )}
               </small>
             </span>
-            <input
+            <input className="w-full min-w-0 text-center"
               id="comparison-suite-seed-batches"
               type="number"
               min={1}
@@ -159,21 +159,21 @@ export function SuitePlanner({
           </label>
         </div>
       </section>
-      <section className="surface-card surface-card--compact comparison-workflow-section">
-        <header>
-          <span>
-            <b>2</b>
-            <strong>{t("Build configurations")}</strong>
+      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
+        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">2</b>
+            <strong className="text-ink text-xs">{t("Build configurations")}</strong>
           </span>
           <span>{t("{count} / {max} renders", {
             count: estimatedRenderCount,
             max: options?.limits.max_renders ?? 0,
           })}</span>
         </header>
-        <div className="surface-card surface-card--compact surface-row surface-row--between comparison-configuration-count">
-          <span>
-            <strong>{t("Configuration count")}</strong>
-            <small>
+        <div className="surface-card surface-card--compact surface-row surface-row--between comparison-configuration-count flex-row gap-2.5 pt-1.5 pr-[7px] pb-1.5 pl-[9px] rounded-xs">
+          <span className="grid gap-px min-w-0">
+            <strong className="text-ink text-2xs">{t("Configuration count")}</strong>
+            <small className="text-muted text-2xs">
               {t(
                 suiteConfigurationCount === 1
                   ? "Capability evaluation"
@@ -182,7 +182,7 @@ export function SuitePlanner({
             </small>
           </span>
           <div
-            className="comparison-configuration-count__stepper"
+            className="flex items-center gap-[3px]"
             role="group"
             aria-label={t("Configuration count")}
           >
@@ -192,7 +192,7 @@ export function SuitePlanner({
             >
               <button
                 type="button"
-                className="icon-button"
+                className="icon-button icon-button--sm"
                 aria-label={t("Remove last configuration")}
                 disabled={suiteConfigurationCount <= 1}
                 onClick={removeLastSuiteConfiguration}
@@ -200,13 +200,13 @@ export function SuitePlanner({
                 <Minus size={15} aria-hidden="true" />
               </button>
             </Tooltip>
-            <output aria-live="polite">
+            <output className="min-w-[26px] text-accent font-mono text-xs font-semibold text-center" aria-live="polite">
               {suiteConfigurationCount}
             </output>
             <Tooltip label={t("Add configuration")} placement="top">
               <button
                 type="button"
-                className="icon-button"
+                className="icon-button icon-button--sm"
                 aria-label={t("Add configuration")}
                 disabled={
                   maxConfigurations === undefined || suiteConfigurationCount >= maxConfigurations
@@ -236,11 +236,11 @@ export function SuitePlanner({
         />
         {includeTargetConfiguration && (
           <>
-            <div className="u-eyebrow comparison-config-divider">
+            <div className="u-eyebrow flex items-center justify-between gap-2 min-w-0 px-[3px]">
               <span>{t("versus")}</span>
               <button
                 type="button"
-                className="button button--secondary button--small"
+                className="button button--secondary button--small normal-case"
                 onClick={() => {
                   setTargetModel(baseModel);
                   setTargetLoras(copyBaseLoras());
@@ -269,14 +269,14 @@ export function SuitePlanner({
           const badge = configurationBadge(index + 2);
           return (
             <div
-              className="comparison-additional-config"
+              className="grid gap-[7px] min-w-0"
               key={configuration.key}
             >
-              <div className="u-eyebrow comparison-config-divider">
+              <div className="u-eyebrow flex items-center justify-between gap-2 min-w-0 px-[3px]">
                 <span>{t("versus")}</span>
                 <button
                   type="button"
-                  className="button button--secondary button--small"
+                  className="button button--secondary button--small normal-case"
                   onClick={() =>
                     updateAdditionalConfiguration(
                       index,
@@ -336,17 +336,17 @@ export function SuitePlanner({
         )}
         {suiteConfigurationCount >= 2 && (
           <>
-            <label className="comparison-strict-attribution">
-              <input
+            <label className="comparison-strict-attribution grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[7px] min-w-0 p-[7px] text-ink-soft bg-surface border border-line rounded-xs cursor-pointer">
+              <input className="mt-0.5"
                 type="checkbox"
                 checked={strictAttribution}
                 onChange={(event) =>
                   setStrictAttribution(event.target.checked)
                 }
               />
-              <span>
-                <strong>{t("Require one meaningful change")}</strong>
-                <small>
+              <span className="grid gap-0.5 min-w-0">
+                <strong className="text-2xs">{t("Require one meaningful change")}</strong>
+                <small className="text-muted text-2xs leading-[1.35]">
                   {t(
                     "Require every alternative to differ from configuration A in exactly one meaningful way.",
                   )}
@@ -359,9 +359,9 @@ export function SuitePlanner({
                 compact
                 role="alert"
                 icon={<CircleAlert size={14} aria-hidden="true" />}
-                className="comparison-attribution-warning"
+                className="comparison-attribution-warning mt-1 mx-0 mb-0"
               >
-                <span>
+                <span className="grid gap-0.5">
                   <strong>{t("Strict attribution is on")}</strong>
                   {t("Preview must find exactly one meaningful change.")}
                 </span>

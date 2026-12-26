@@ -71,12 +71,12 @@ export function WorkflowCanvas({
 
   return (
     <section
-      className={`workflow-canvas ${isCutout ? "workflow-canvas--cutout" : ""} ${dragActive ? "is-dragging" : ""}`.trim()}
+      className={`workflow-canvas flex flex-col gap-2.5 py-3 px-3.5 rounded-sm ${isCutout ? "flex-1 min-h-[300px]" : ""} ${dragActive ? "is-dragging" : ""}`.trim()}
       aria-label={c(isCutout ? "Remove background" : "Image editing")}
       {...dropHandlers}
     >
-      <div className="workflow-canvas__header">
-        <div className="workflow-canvas__title">
+      <div className="flex items-center justify-between gap-2.5 flex-wrap">
+        <div className="flex items-center gap-[7px] text-xs font-semibold text-ink">
           {isCutout ? (
             <Scissors size={15} aria-hidden="true" />
           ) : (
@@ -94,7 +94,7 @@ export function WorkflowCanvas({
             </span>
           )}
         </div>
-        <label className="button button--compact workflow-canvas__upload-btn">
+        <label className="button button--compact workflow-canvas__upload-btn h-[var(--compact-control-height,_28px)]">
           <Upload size={13} aria-hidden="true" />
           <span>
             {uploadBusy
@@ -122,14 +122,14 @@ export function WorkflowCanvas({
 
       {isCutout ? (
         references.length > 0 ? (
-          <div className="workflow-canvas__cutout-stage">
-            <img
+          <div className="media-checkerboard relative grid place-items-center flex-1 min-h-[220px] p-3 border border-line rounded-sm overflow-hidden">
+            <img className="max-w-full max-h-[360px] object-contain rounded-xs"
               src={`/v1/identity-references/${encodeURIComponent(references[0])}`}
               alt={c("Source image")}
             />
             <button
               type="button"
-              className="icon-button workflow-canvas__cutout-remove"
+              className="icon-button workflow-canvas__cutout-remove top-2 right-2 absolute"
               aria-label={c("Remove")}
               onClick={() => onRemoveReference(0)}
             >
@@ -139,8 +139,8 @@ export function WorkflowCanvas({
         ) : (
           <Dropzone as="label" htmlFor="edit-source" className="workflow-canvas__dropzone">
             <Upload size={22} aria-hidden="true" />
-            <strong>{c("Upload image")}</strong>
-            <span>
+            <strong className="text-ink text-sm font-semibold">{c("Upload image")}</strong>
+            <span className="text-xs leading-[1.5]">
               {c(
                 "Upload a source image to extract its subject onto a transparent PNG background. Prompt is optional.",
               )}
@@ -148,23 +148,23 @@ export function WorkflowCanvas({
           </Dropzone>
         )
       ) : references.length > 0 ? (
-        <div className="workflow-canvas__strip">
+        <div className="flex gap-2.5 overflow-x-auto pb-0.5">
           {references.map((refId, index) => (
-            <div className="surface-card workflow-canvas__card" key={`${refId}-${index}`}>
+            <div className="surface-card workflow-canvas__card p-1.5 rounded-xs" key={`${refId}-${index}`}>
               <img
-                className="media-cover"
+                className="media-cover h-[84px] rounded-xs"
                 src={`/v1/identity-references/${encodeURIComponent(refId)}/thumbnail`}
                 alt={multiRef ? `<image${index + 1}>` : c("Source image")}
               />
-              <div className="workflow-canvas__card-meta">
+              <div className="flex items-center justify-between gap-1 text-2xs">
                 <strong>
                   {multiRef ? `<image${index + 1}>` : c("Source image")}
                 </strong>
-                <div className="workflow-canvas__card-actions">
+                <div className="inline-flex items-center gap-1">
                   {multiRef && (
                     <button
                       type="button"
-                      className="button button--compact workflow-canvas__chip"
+                      className="button button--compact workflow-canvas__chip min-h-5.5 h-5.5 py-0 px-1.5 text-2xs"
                       onClick={() => onInsertTag(`<image${index + 1}>`)}
                     >
                       {c("Insert")}
@@ -186,7 +186,7 @@ export function WorkflowCanvas({
       ) : (
         <Dropzone as="label" htmlFor="edit-source" compact className="workflow-canvas__dropzone">
           <ImagePlus size={18} aria-hidden="true" />
-          <span>
+          <span className="text-xs leading-[1.5]">
             {c(
               "Upload up to {max} reference images and reference them in your instruction as <image1>, <image2>, etc.",
               { max: maxReferences },
@@ -195,12 +195,12 @@ export function WorkflowCanvas({
         </Dropzone>
       )}
 
-      <div className="workflow-canvas__controls">
+      <div className="workflow-canvas__controls flex flex-wrap items-center gap-y-2 gap-x-4">
         {supportsSizing && (
           <>
             {referenceResolution && (
-            <div className="workflow-canvas__control">
-              <label htmlFor="edit-resolution">{c("Reference size")}</label>
+            <div className="workflow-canvas__control inline-flex items-center gap-2">
+              <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="edit-resolution">{c("Reference size")}</label>
               <Select
                 id="edit-resolution"
                 compact
@@ -216,8 +216,8 @@ export function WorkflowCanvas({
               />
             </div>
             )}
-            <div className="workflow-canvas__control">
-              <label htmlFor="edit-canvas-size">{c("Output size")}</label>
+            <div className="workflow-canvas__control inline-flex items-center gap-2">
+              <label className="text-ink-soft font-medium whitespace-nowrap" htmlFor="edit-canvas-size">{c("Output size")}</label>
               <Select
                 id="edit-canvas-size"
                 compact
@@ -233,7 +233,7 @@ export function WorkflowCanvas({
               <button
                 type="button"
                 id="edit-transparent-png"
-                className="button button--compact workflow-canvas__action-chip"
+                className="button button--compact workflow-canvas__action-chip h-[var(--compact-control-height,_28px)]"
                 onClick={onAddTransparentPng}
               >
                 <Sparkles size={13} aria-hidden="true" />
@@ -246,7 +246,7 @@ export function WorkflowCanvas({
           <Field id="edit-mask" label={c("Mask")} inline error={maskError}>
             <ImageFileInput
               id="edit-mask"
-              className="structure-control__file"
+              className="structure-control__file w-full disabled:opacity-65"
               onFiles={onUploadMask}
             />
           </Field>

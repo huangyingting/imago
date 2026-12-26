@@ -63,15 +63,15 @@ export function EditTurnComposer({
 
   return (
     <form
-      className="edit-composer"
+      className="flex flex-none flex-col gap-[7px] py-2.5 px-3 border-t border-t-line bg-surface"
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
       }}
     >
-      <div className="edit-composer__context">
-        <div className="edit-composer__target-group">
-          <span className="edit-composer__target">
+      <div className="flex items-center justify-between gap-1.5 text-2xs text-muted">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          <span className="inline-flex items-center gap-[5px] font-medium">
             <GitBranch size={13} aria-hidden="true" />
             <span>
               {effectiveParentTurn
@@ -85,7 +85,7 @@ export function EditTurnComposer({
             <Tooltip label={depthWarningMessage} placement="top" openOnClick>
               <button
                 type="button"
-                className="chip chip--sm chip--amber edit-composer__depth-badge"
+                className="chip chip--sm chip--amber edit-composer__depth-badge gap-1 min-h-0 py-px px-[7px]"
                 aria-label={depthWarningMessage}
               >
                 <AlertTriangle size={12} aria-hidden="true" />
@@ -110,11 +110,11 @@ export function EditTurnComposer({
       </div>
 
       {(extraRefs.length > 0 || maskRef) && (
-        <div className="surface-row surface-row--wrap surface-row--tight edit-composer__refs">
+        <div className="surface-row surface-row--wrap surface-row--tight">
           {maskRef && (
-            <span className="chip chip--sm edit-composer__ref-pill edit-composer__ref-pill--mask">
+            <span className="chip chip--sm chip--accent pt-0.5 pr-[7px] pb-0.5 pl-[3px] font-mono cursor-default">
               <img
-                className="media-cover"
+                className="media-cover size-[22px] rounded-full"
                 src={
                   maskRef.thumbnail_url || referenceThumbnailUrl(maskRef.id)
                 }
@@ -129,7 +129,7 @@ export function EditTurnComposer({
               </button>
               <button
                 type="button"
-                className="edit-composer__ref-remove"
+                className="inline-flex p-0.5 border-0 bg-transparent text-muted cursor-pointer"
                 aria-label={t("Clear mask")}
                 onClick={onClearMask}
               >
@@ -140,9 +140,9 @@ export function EditTurnComposer({
           {extraRefs.map((ref, idx) => {
             const token = `{{ref${idx + 2}}}`;
             return (
-              <span key={ref.id} className="chip chip--sm edit-composer__ref-pill">
+              <span key={ref.id} className="chip chip--sm pt-0.5 pr-[7px] pb-0.5 pl-[3px] font-mono cursor-default">
                 <img
-                  className="media-cover"
+                  className="media-cover size-[22px] rounded-full"
                   src={ref.thumbnail_url || referenceThumbnailUrl(ref.id)}
                   alt={token}
                 />
@@ -160,7 +160,7 @@ export function EditTurnComposer({
                 </Tooltip>
                 <button
                   type="button"
-                  className="edit-composer__ref-remove"
+                  className="inline-flex p-0.5 border-0 bg-transparent text-muted cursor-pointer"
                   aria-label={t("Remove reference")}
                   onClick={() => onRemoveExtraRef(ref.id)}
                 >
@@ -190,7 +190,7 @@ export function EditTurnComposer({
 
       <textarea
         ref={composerInputRef}
-        className="field-control edit-composer__input"
+        className="field-control edit-composer__input min-h-[54px] max-h-[150px] py-2 px-2.5 rounded-md text-xs leading-[1.48] resize-y"
         rows={2}
         value={instruction}
         onChange={(event) => onInstructionChange(event.target.value)}
@@ -212,13 +212,13 @@ export function EditTurnComposer({
         aria-label={t("Edit instruction")}
       />
 
-      <div className="surface-row surface-row--between edit-composer__foot">
-        <div className="edit-composer__attach">
+      <div className="surface-row surface-row--between">
+        <div className="flex items-center gap-[5px]">
           <Tooltip label={t("Add ref")} placement="top">
             <label
-              className={`icon-button edit-file-trigger ${
+              className={`icon-button relative overflow-hidden cursor-pointer [&>input[type=file]]:absolute [&>input[type=file]]:inset-0 [&>input[type=file]]:opacity-0 [&>input[type=file]]:cursor-pointer ${
                 uploadingExtra || extraRefs.length >= extraBudget
-                  ? "is-disabled"
+                  ? "opacity-45 pointer-events-none"
                   : ""
               }`}
               aria-label={t("Add ref")}

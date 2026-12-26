@@ -1,6 +1,6 @@
 import { FileJson2, Images, Plus } from "lucide-react";
 
-import { Button, EmptyState } from "../../../components/ui";
+import { Button, EmptyState, SearchInput } from "../../../components/ui";
 import { serviceLabel } from "../../../i18n";
 import type { WorkflowWizardState } from "./useWorkflowWizard";
 
@@ -26,10 +26,10 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
     renderTemplateCard,
   } = wizard;
   return (
-    <section className="surface-stack workflow-catalog">
-      <div className="surface-row surface-row--between surface-row--wrap workflow-catalog__bar">
+    <section className="surface-stack workflow-catalog gap-3">
+      <div className="surface-row surface-row--between surface-row--wrap gap-2.5 max-tablet:gap-2">
         <div
-          className="surface-row surface-row--wrap surface-row--tight workflow-category-pills scroll-none"
+          className="surface-row surface-row--wrap surface-row--tight max-tablet:flex-nowrap max-tablet:overflow-x-auto max-tablet:max-w-full max-tablet:pb-0.5 scroll-none [&_.chip]:max-tablet:flex-none"
           role="tablist"
           aria-label={t("Template categories")}
         >
@@ -60,22 +60,22 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
             </button>
           ))}
         </div>
-        <div className="surface-row surface-row--wrap surface-row--tight workflow-catalog__actions">
-          <div className="search-input workflow-search">
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder={t("Search templates…")}
-              aria-label={t("Search templates…")}
-            />
-          </div>
+        <div className="surface-row surface-row--wrap surface-row--tight max-w-full max-tablet:w-full max-tablet:flex-wrap">
+          <SearchInput
+            className="flex-[1_1_140px] w-[188px] max-w-full max-tablet:flex-[1_1_100%] max-tablet:min-w-0 max-tablet:w-full"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t("Search templates…")}
+            ariaLabel={t("Search templates…")}
+            clearLabel={t("Clear")}
+          />
           {onImportTemplate && (
-            <label className="button button--secondary workflow-file-button">
+            <label className="button button--secondary">
               <FileJson2 size={15} aria-hidden="true" />
               <span>{t("Import JSON")}</span>
               <input
                 type="file"
+                className="hidden"
                 accept=".json,application/json"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -98,8 +98,8 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
       </div>
 
       {stagedImageIds.length > 0 && (
-        <div className="surface-toolbar surface-toolbar--accent workflow-staged-banner">
-          <div className="workflow-staged-banner__text">
+        <div className="surface-toolbar surface-toolbar--accent text-sm">
+          <div className="inline-flex items-center gap-2 font-medium">
             <Images size={15} aria-hidden="true" />
             <span>
               {t(
@@ -125,7 +125,7 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
       ) : (
         <>
           {availableTemplates.length > 0 && (
-            <div className="workflow-card-grid">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(264px,1fr))] gap-2.5">
               {availableTemplates.map((template) =>
                 renderTemplateCard(template),
               )}
@@ -134,17 +134,17 @@ export function TemplateStep({ wizard }: { wizard: WorkflowWizardState }) {
 
           {unavailableTemplates.length > 0 && (
             <details
-              className="workflow-unavailable-group"
+              className="workflow-unavailable-group mt-2 border-t border-t-line pt-3"
               open={availableTemplates.length === 0}
             >
-              <summary className="workflow-unavailable-group__summary">
+              <summary className="cursor-pointer text-xs font-medium text-muted mb-3 select-none hover:text-ink">
                 <span>
                   {t("Unavailable templates ({count}) — missing required model", {
                     count: unavailableTemplates.length,
                   })}
                 </span>
               </summary>
-              <div className="workflow-card-grid">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(264px,1fr))] gap-2.5">
                 {unavailableTemplates.map((template) =>
                   renderTemplateCard(template),
                 )}

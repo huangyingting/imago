@@ -1,5 +1,7 @@
-@layer reset, tokens, base, primitives, layout, features;
+@layer reset, theme, tokens, base, primitives, layout, features, utilities;
 
+@import "tailwindcss/theme.css" layer(theme);
+@import "./styles/tokens/tailwind.css";
 @import "./styles/tokens/fonts.css" layer(tokens);
 @import "./styles/tokens/theme.css" layer(tokens);
 @import "./styles/base/reset.css" layer(reset);
@@ -19,6 +21,4 @@
 @import "./styles/features/gallery.css" layer(features);
 @import "./styles/features/lightbox.css" layer(features);
 @import "./styles/features/compare.css" layer(features);
-@import "./styles/features/workflows.css" layer(features);
-@import "./styles/features/edit-redraw.css" layer(features);
-@import "./styles/features/previews.css" layer(features);
+@import "tailwindcss/utilities.css" layer(utilities);

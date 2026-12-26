@@ -122,18 +122,18 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
         ) : listing === null ? (
           <div className="empty-state empty-state--compact">
             <LoaderCircle className="spin" size={18} aria-hidden="true" />
-            <p>{t("Loading trash")}</p>
+            <p className="max-w-[46ch] text-muted">{t("Loading trash")}</p>
           </div>
         ) : entries.length === 0 ? (
           <div className="empty-state empty-state--compact">
             <span className="empty-state__icon">
               <Trash2 size={22} aria-hidden="true" />
             </span>
-            <p>{t("The trash is empty.")}</p>
+            <p className="max-w-[46ch] text-muted">{t("The trash is empty.")}</p>
           </div>
         ) : (
           <>
-            <div className="surface-row surface-row--between trash-dialog__summary">
+            <div className="surface-row surface-row--between text-muted text-xs">
               <span>
                 {t("{count} in trash · {size}", {
                   count: listing.total.toLocaleString(locale),
@@ -151,20 +151,24 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
                 {count === entries.length ? t("Clear") : t("Select all")}
               </button>
             </div>
-            <ul className="trash-grid" aria-label={t("Trashed images")}>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2.5 max-h-[min(52dvh,_480px)] m-0 p-0 overflow-auto list-none" aria-label={t("Trashed images")}>
               {entries.map((entry) => (
                 <li key={entry.id}>
                   <button
                     type="button"
-                    className={`surface-item trash-card ${selected.has(entry.id) ? "is-selected" : ""}`.trim()}
+                    className={`surface-item trash-card grid gap-1 p-1.5 bg-surface-2 text-2xs ${
+                      selected.has(entry.id)
+                        ? "is-selected border-accent bg-surface-2 shadow-[0_0_0_1px_var(--accent)]"
+                        : ""
+                    }`.trim()}
                     aria-pressed={selected.has(entry.id)}
                     onClick={() => toggle(entry.id)}
                     disabled={busy !== null}
                     title={entry.path}
                   >
-                    <img className="media-cover" src={entry.urls.thumbnail} alt="" loading="lazy" decoding="async" />
-                    <span className="u-truncate trash-card__name">{fileName(entry.path)}</span>
-                    <span className="u-truncate trash-card__meta">
+                    <img className="media-cover h-auto aspect-square bg-surface-3 rounded-xs" src={entry.urls.thumbnail} alt="" loading="lazy" decoding="async" />
+                    <span className="u-truncate">{fileName(entry.path)}</span>
+                    <span className="u-truncate text-muted">
                       {t("Deleted {time}", { time: formatRelativeTime(entry.deleted_at, locale) })}
                     </span>
                   </button>
@@ -174,10 +178,10 @@ export function TrashDialog({ onClose, onRestored, onNotify }: TrashDialogProps)
           </>
         )}
         {listing !== null && entries.length > 0 && (
-          <footer className="modal__footer modal__footer--divided trash-dialog__actions">
+          <footer className="modal__footer modal__footer--divided [&_.text-button]:mr-auto [&>.button:first-child]:mr-auto">
             {confirm ? (
               <>
-                <span className="trash-dialog__confirm">
+                <span className="mr-auto text-sm font-semibold">
                   {confirm === "empty"
                     ? t("Delete all {count} forever?", { count: entries.length.toLocaleString(locale) })
                     : t("Delete {count} forever?", { count: count.toLocaleString(locale) })}

@@ -81,21 +81,21 @@ function NotificationCenterComponent({
             // the thing it announces; the button below keeps the keyboard path.
             onClick={act ?? undefined}
           >
-            <span className="notification__icon" aria-hidden="true">
+            <span className="notification__icon size-7 grid place-items-center flex-none rounded-sm" aria-hidden="true">
               <Icon
                 size={17}
                 className={notice.tone === "progress" ? "spin" : undefined}
               />
             </span>
-            <div className="notification__body">
+            <div className="notification__body flex items-baseline gap-2 min-w-0 max-w-[278px] overflow-hidden">
               <p className="notification__message">
-                <span className="notification__title">{notice.title}</span>
+                <span className="notification__title text-sm font-semibold tracking-[-0.01em]">{notice.title}</span>
                 {notice.description && (
                   <>
-                    <span className="notification__separator" aria-hidden="true">
+                    <span className="mx-[0.45em] text-muted" aria-hidden="true">
                       ·
                     </span>
-                    <span className="notification__description">
+                    <span className="notification__description text-muted text-xs">
                       {notice.description}
                     </span>
                   </>
@@ -104,7 +104,7 @@ function NotificationCenterComponent({
               {notice.action && (
                 <button
                   type="button"
-                  className="notification__action"
+                  className="notification__action truncate flex-none max-w-24 p-0 bg-transparent border-0 text-accent text-xs font-semibold cursor-pointer hover:underline"
                   onClick={(event) => {
                     event.stopPropagation();
                     act?.();
@@ -116,7 +116,7 @@ function NotificationCenterComponent({
             </div>
             <button
               type="button"
-              className="icon-button icon-button--quiet notification__close"
+              className="icon-button icon-button--quiet notification__close size-[26px] flex-none"
               onClick={(event) => {
                 event.stopPropagation();
                 onDismiss(notice.id);
@@ -127,7 +127,7 @@ function NotificationCenterComponent({
             </button>
             <span
               key={notice.revision}
-              className="notification__timer"
+              className="notification__timer origin-left absolute left-0 bottom-0 h-0.5 w-full opacity-50"
               aria-hidden="true"
             />
           </article>

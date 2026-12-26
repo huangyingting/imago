@@ -1,7 +1,8 @@
 import type { Translate } from "../../../i18n";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { LoaderCircle, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Modal } from "../../../components/Modal";
+import { Button, ConfirmDialog } from "../../../components/ui";
 import type { ComparisonRun } from "../../../types/api";
 
 interface ComparisonRunDialogsProps {
@@ -47,14 +48,14 @@ export function ComparisonRunDialogs({
           className="comparison-run-dialog"
         >
           <form
-            className="modal__body comparison-run-dialog__body"
+            className="modal__body comparison-run-dialog__body gap-[11px]"
             onSubmit={(event) => {
               event.preventDefault();
               void renameRun();
             }}
           >
-            <label htmlFor="comparison-run-name">{t("Comparison name")}</label>
-            <input
+            <label className="text-muted text-2xs font-semibold" htmlFor="comparison-run-name">{t("Comparison name")}</label>
+            <input className="w-full"
               id="comparison-run-name"
               ref={runNameRef}
               value={runName}
@@ -62,81 +63,50 @@ export function ComparisonRunDialogs({
               onChange={(event) => setRunName(event.target.value)}
             />
             {runActionError && (
-              <p className="field__error">{runActionError}</p>
+              <p className="field__error m-0">{runActionError}</p>
             )}
-            <footer className="modal__footer">
-              <button
-                type="button"
-                className="button button--secondary"
+            <footer className="modal__footer mt-2">
+              <Button
+                variant="secondary"
                 disabled={runBusy}
                 onClick={() => setRunAction(null)}
               >
                 {t("Cancel")}
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                className="button button--primary"
-                disabled={runBusy || !runName.trim()}
-                aria-busy={runBusy}
+                variant="primary"
+                busy={runBusy}
+                disabled={!runName.trim()}
+                icon={<Pencil size={15} aria-hidden="true" />}
               >
-                {runBusy ? (
-                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                ) : (
-                  <Pencil size={15} aria-hidden="true" />
-                )}
                 {t("Rename")}
-              </button>
+              </Button>
             </footer>
           </form>
         </Modal>
       )}
 
       {displayedRun && runAction === "delete" && (
-        <Modal
+        <ConfirmDialog
           title={t("Delete comparison")}
           onClose={() => setRunAction(null)}
-          closeLabel={t("Keep")}
-          closeDisabled={runBusy}
-          size="sm"
+          onConfirm={() => void deleteRun()}
+          cancelLabel={t("Keep")}
+          confirmLabel={t("Delete")}
+          confirmIcon={<Trash2 size={15} aria-hidden="true" />}
+          busy={runBusy}
+          error={runActionError}
           className="comparison-run-dialog"
-          initialFocusRef={deleteRunKeepRef}
+          bodyClassName="comparison-run-dialog__body gap-[11px]"
+          cancelButtonRef={deleteRunKeepRef}
         >
-          <div className="modal__body comparison-run-dialog__body">
-            <p>
-              {t("Delete this comparison and all of its WebP results?")}
-            </p>
-            <strong>{displayedRun.name}</strong>
-            <small>{t("This cannot be undone.")}</small>
-            {runActionError && (
-              <p className="field__error">{runActionError}</p>
-            )}
-            <footer className="modal__footer">
-              <button
-                type="button"
-                className="button button--secondary"
-                disabled={runBusy}
-                onClick={() => setRunAction(null)}
-                ref={deleteRunKeepRef}
-              >
-                {t("Keep")}
-              </button>
-              <button
-                type="button"
-                className="button button--danger"
-                disabled={runBusy}
-                aria-busy={runBusy}
-                onClick={() => void deleteRun()}
-              >
-                {runBusy ? (
-                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                ) : (
-                  <Trash2 size={15} aria-hidden="true" />
-                )}
-                {t("Delete")}
-              </button>
-            </footer>
-          </div>
-        </Modal>
+          <p className="m-0">
+            {t("Delete this comparison and all of its WebP results?")}
+          </p>
+          <strong>{displayedRun.name}</strong>
+          <small className="m-0 text-muted">{t("This cannot be undone.")}</small>
+        </ConfirmDialog>
       )}
     </>
   );

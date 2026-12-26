@@ -42,12 +42,12 @@ export function GallerySelectionBar({
 
   return (
     <div
-      className="surface-dock gallery-selection"
+      className="gallery-selection surface-dock z-[calc(var(--z-chrome)+5)] animate-[browser-panel-up_0.2s_var(--ease-out-expo)] bottom-5 left-[calc(50%_+_var(--rail-w)_/_2)] -translate-x-1/2 max-tablet:left-[50%] max-tablet:bottom-[70px] flex items-center gap-2.5 flex-wrap fixed w-[min(760px,_calc(100vw_-_var(--rail-w)_-_32px))] max-w-[calc(100vw_-_24px)] py-2.5 px-3.5 mb-0 border-accent-line max-tablet:w-[calc(100vw_-_20px)] max-tablet:py-2 max-tablet:px-3"
       role="group"
       aria-label={t("Selection")}
       aria-keyshortcuts="Escape"
     >
-      <span className="gallery-selection__count">
+      <span className="gallery-selection__count text-sm font-semibold">
         {t("{count} selected", {
           count: selectedCount.toLocaleString(locale),
         })}
@@ -72,11 +72,11 @@ export function GallerySelectionBar({
       >
         {t("Clear")}
       </button>
-      <span className="gallery-selection__spacer" />
+      <span className="flex-1" />
       {confirmBulkDelete ? (
         <Fragment key="bulk-delete-confirm">
           <span
-            className="gallery-selection__confirm"
+            className="gallery-selection__confirm text-sm text-ink-soft"
             id={bulkDeleteQuestionId}
           >
             {t("Move {count} to the trash?", {

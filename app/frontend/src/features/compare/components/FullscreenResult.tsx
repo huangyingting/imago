@@ -2,9 +2,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
-  Minus,
-  Plus,
-  RotateCcw,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -14,6 +11,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { Tooltip } from "../../../components/Tooltip";
+import { ZoomHud } from "../../../components/ui";
 import { useDialogFocus, useScrollLock } from "../../../hooks/useOverlay";
 import { useSwipe } from "../../../hooks/useSwipe";
 import {
@@ -531,59 +529,21 @@ export function FullscreenResult({
                 </button>
               );
             })}
-            <div
-              className="media-hud comparison-image-viewer__zoom-hud"
-              data-zoom-hud="true"
-              role="group"
-              aria-label={t("Zoom controls")}
-            >
-              <Tooltip label={t("Zoom out")} placement="top">
-                <button
-                  type="button"
-                  className="media-hud__btn"
-                  aria-label={t("Zoom out")}
-                  onClick={zoomOut}
-                  disabled={scale <= 1.01}
-                >
-                  <Minus size={14} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <span className="media-hud__readout" aria-live="polite">
-                {zoomPercent}%
-              </span>
-              <Tooltip label={t("Zoom in")} placement="top">
-                <button
-                  type="button"
-                  className="media-hud__btn"
-                  aria-label={t("Zoom in")}
-                  onClick={zoomIn}
-                >
-                  <Plus size={14} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <Tooltip label={t("Actual size (1:1)")} placement="top">
-                <button
-                  type="button"
-                  className="media-hud__chip"
-                  aria-label={t("Actual size (1:1)")}
-                  onClick={() => toggleActualSize(undefined, resolveTileRect(null))}
-                >
-                  1:1
-                </button>
-              </Tooltip>
-              {isZoomed && (
-                <Tooltip label={t("Fit to screen")} placement="top">
-                  <button
-                    type="button"
-                    className="media-hud__btn"
-                    aria-label={t("Fit to screen")}
-                    onClick={resetZoom}
-                  >
-                    <RotateCcw size={13} aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              )}
-            </div>
+            <ZoomHud
+              className="comparison-image-viewer__zoom-hud bottom-3.5 left-[50%] -translate-x-1/2 absolute z-6"
+              zoomPercent={`${zoomPercent}%`}
+              isZoomed={isZoomed}
+              canZoomOut={scale > 1.01}
+              onZoomOut={zoomOut}
+              onZoomIn={zoomIn}
+              onActualSize={() => toggleActualSize(undefined, resolveTileRect(null))}
+              onResetZoom={resetZoom}
+              ariaLabel={t("Zoom controls")}
+              zoomOutLabel={t("Zoom out")}
+              zoomInLabel={t("Zoom in")}
+              actualSizeLabel={t("Actual size (1:1)")}
+              resetLabel={t("Fit to screen")}
+            />
             {promptOpen && (
               <section
                 className="comparison-image-viewer__prompt-overlay"
@@ -624,8 +584,8 @@ export function FullscreenResult({
           </div>
           <aside className="comparison-image-viewer__info">
             <header className="comparison-image-viewer__controls">
-              <div className="comparison-image-viewer__title">
-                <span className="comparison-image-viewer__index">
+              <div className="comparison-image-viewer__title [grid-area:title] flex items-center gap-[7px] min-w-0 max-tablet:gap-1.5">
+                <span className="comparison-image-viewer__index flex-none text-muted font-mono text-2xs font-semibold tracking-[0.08em] whitespace-nowrap">
                   {navigationPosition} / {navigationTotal}
                 </span>
                 <h2 id="comparison-image-title" className="u-truncate">
@@ -664,17 +624,17 @@ export function FullscreenResult({
                   </button>
                 </div>
               )}
-              <div className="comparison-image-viewer__controls-actions">
-                <div className="comparison-image-viewer__paging">
+              <div className="comparison-image-viewer__controls-actions [grid-area:actions] flex items-center gap-1">
+                <div className="comparison-image-viewer__paging flex items-center gap-1">
                   {navigationTotal > 1 &&
                     stepButton(
                       "previous",
-                      "comparison-image-viewer__control-step",
+                      "comparison-image-viewer__control-step p-0",
                     )}
                   {navigationTotal > 1 &&
                     stepButton(
                       "next",
-                      "comparison-image-viewer__control-step",
+                      "comparison-image-viewer__control-step p-0",
                     )}
                 </div>
                 <button
@@ -690,32 +650,32 @@ export function FullscreenResult({
             </header>
             <div className="comparison-image-viewer__content">
               <div className="comparison-image-viewer__meta">
-                <span>{String(caseIndex + 1).padStart(2, "0")}</span>
-                <span>{promptLabel(item.prompt, locale)}</span>
+                <span className="overflow-hidden">{String(caseIndex + 1).padStart(2, "0")}</span>
+                <span className="overflow-hidden">{promptLabel(item.prompt, locale)}</span>
                 {item.trigger && !(review.blind && hasBlindOrder(item)) && (
-                  <span>{item.trigger}</span>
+                  <span className="overflow-hidden">{item.trigger}</span>
                 )}
-                <span>
+                <span className="overflow-hidden">
                   {review.blind && hasBlindOrder(item)
                     ? t("Blind comparison")
                     : variantRoleLabel(run, variant, variantIndex, t)}
                 </span>
-                <span>{item.sampler}/{item.scheduler}</span>
-                <span>
+                <span className="overflow-hidden">{item.sampler}/{item.scheduler}</span>
+                <span className="overflow-hidden">
                   {variant.image.width} × {variant.image.height}
                 </span>
               </div>
               {localizedPurpose(item, locale) && (
-                <p className="comparison-image-viewer__purpose">
+                <p className="comparison-image-viewer__purpose m-0 text-ink-soft text-xs leading-[1.4] text-center">
                   <strong>{t("Purpose")}: </strong>
                   {localizedPurpose(item, locale)}
                 </p>
               )}
               {(item.checks ?? item.prompt.checks).length > 0 && (
-                <div className="comparison-image-viewer__checks">
+                <div className="comparison-image-viewer__checks content-start justify-center flex items-center gap-1 flex-wrap text-muted text-2xs">
                   <strong>{t("Checks")}</strong>
                   {(item.checks ?? item.prompt.checks).map((check) => (
-                    <span key={check} className="chip chip--sm">{checkLabel(check, locale)}</span>
+                    <span key={check} className="chip chip--sm py-0.5 px-[5px] bg-surface-2 cursor-default">{checkLabel(check, locale)}</span>
                   ))}
                 </div>
               )}

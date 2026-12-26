@@ -1,7 +1,8 @@
-import { LoaderCircle, Save } from "lucide-react";
+import { Save } from "lucide-react";
 import type { KeyboardEvent, RefObject } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { Button, ConfirmDialog } from "../../../components/ui";
 import type { Recipe } from "../../../types/api";
 import type { ComposerTranslate } from "../text";
 
@@ -67,12 +68,12 @@ export function RecipeDialogs({
           closeLabel={text("Close recipe editor")}
           closeDisabled={state.busy}
           size="sm"
-          className="recipe-switch-modal"
+          className="recipe-switch-modal w-[min(480px,_100%)]"
           initialFocusRef={focus.nameRef}
         >
-          <div className="modal__body recipe-editor-dialog">
-            <label className="field recipe-switch-dialog__field">
-              <span>{text("Recipe name")}</span>
+          <div className="modal__body recipe-editor-dialog gap-3">
+            <label className="field recipe-switch-dialog__field gap-1.5">
+              <span className="text-xs font-semibold">{text("Recipe name")}</span>
               <input
                 id="recipe-name"
                 ref={focus.nameRef}
@@ -86,8 +87,8 @@ export function RecipeDialogs({
                 required
               />
             </label>
-            <label className="field recipe-switch-dialog__field">
-              <span>{text("Description (optional)")}</span>
+            <label className="field recipe-switch-dialog__field gap-1.5">
+              <span className="text-xs font-semibold">{text("Description (optional)")}</span>
               <input
                 id="recipe-description"
                 value={state.description}
@@ -106,75 +107,53 @@ export function RecipeDialogs({
                 {state.error}
               </p>
             )}
-            <div className="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions">
-              <button
-                type="button"
-                className="button button--secondary"
+            <div className="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions max-tablet:grid max-tablet:grid-cols-1">
+              <Button
+                variant="secondary"
                 onClick={actions.closeEditor}
                 disabled={state.busy}
               >
                 {text("Cancel")}
-              </button>
-              <button
-                type="button"
-                className="button button--primary"
-                disabled={state.busy || !state.name.trim()}
-                aria-busy={state.busy}
+              </Button>
+              <Button
+                variant="primary"
+                busy={state.busy}
+                disabled={!state.name.trim()}
+                icon={<Save size={15} aria-hidden="true" />}
                 onClick={actions.saveRecipe}
               >
-                {state.busy ? (
-                  <LoaderCircle className="spin" size={15} aria-hidden="true" />
-                ) : (
-                  <Save size={15} aria-hidden="true" />
-                )}
                 {editorSubmitLabel}
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
       )}
       {state.deletingRecipe && (
-        <Modal
+        <ConfirmDialog
           title={text("Delete recipe")}
           onClose={actions.closeDelete}
+          onConfirm={actions.deleteRecipe}
           closeLabel={text("Close recipe dialog")}
-          closeDisabled={state.busy}
-          size="sm"
-          className="recipe-switch-modal"
-          initialFocusRef={focus.managementCancelRef}
+          cancelLabel={text("Cancel")}
+          confirmLabel={text("Delete")}
+          busy={state.busy}
+          confirmDisabled={!state.ready}
+          className="recipe-switch-modal w-[min(480px,_100%)]"
+          bodyClassName="recipe-switch-dialog gap-3"
+          actionsClassName="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions max-tablet:grid max-tablet:grid-cols-1"
+          cancelButtonRef={focus.managementCancelRef}
         >
-          <div className="modal__body recipe-switch-dialog">
-            <p className="recipe-switch-dialog__message">
-              {text("Delete {name}?", {
-                name: displayName(state.deletingRecipe),
-              })}
-            </p>
-            <p className="recipe-switch-dialog__message">
-              {text(
-                "This removes the saved recipe. Current settings and prompt will stay on the canvas.",
-              )}
-            </p>
-            <div className="surface-row surface-row--wrap surface-row--end recipe-switch-dialog__actions">
-              <button
-                type="button"
-                className="button button--secondary"
-                ref={focus.managementCancelRef}
-                onClick={actions.closeDelete}
-                disabled={state.busy}
-              >
-                {text("Cancel")}
-              </button>
-              <button
-                type="button"
-                className="button button--danger"
-                onClick={actions.deleteRecipe}
-                disabled={state.busy || !state.ready}
-              >
-                {text("Delete")}
-              </button>
-            </div>
-          </div>
-        </Modal>
+          <p className="text-muted text-sm leading-[1.55]">
+            {text("Delete {name}?", {
+              name: displayName(state.deletingRecipe),
+            })}
+          </p>
+          <p className="text-muted text-sm leading-[1.55]">
+            {text(
+              "This removes the saved recipe. Current settings and prompt will stay on the canvas.",
+            )}
+          </p>
+        </ConfirmDialog>
       )}
     </>
   );

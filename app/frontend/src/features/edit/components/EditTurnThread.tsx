@@ -49,10 +49,10 @@ export function EditTurnThread({
   const { t } = useI18n();
 
   return (
-    <div className="edit-thread">
+    <div className="flex flex-1 flex-col gap-2 min-h-0 py-2.5 px-3 overflow-y-auto max-desktop:flex-none max-desktop:min-h-40 max-desktop:max-h-[360px]">
       {turns.length === 0 ? (
-        <div className="edit-thread__welcome">
-          <p>
+        <div className="edit-thread__welcome flex flex-col gap-2.5 p-3 rounded-md border border-dashed border-line-strong bg-surface">
+          <p className="m-0 text-xs text-muted leading-[1.5]">
             {t(
               "Describe how you want to modify this image. Each turn builds on your active version, or you can branch from the original at any time.",
             )}
@@ -62,7 +62,7 @@ export function EditTurnThread({
               <button
                 key={chip.key}
                 type="button"
-                className="chip chip--sm chip--accent chip--mono workflow-token-chip"
+                className="chip chip--sm chip--accent chip--mono min-h-0 py-[3px] px-2 rounded-xs"
                 onClick={() => onPickQuickPrompt(chip.prompt)}
               >
                 {t(chip.key)}
@@ -85,12 +85,14 @@ export function EditTurnThread({
           return (
             <article
               key={turn.id}
-              className={`surface-item edit-turn ${selected ? "is-selected" : ""} is-${turn.state}`}
+              className={`surface-item flex-col gap-1.5 py-[9px] px-[11px] ${
+                selected ? "is-selected bg-surface border-accent-fill shadow-none" : ""
+              } is-${turn.state}`}
               onClick={() => onSelectTurn(turn.id)}
             >
-              <div className="edit-turn__head">
-                <div className="edit-turn__meta-group">
-                  <span className="edit-turn__badge">
+              <div className="flex items-center justify-between gap-1.5 text-2xs text-muted">
+                <div className="flex flex-wrap items-center gap-[5px] min-w-0">
+                  <span className="text-ink font-semibold">
                     {t("Turn #{index}", { index: turn.index })}
                   </span>
                   <span className="edit-turn__origin">
@@ -126,7 +128,7 @@ export function EditTurnThread({
                 </div>
 
                 <div
-                  className="edit-turn__actions"
+                  className="inline-flex flex-none items-center gap-0.5"
                   onClick={(event) => event.stopPropagation()}
                 >
                   {turn.state === "succeeded" && (
@@ -168,7 +170,7 @@ export function EditTurnThread({
                   {confirmDeleteTurnId === turn.id ? (
                     <button
                       type="button"
-                      className="button button--danger button--small edit-turn__delete-confirm"
+                      className="button button--danger button--small h-5.5 py-0 px-[7px] text-2xs"
                       disabled={deletingTurnId === turn.id}
                       onBlur={onCancelDeleteTurn}
                       onClick={() => onConfirmDeleteTurn(turn)}
@@ -191,14 +193,14 @@ export function EditTurnThread({
                 </div>
               </div>
 
-              <p className="edit-turn__instruction">{turn.instruction}</p>
+              <p className="m-0 text-xs text-ink leading-[1.48] whitespace-pre-wrap">{turn.instruction}</p>
 
               {turn.extra_reference_ids.length > 0 && (
                 <div className="surface-row surface-row--wrap surface-row--tight edit-turn__refs">
                   {turn.extra_reference_ids.map((refId, idx) => (
-                    <span key={refId} className="chip chip--sm edit-turn__ref-chip">
+                    <span key={refId} className="chip chip--sm edit-turn__ref-chip pt-0.5 pr-[7px] pb-0.5 pl-[3px] font-mono cursor-default">
                       <img
-                        className="media-cover"
+                        className="media-cover size-5 rounded-full"
                         src={referenceThumbnailUrl(refId)}
                         alt={`ref ${idx + 2}`}
                       />
@@ -209,7 +211,7 @@ export function EditTurnThread({
               )}
 
               {isActiveState(turn.state) ? (
-                <div className="edit-turn__status">
+                <div className="inline-flex items-center gap-1.5 text-xs text-muted">
                   <LoaderCircle
                     size={13}
                     className="spin"

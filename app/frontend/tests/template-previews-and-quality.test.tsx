@@ -29,12 +29,12 @@ describe("TemplatePreviewMedia", () => {
 
     const stage = view.container.querySelector(".workflow-preview") as HTMLDivElement;
     expect(stage).not.toBeNull();
-    expect(stage.classList.contains("workflow-preview--checkerboard")).toBe(true);
+    expect(stage.classList.contains("media-checkerboard")).toBe(true);
 
     // At rest: only the after image is mounted; before is NOT fetched yet.
     expect(view.container.querySelectorAll("img").length).toBe(1);
     expect(
-      view.container.querySelector(".workflow-preview__img--before"),
+      view.container.querySelector('[data-preview-before="true"]'),
     ).toBeNull();
 
     // Hover/focus mounts the before image and renders the wipe divider.
@@ -42,7 +42,7 @@ describe("TemplatePreviewMedia", () => {
       stage.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     });
     expect(
-      view.container.querySelector(".workflow-preview__img--before"),
+      view.container.querySelector('[data-preview-before="true"]'),
     ).not.toBeNull();
     expect(
       view.container.querySelector(".workflow-preview__divider"),
@@ -158,7 +158,7 @@ describe("ImageQualityNotice", () => {
       <ImageQualityNotice quality={blurryTiny} />,
       { locale: "zh-CN" },
     );
-    expect(warnView.container.querySelector(".quality-notice--poor")).not.toBeNull();
+    expect(warnView.container.querySelector(".notice--danger")).not.toBeNull();
     expect(warnView.container.textContent).toContain("图片分辨率过低");
     expect(warnView.container.textContent).toContain("图片偏模糊或失焦");
     warnView.unmount();

@@ -1,51 +1,5 @@
 /* ---------------------------------------------------------- gallery grid */
 
-.gallery-discovery {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
-  flex: 1;
-}
-
-.gallery-discovery__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-  flex-wrap: wrap;
-}
-
-.gallery-header {
-  min-width: 0;
-}
-
-.gallery-density {
-  width: 112px;
-  flex: none;
-}
-
-.gallery-sort {
-  width: 132px;
-  flex: none;
-}
-
-.gallery-view {
-  position: relative;
-}
-
-.gallery-search {
-  min-width: 120px;
-  flex: 1 1 0;
-}
-
-.count-chip {
-  padding: 5px 11px;
-  border: 1px solid var(--line);
-  letter-spacing: 0.08em;
-}
-
 .gallery-grid {
   --tile: 196px;
   --tile-gap: 0px;
@@ -64,8 +18,6 @@
 
 .gallery-card {
   position: relative;
-  display: flex;
-  min-width: 0;
   /* Tiles are square, so an off-screen card can be skipped entirely without
      the grid resizing when it scrolls back in. */
   content-visibility: auto;
@@ -76,28 +28,21 @@
   overflow-anchor: none;
 }
 
+.gallery-grid--loading {
+  pointer-events: none;
+}
+
 .gallery-grid--windowed .gallery-card {
   aspect-ratio: 1;
 }
 
 .gallery-grid--justified {
   display: flex;
-  flex-direction: column;
   gap: 6px;
   overflow-anchor: none;
 }
 
-.gallery-justified__row {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  min-width: 0;
-}
-
 .gallery-card--justified {
-  flex: none;
-  border-radius: var(--radius-xs);
-  overflow: hidden;
   content-visibility: visible;
   contain-intrinsic-size: auto;
 }
@@ -109,45 +54,10 @@
   aspect-ratio: auto;
 }
 
-.gallery-grid__space {
-  grid-column: 1 / -1;
-  height: var(--gallery-space, 0px);
-  pointer-events: none;
-}
-
-.gallery-grid__placeholder {
-  aspect-ratio: 1;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.gallery-card__button {
-  display: block;
-  width: 100%;
-  padding: 0;
-  background: var(--surface-3);
-  border: 0;
-  border-radius: 0;
-  overflow: hidden;
-  text-align: left;
-  cursor: pointer;
-}
-
-.gallery-card__button:focus-visible {
-  position: relative;
-  z-index: 1;
+.gallery-card__button:focus-visible,
+.gallery-card.is-selected .gallery-card__button {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-}
-
-/* Tiles wait on lazy thumbnails, so the placeholder follows the theme
-   surface instead of punching a dark hole into the grid. */
-.gallery-card__image {
-  position: relative;
-  display: block;
-  aspect-ratio: 1;
-  background: var(--surface-3);
-  overflow: hidden;
 }
 
 .gallery-card__image img {
@@ -158,12 +68,6 @@
   transform: scale(1.04);
 }
 
-.gallery-card.is-selected .gallery-card__button {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-/* The origin badge already owns the top-left corner of a tile. */
 /* The heart sits outside the tile button: a button inside a button is
    invalid markup and swallows the activation. */
 .gallery-card__favorite {
@@ -182,39 +86,11 @@
   transform: scale(0.88);
 }
 
-.gallery-card:hover .gallery-card__favorite,
-.gallery-card__favorite:focus-visible,
-.gallery-card__favorite.is-on {
-  opacity: 1;
-}
-
-.icon-button.is-favorite {
-  color: var(--hot);
-}
-
-.icon-button.is-favorite svg {
-  fill: currentColor;
-}
-
 .gallery-card__check {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 2;
-  width: 24px;
-  height: 24px;
   border-width: 1.5px;
   border-color: var(--media-line-strong);
-  border-radius: var(--radius-sm);
   color: var(--accent-contrast);
   opacity: 0;
-}
-
-.gallery-card:hover .gallery-card__check,
-.gallery-card:focus-within .gallery-card__check,
-.gallery-card__check.is-visible,
-.gallery-card__check.is-on {
-  opacity: 1;
 }
 
 .gallery-card__check:hover {
@@ -228,66 +104,34 @@
 }
 
 .gallery-card__quick {
-  position: absolute;
-  right: 40px;
-  bottom: 8px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   opacity: 0;
   transition: opacity 0.16s var(--ease);
 }
 
+.gallery-card:hover .gallery-card__favorite,
+.gallery-card__favorite:focus-visible,
+.gallery-card__favorite.is-on,
+.gallery-card:hover .gallery-card__check,
+.gallery-card:focus-within .gallery-card__check,
+.gallery-card__check.is-visible,
+.gallery-card__check.is-on,
 .gallery-card:hover .gallery-card__quick,
 .gallery-card:focus-within .gallery-card__quick {
   opacity: 1;
 }
 
-.gallery-card__action-btn {
-  border-color: transparent;
+.icon-button.is-favorite {
+  color: var(--hot);
 }
 
-.gallery-selection {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  position: fixed;
-  bottom: 20px;
-  left: calc(50% + var(--rail-w) / 2);
-  transform: translateX(-50%);
-  z-index: calc(var(--z-chrome) + 5);
-  width: min(760px, calc(100vw - var(--rail-w) - 32px));
-  max-width: calc(100vw - 24px);
-  padding: 10px 14px;
-  margin-bottom: 0;
-  border-color: var(--accent-line);
-  animation: browser-panel-up 0.2s var(--ease-out-expo);
-}
-
-.gallery-selection__count {
-  font-size: var(--step-2);
-  font-weight: var(--weight-semibold);
-}
-
-.gallery-selection__confirm {
-  font-size: var(--step-2);
-  color: var(--ink-soft);
-}
-
-.gallery-selection__spacer {
-  flex: 1;
+.icon-button.is-favorite svg {
+  fill: currentColor;
 }
 
 .gallery-card__meta {
-  position: absolute;
   inset: auto 0 0;
-  display: grid;
-  gap: 2px;
   padding: 26px 104px 10px 11px;
   background: linear-gradient(transparent, var(--media-overlay-strong));
-  color: var(--media-ink);
   opacity: 0;
   transform: translateY(6px);
   transition: opacity 0.2s var(--ease), transform 0.2s var(--ease);
@@ -297,24 +141,6 @@
 .gallery-card__button:focus-visible .gallery-card__meta {
   opacity: 1;
   transform: none;
-}
-
-.gallery-card__meta strong {
-  font-size: var(--step-1);
-  font-weight: var(--weight-semibold);
-  letter-spacing: -0.01em;
-}
-
-.gallery-card__meta > span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--media-muted);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
 }
 
 .gallery-grid[data-density="compact"] .gallery-card__meta {
@@ -340,25 +166,6 @@
   }
 }
 
-.gallery-card--skeleton {
-  aspect-ratio: 1;
-  border-radius: 0;
-  animation: none;
-}
-
-.gallery-grid--loading {
-  pointer-events: none;
-}
-
-.origin-badge {
-  position: absolute;
-  top: 9px;
-  left: 9px;
-  border: 0;
-  background: color-mix(in srgb, var(--mat) 72%, transparent);
-  letter-spacing: 0.12em;
-}
-
 @media (max-width: 1180px) {
   .gallery-grid {
     --tile: 186px;
@@ -374,38 +181,12 @@
 }
 
 @media (max-width: 760px) {
-  .gallery-selection {
-    left: 50%;
-    bottom: 70px;
-    width: calc(100vw - 20px);
-    padding: 8px 12px;
-  }
-
   .gallery-grid {
     --tile: 150px;
   }
 
   .gallery-grid[data-density="roomy"] {
     --tile: 240px;
-  }
-
-  .gallery-discovery {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 6px;
-    width: 100%;
-    flex: none;
-  }
-
-  .gallery-search {
-    width: 100%;
-    flex-basis: auto;
-  }
-
-  .gallery-discovery__actions {
-    width: 100%;
-    gap: 6px;
-    flex-wrap: wrap;
   }
 }
 
@@ -425,89 +206,4 @@
     width: 44px;
     height: 44px;
   }
-}
-
-.origin-badge--job {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-
-.origin-badge--idle {
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.gallery-sentinel {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 46px;
-  padding: 4px 0;
-}
-
-.gallery-sentinel__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  letter-spacing: 0.14em;
-  animation: fade 0.2s var(--ease);
-}
-
-.gallery-sentinel__status--end {
-  opacity: 0.6;
-}
-
-
-/* Trash dialog: a selectable grid of deleted images with restore and purge.
-   The modal, footer and empty-state primitives carry the frame. */
-.trash-dialog__summary {
-  color: var(--muted);
-  font-size: var(--step-1);
-}
-
-.trash-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 10px;
-  max-height: min(52dvh, 480px);
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-}
-
-.trash-card {
-  display: grid;
-  gap: 4px;
-  padding: 6px;
-  font-size: var(--step-0);
-  background: var(--surface-2);
-}
-
-.trash-card img {
-  height: auto;
-  aspect-ratio: 1;
-  background: var(--surface-3);
-  border-radius: var(--radius-xs);
-}
-
-.trash-card.is-selected {
-  border-color: var(--accent);
-  background: var(--surface-2);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
-.trash-card__meta {
-  color: var(--muted);
-}
-
-.trash-dialog__actions .text-button,
-.trash-dialog__actions > .button:first-child {
-  margin-right: auto;
-}
-
-.trash-dialog__confirm {
-  margin-right: auto;
-  font-size: var(--step-2);
-  font-weight: var(--weight-semibold);
 }

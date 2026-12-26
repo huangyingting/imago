@@ -368,7 +368,7 @@ export function QueuePanel({
 
   return (
     <div className="queue-panel" onKeyDown={handlePanelKeyDown}>
-      <div className="queue-panel__toolbar">
+      <div className="queue-panel__controls flex items-center gap-2 min-w-0 sticky -top-2.5 z-2 pt-1 px-0 pb-2 -mt-1 bg-[linear-gradient(180deg,var(--panel-surface)_78%,transparent)]">
         <SegmentedControl
           options={FILTERS.map((option) => ({
             id: option.id,
@@ -405,11 +405,11 @@ export function QueuePanel({
       </div>
 
       {counts.queued > 0 && (
-        <div className="queue-panel__backlog">
+        <div className="queue-panel__backlog flex items-center gap-2 flex-wrap min-w-0 py-2 px-2.5 bg-[color-mix(in_srgb,var(--surface-2)_70%,transparent)] border border-line rounded-sm">
           {confirmClear ? (
             <>
               <span
-                className="queue-panel__backlog-text"
+                className="queue-panel__backlog-text flex-1 min-w-0 text-sm text-ink-soft"
                 id={clearQuestionId}
               >
                 {t(
@@ -447,7 +447,7 @@ export function QueuePanel({
             </>
           ) : (
             <>
-              <span className="queue-panel__backlog-text">
+              <span className="queue-panel__backlog-text flex-1 min-w-0 text-sm text-ink-soft">
                 {t(
                   counts.queued === 1
                     ? "{count} job is waiting to render."
@@ -493,7 +493,7 @@ export function QueuePanel({
       {polling.loading && jobs.length === 0 ? (
         <ul className="job-rows" aria-label={t("Loading jobs")}>
           {Array.from({ length: 4 }, (_, index) => (
-            <li className="job-row job-row--skeleton" key={index}>
+            <li className="job-row py-[13px] px-3 before:hidden" key={index}>
               <div className="skeleton skeleton--line" />
             </li>
           ))}

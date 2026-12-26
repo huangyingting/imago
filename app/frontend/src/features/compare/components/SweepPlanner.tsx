@@ -8,7 +8,7 @@ import type {
 } from "../../../types/api";
 import { categoryLabel, formatStrength, promptLabel, promptPeopleLabel, targetLabel } from "../domain";
 import { ConfigurationEditor } from "./ConfigurationEditor";
-import { HelpTip } from "./HelpTip";
+import { HelpTip } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface SweepPlannerProps {
@@ -69,11 +69,11 @@ export function SweepPlanner({
   } = planner;
   return (
     <>
-      <section className="surface-card surface-card--compact comparison-workflow-section">
-        <header>
-          <span>
-            <b>1</b>
-            <strong>{t("Build the fixed configuration")}</strong>
+      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
+        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">1</b>
+            <strong className="text-ink text-xs">{t("Build the fixed configuration")}</strong>
           </span>
         </header>
         <ConfigurationEditor
@@ -92,7 +92,7 @@ export function SweepPlanner({
           onModelChange={selectBaseModel}
           onLorasChange={setBaseLoras}
         />
-        <div className="field comparison-sweep-target">
+        <div className="field pt-0.5 border-t border-t-line">
           <div className="field__label-row">
             <label htmlFor="comparison-sweep-lora">
               {t("Swept LoRA")}
@@ -163,11 +163,11 @@ export function SweepPlanner({
           </p>
         )}
       </section>
-      <section className="surface-card surface-card--compact comparison-workflow-section">
-        <header>
-          <span>
-            <b>2</b>
-            <strong>{t("Choose one prompt")}</strong>
+      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
+        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">2</b>
+            <strong className="text-ink text-xs">{t("Choose one prompt")}</strong>
           </span>
         </header>
         <SegmentedControl
@@ -222,8 +222,8 @@ export function SweepPlanner({
               </p>
             )}
             {sweepRequiredConcepts.length > 0 && (
-              <div className="comparison-required-concepts">
-                <strong>{t("Required prompt concepts")}</strong>
+              <div className="grid gap-0.5 min-w-0 py-1.5 px-[7px] text-muted bg-accent-soft border border-accent-line rounded-xs text-2xs leading-[1.35] wrap-anywhere">
+                <strong className="text-ink-soft">{t("Required prompt concepts")}</strong>
                 <span>{sweepRequiredConcepts.join(" · ")}</span>
               </div>
             )}
@@ -233,7 +233,7 @@ export function SweepPlanner({
             <label htmlFor="comparison-sweep-prompt">
               {t("Custom prompt")}
             </label>
-            <textarea
+            <textarea className="w-full min-w-0 resize-y"
               id="comparison-sweep-prompt"
               rows={4}
               maxLength={2_000}
@@ -242,19 +242,19 @@ export function SweepPlanner({
               placeholder={t("Describe the single scene to repeat at every strength.")}
             />
             {sweepRequiredConcepts.length > 0 && (
-              <div className="comparison-required-concepts">
-                <strong>{t("Added to the effective prompt")}</strong>
+              <div className="grid gap-0.5 min-w-0 py-1.5 px-[7px] text-muted bg-accent-soft border border-accent-line rounded-xs text-2xs leading-[1.35] wrap-anywhere">
+                <strong className="text-ink-soft">{t("Added to the effective prompt")}</strong>
                 <span>{sweepRequiredConcepts.join(" · ")}</span>
               </div>
             )}
           </div>
         )}
       </section>
-      <section className="surface-card surface-card--compact comparison-workflow-section">
-        <header>
-          <span>
-            <b>3</b>
-            <strong>
+      <section className="surface-card surface-card--compact grid gap-2 min-w-0 p-2 bg-surface-2 rounded-sm">
+        <header className="flex items-center justify-between gap-[7px] min-w-0 text-muted text-2xs">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <b className="grid flex-[0_0_20px] size-5 place-items-center text-accent bg-accent-soft border border-accent-line rounded-full font-mono text-2xs">3</b>
+            <strong className="text-ink text-xs">
               {sweepMode === "strength"
                 ? t("Set the strength schedule")
                 : t("Set trigger isolation")}
@@ -267,16 +267,16 @@ export function SweepPlanner({
         </header>
         {sweepMode === "strength" ? (
           <>
-            <div className="comparison-sweep-grid">
+            <div className="comparison-sweep-grid grid grid-cols-2 gap-1.5">
               {[
                 ["start", t("Start"), sweepStart, setSweepStart],
                 ["end", t("End"), sweepEnd, setSweepEnd],
                 ["step", t("Step"), sweepStep, setSweepStep],
                 ["batches", t("Seed batches"), sweepBatches, setSweepBatches],
               ].map(([id, label, value, setter]) => (
-                <label key={id as string}>
+                <label className="grid gap-[3px] min-w-0 text-muted text-2xs" key={id as string}>
                   <span>{label as string}</span>
-                  <input
+                  <input className="w-full min-w-0 min-h-[31px] py-[5px] px-[7px] text-center"
                     type="number"
                     min={id === "batches" ? 1 : undefined}
                     max={
@@ -296,11 +296,11 @@ export function SweepPlanner({
               ))}
             </div>
             <div
-              className="comparison-sweep-schedule"
+              className="comparison-sweep-schedule flex flex-wrap gap-1 min-w-0"
               aria-label={t("Strength schedule")}
             >
               {sweepStrengths.map((strength) => (
-                <span key={strength} className="badge badge--neutral badge--mono">
+                <span key={strength} className="badge badge--neutral badge--mono py-[3px] px-1.5 bg-surface first:text-muted first:border-dashed">
                   {strength === 0
                     ? t("Off · 0")
                     : formatStrength(strength, locale)}
@@ -309,10 +309,10 @@ export function SweepPlanner({
             </div>
           </>
         ) : (
-          <div className="comparison-trigger-grid">
-            <label>
+          <div className="grid gap-1.5">
+            <label className="grid grid-cols-[minmax(0,1fr)_58px] items-center gap-2 min-w-0 text-muted text-2xs">
               <span>{t("Trigger strength")}</span>
-              <input
+              <input className="w-full min-w-0 text-center"
                 type="number"
                 min={sweepTarget?.min_strength}
                 max={sweepTarget?.max_strength}
@@ -323,7 +323,7 @@ export function SweepPlanner({
                 }
               />
             </label>
-            <label>
+            <label className="grid grid-cols-[minmax(0,1fr)] items-center gap-2 min-w-0 text-muted text-2xs">
               <span>{t("Trigger word")}</span>
               <Select
                 id="comparison-trigger-word"
@@ -337,9 +337,9 @@ export function SweepPlanner({
                 }))}
               />
             </label>
-            <label>
+            <label className="grid grid-cols-[minmax(0,1fr)_58px] items-center gap-2 min-w-0 text-muted text-2xs">
               <span>{t("Seed batches")}</span>
-              <input
+              <input className="w-full min-w-0 text-center"
                 type="number"
                 min={1}
                 max={options?.limits.max_sweep_batches}

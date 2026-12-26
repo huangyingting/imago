@@ -135,9 +135,16 @@ describe("frontend architecture boundaries", () => {
   });
 
   it("keeps CSS custom properties and keyframes free of dead definitions", () => {
-    const allCss = cssFiles
+    const nonBridgeCssFiles = cssFiles.filter(
+      (file) => toPosix(relative(SRC_ROOT, file)) !== "styles/tokens/tailwind.css",
+    );
+    const allCss = nonBridgeCssFiles
       .map((file) => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))
       .join("\n");
+    const bridgeCss = readFileSync(
+      resolve(SRC_ROOT, "styles/tokens/tailwind.css"),
+      "utf8",
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
     const allTs = tsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
 
     const definedVars = new Set<string>();
@@ -145,7 +152,7 @@ describe("frontend architecture boundaries", () => {
       definedVars.add(match[1]);
     }
     const usedVars = new Set<string>();
-    for (const match of allCss.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
+    for (const match of `${allCss}\n${bridgeCss}`.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)/g)) {
       usedVars.add(match[1]);
     }
     const unusedVars = [...definedVars]
@@ -173,7 +180,7 @@ describe("frontend architecture boundaries", () => {
   it("declares CSS @layer order and maps every styles.css import to its layer", () => {
     const entry = readFileSync(resolve(SRC_ROOT, "styles.css"), "utf8");
     const layerOrder =
-      "@layer reset, tokens, base, primitives, layout, features;";
+      "@layer reset, theme, tokens, base, primitives, layout, features, utilities;";
     const orderIdx = entry.indexOf(layerOrder);
     expect(orderIdx).toBeGreaterThanOrEqual(0);
 
@@ -181,6 +188,8 @@ describe("frontend architecture boundaries", () => {
     expect(imports.length).toBeGreaterThan(0);
 
     const expectedLayer = (specifier: string): string | null => {
+      if (specifier === "tailwindcss/theme.css") return "theme";
+      if (specifier === "tailwindcss/utilities.css") return "utilities";
       if (specifier === "./styles/base/reset.css") return "reset";
       if (specifier.startsWith("./styles/tokens/")) return "tokens";
       if (specifier.startsWith("./styles/base/")) return "base";
@@ -195,6 +204,12 @@ describe("frontend architecture boundaries", () => {
       const [full, specifier, tail] = match;
       if ((match.index ?? 0) < orderIdx) {
         violations.push(`import before @layer order: ${full}`);
+      }
+      if (specifier === "./styles/tokens/tailwind.css") {
+        if (tail.trim() !== "") {
+          violations.push(`${specifier} must be a top-level import (no layer wrapper)`);
+        }
+        continue;
       }
       const expected = expectedLayer(specifier);
       if (!expected || tail.trim() !== `layer(${expected})`) {
@@ -304,8 +319,51 @@ describe("frontend architecture boundaries", () => {
     expect(violations).toEqual([]);
   });
 
+  it("locks Tailwind CSS v4 utilities to design tokens, forbids self-referencing CSS vars, and orders responsive variants", () => {
+    const tailwindBridge = readFileSync(
+      resolve(SRC_ROOT, "styles/tokens/tailwind.css"),
+      "utf8",
+    );
+
+    // 1. Token-lock: all raw Tailwind palette/scale namespaces must be reset to initial.
+    const themeBlock = tailwindBridge.match(/@theme\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+    for (const resetToken of [
+      "--color-*: initial;",
+      "--text-*: initial;",
+      "--radius-*: initial;",
+      "--shadow-*: initial;",
+      "--font-*: initial;",
+      "--breakpoint-*: initial;",
+    ]) {
+      expect(themeBlock).toContain(resetToken);
+    }
+
+    // 2. Breakpoint variant cascade order: desktop (1180) -> tablet (760) -> mobile (480).
+    const desktopIdx = tailwindBridge.indexOf("@custom-variant max-desktop (@media (max-width: 1180px));");
+    const tabletIdx = tailwindBridge.indexOf("@custom-variant max-tablet (@media (max-width: 760px));");
+    const mobileIdx = tailwindBridge.indexOf("@custom-variant max-mobile (@media (max-width: 480px));");
+    expect(desktopIdx).toBeGreaterThanOrEqual(0);
+    expect(tabletIdx).toBeGreaterThan(desktopIdx);
+    expect(mobileIdx).toBeGreaterThan(tabletIdx);
+
+    // 3. Zero self-referencing CSS custom properties (--foo: ... var(--foo) ...).
+    const selfRefs: string[] = [];
+    for (const file of cssFiles) {
+      const rel = toPosix(relative(SRC_ROOT, file));
+      const body = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const match of body.matchAll(/(?:^|[\s{;])(--[a-zA-Z0-9_-]+)\s*:\s*([^;{}]+);/gm)) {
+        const [, prop, value] = match;
+        if (new RegExp(`var\\(\\s*${prop}(?=[\\s,)])`).test(value)) {
+          selfRefs.push(`${rel}: ${prop}: ${value.trim()}`);
+        }
+      }
+    }
+    expect(selfRefs).toEqual([]);
+  });
+
   it("ensures every exported UI primitive and CSS primitive family is actively used", () => {
     const uiIndex = readFileSync(resolve(SRC_ROOT, "components/ui/index.ts"), "utf8");
+    const sharedBarrel = readFileSync(resolve(SRC_ROOT, "ui/index.ts"), "utf8");
     const exportedComponents: string[] = [];
     for (const match of uiIndex.matchAll(/export\s*\{([^}]+)\}/g)) {
       for (const part of match[1].split(",")) {
@@ -318,6 +376,13 @@ describe("frontend architecture boundaries", () => {
       }
     }
     expect(exportedComponents.length).toBeGreaterThan(0);
+
+    if (!sharedBarrel.includes('export * from "../components/ui"')) {
+      const missingFromSharedBarrel = exportedComponents.filter(
+        (name) => !new RegExp(`\\b${name}\\b`).test(sharedBarrel),
+      );
+      expect(missingFromSharedBarrel).toEqual([]);
+    }
 
     const appTs = tsFiles
       .filter((file) => {

@@ -14,8 +14,6 @@ import {
   MessageSquareText,
   MessagesSquare,
   Minimize,
-  Minus,
-  Plus,
   ScanFace,
   Scissors,
   Sparkles,
@@ -32,6 +30,7 @@ import type {
 
 import { LightboxFilmstrip } from "../../components/LightboxFilmstrip";
 import { Tooltip } from "../../components/Tooltip";
+import { ZoomHud } from "../../components/ui";
 import { serviceLabel, useI18n } from "../../i18n";
 import { fileName, formatBytes } from "../../lib/format";
 import type { ImageRecord, StudioWorkflowDefinition } from "../../types/api";
@@ -158,11 +157,11 @@ export function LightboxStageHud({
     <>
       {/* Right-edge slim vertical HUD on desktop (compact top-right bar on mobile) */}
       <div
-        className="image-detail__stage-hud"
+        className="image-detail__stage-hud absolute z-7 flex"
         data-lightbox-hud="true"
       >
         <div
-          className="image-detail__stage-close"
+          className="image-detail__stage-close pointer-events-auto flex-none"
           onPointerEnter={clearIdleTimer}
           onPointerLeave={scheduleIdle}
         >
@@ -170,7 +169,7 @@ export function LightboxStageHud({
             <button
               ref={closeButtonRef}
               type="button"
-              className="media-btn media-btn--md image-detail__stage-btn image-detail__stage-btn--close"
+              className="media-btn media-btn--md image-detail__stage-btn shadow-media image-detail__stage-btn--close"
               onClick={onClose}
               disabled={deleting}
               aria-label={t("Close image detail")}
@@ -181,7 +180,7 @@ export function LightboxStageHud({
         </div>
 
         <div
-          className="media-panel image-detail__stage-rail"
+          className="media-panel image-detail__stage-rail hover:border-media-line-strong focus-within:border-media-line-strong flex items-center rounded-full"
           role="toolbar"
           aria-label={t("Image actions")}
           onPointerEnter={clearIdleTimer}
@@ -193,7 +192,7 @@ export function LightboxStageHud({
           >
             <button
               type="button"
-              className={`image-detail__rail-btn image-detail__info-toggle ${
+              className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default image-detail__info-toggle ${
                 infoOpen ? "is-active" : ""
               }`.trim()}
               onClick={onToggleInfo}
@@ -212,7 +211,7 @@ export function LightboxStageHud({
             >
               <button
                 type="button"
-                className={`image-detail__rail-btn ${
+                className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default ${
                   isFullscreen ? "is-active" : ""
                 }`.trim()}
                 onClick={onToggleFullscreen}
@@ -230,7 +229,7 @@ export function LightboxStageHud({
             </Tooltip>
           )}
 
-          <span className="image-detail__rail-sep" aria-hidden="true" />
+          <span className="image-detail__rail-sep bg-media-line" aria-hidden="true" />
 
           {onToggleFavorite && (
             <Tooltip
@@ -241,7 +240,7 @@ export function LightboxStageHud({
             >
               <button
                 type="button"
-                className={`image-detail__rail-btn ${
+                className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default ${
                   image.favorite ? "is-favorite" : ""
                 }`.trim()}
                 onClick={() => onToggleFavorite(image)}
@@ -262,7 +261,7 @@ export function LightboxStageHud({
 
           <Tooltip label={t("Download original")} placement={hudTooltipPlacement}>
             <a
-              className="image-detail__rail-btn"
+              className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
               href={image.urls.image}
               download={fileName(image.path)}
               aria-label={t("Download original")}
@@ -275,7 +274,7 @@ export function LightboxStageHud({
             <Tooltip label={t("Delete image")} placement={hudTooltipPlacement}>
               <button
                 type="button"
-                className="image-detail__rail-btn image-detail__rail-btn--danger"
+                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default image-detail__rail-btn--danger"
                 onClick={onRequestDelete}
                 disabled={deleting}
                 aria-label={t("Delete image")}
@@ -287,14 +286,14 @@ export function LightboxStageHud({
           )}
 
           {hasCreativeRailGroup && (
-            <span className="image-detail__rail-sep" aria-hidden="true" />
+            <span className="image-detail__rail-sep bg-media-line" aria-hidden="true" />
           )}
 
           {!isMobile && onOpenChatEdit && (
             <Tooltip label={t("Chat edit")} placement={hudTooltipPlacement}>
               <button
                 type="button"
-                className="image-detail__rail-btn"
+                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
                 onClick={onOpenChatEdit}
                 aria-label={t("Chat edit")}
               >
@@ -307,7 +306,7 @@ export function LightboxStageHud({
             <Tooltip label={t("Remix in Studio")} placement={hudTooltipPlacement}>
               <button
                 type="button"
-                className="image-detail__rail-btn"
+                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
                 onClick={onRemix}
                 aria-label={t("Remix in Studio")}
               >
@@ -320,7 +319,7 @@ export function LightboxStageHud({
             <Tooltip label={t("Region redraw")} placement={hudTooltipPlacement}>
               <button
                 type="button"
-                className="image-detail__rail-btn"
+                className="image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default"
                 onClick={onOpenRedraw}
                 aria-label={t("Region redraw")}
               >
@@ -332,14 +331,14 @@ export function LightboxStageHud({
           {hasMoreItems && (
             <div
               ref={moreContainerRef}
-              className="image-detail__more"
+              className="relative inline-flex"
               onBlur={onMoreBlur}
             >
               <Tooltip label={t("More actions")} placement={hudTooltipPlacement}>
                 <button
                   ref={moreTriggerRef}
                   type="button"
-                  className={`image-detail__rail-btn ${
+                  className={`image-detail__rail-btn not-disabled:active:scale-92 inline-flex items-center justify-center p-0 rounded-full no-underline cursor-pointer disabled:opacity-[0.36] disabled:cursor-default ${
                     moreMenuOpen ? "is-active" : ""
                   }`.trim()}
                   onClick={() => onSetMoreMenuOpen((open) => !open)}
@@ -353,7 +352,7 @@ export function LightboxStageHud({
               </Tooltip>
               {moreMenuOpen && (
                 <div
-                  className="popover-menu popover-menu--media image-detail__more-menu"
+                  className="popover-menu popover-menu--media image-detail__more-menu absolute min-w-[196px]"
                   role="menu"
                   aria-label={t("More actions")}
                 >
@@ -361,7 +360,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-menu__item image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onOpenChatEdit();
@@ -375,7 +374,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-menu__item image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onRemix();
@@ -389,7 +388,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-menu__item image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onOpenRedraw();
@@ -407,7 +406,7 @@ export function LightboxStageHud({
                           key={workflow.id}
                           type="button"
                           role="menuitem"
-                          className="popover-menu__item image-detail__more-item"
+                          className="popover-menu__item image-detail__more-item whitespace-nowrap"
                           disabled={sendingEdit !== null}
                           aria-busy={sendingEdit === workflow.id}
                           onClick={() => {
@@ -434,7 +433,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-menu__item image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onSendToWorkflow();
@@ -448,7 +447,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-menu__item image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
                       disabled={describing}
                       aria-busy={describing}
                       onClick={() => {
@@ -472,7 +471,7 @@ export function LightboxStageHud({
                     <button
                       type="button"
                       role="menuitem"
-                      className="popover-menu__item image-detail__more-item"
+                      className="popover-menu__item image-detail__more-item whitespace-nowrap"
                       onClick={() => {
                         onSetMoreMenuOpen(false);
                         onToggleFullscreen();
@@ -499,7 +498,7 @@ export function LightboxStageHud({
                       <button
                         type="button"
                         role="menuitem"
-                        className="popover-menu__item popover-menu__item--danger image-detail__more-item"
+                        className="popover-menu__item popover-menu__item--danger image-detail__more-item whitespace-nowrap"
                         disabled={deleting}
                         onClick={() => {
                           onSetMoreMenuOpen(false);
@@ -520,7 +519,7 @@ export function LightboxStageHud({
 
       {/* Bottom unified floating dock: navigation + zoom + opt-in original + optional filmstrip */}
       <div
-        className="image-detail__stage-bottom"
+        className="image-detail__stage-bottom pointer-events-none left-3 right-3 bottom-[max(12px,_env(safe-area-inset-bottom))] absolute z-6 flex flex-col items-center gap-2"
         data-lightbox-hud="true"
       >
         {draftPromote && (
@@ -531,185 +530,149 @@ export function LightboxStageHud({
             {draftPromote}
           </div>
         )}
-        <div
-          className="media-hud lightbox-zoom-bar"
+        <ZoomHud
+          className="lightbox-zoom-bar pointer-events-auto"
           role="toolbar"
-          aria-label={t("Zoom controls")}
+          dataZoomHud={false}
+          readoutMode="toggle"
+          readoutClassName="lightbox-zoom-bar__readout"
+          zoomPercent={zoomPercent}
+          isZoomed={isZoomed}
+          actualSizeActive={isActualSize}
+          actualSizeClassName="max-mobile:hidden"
+          shortcuts
+          ariaLabel={t("Zoom controls")}
+          zoomOutLabel={t("Zoom out")}
+          zoomInLabel={t("Zoom in")}
+          actualSizeLabel={t("Actual size (1:1)")}
+          resetLabel={t("Reset zoom")}
+          fitLabel={t("Fit")}
+          onZoomOut={zoomOut}
+          onZoomIn={zoomIn}
+          onActualSize={() => toggleActualSize()}
+          onResetZoom={resetZoom}
           onPointerEnter={clearIdleTimer}
           onPointerLeave={scheduleIdle}
-        >
-          {hasNavigation && (
-            <>
-              <Tooltip label={t("Previous image")} placement="top">
-                <button
-                  type="button"
-                  className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--prev"
-                  onClick={onPrevious ?? undefined}
-                  disabled={!onPrevious}
-                  aria-label={t("Previous image")}
-                  aria-keyshortcuts="ArrowLeft"
-                >
-                  <ChevronLeft size={15} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              {position !== undefined && total !== undefined && total > 0 && (
-                <span className="lightbox-zoom-bar__counter image-detail__stage-counter">
-                  {position} / {total}
-                </span>
-              )}
-              <Tooltip label={t("Next image")} placement="top">
-                <button
-                  type="button"
-                  className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--next"
-                  onClick={onNext ?? undefined}
-                  disabled={!onNext}
-                  aria-label={t("Next image")}
-                  aria-keyshortcuts="ArrowRight"
-                >
-                  <ChevronRight size={15} aria-hidden="true" />
-                </button>
-              </Tooltip>
-              <span className="media-hud__sep" aria-hidden="true" />
-            </>
-          )}
-
-          <Tooltip label={t("Zoom out")} placement="top">
-            <button
-              type="button"
-              className="media-hud__btn"
-              onClick={zoomOut}
-              disabled={!isZoomed}
-              aria-label={t("Zoom out")}
-              aria-keyshortcuts="-"
-            >
-              <Minus size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
-
-          <Tooltip
-            label={isZoomed ? t("Reset zoom") : t("Actual size (1:1)")}
-            placement="top"
-          >
-            <button
-              type="button"
-              className={`media-hud__readout lightbox-zoom-bar__readout ${
-                isZoomed ? "is-active" : ""
-              }`.trim()}
-              onClick={() => (isZoomed ? resetZoom() : toggleActualSize())}
-              aria-label={isZoomed ? t("Reset zoom") : t("Actual size (1:1)")}
-              aria-keyshortcuts="0"
-            >
-              {isZoomed ? zoomPercent : t("Fit")}
-            </button>
-          </Tooltip>
-
-          <Tooltip label={t("Zoom in")} placement="top">
-            <button
-              type="button"
-              className="media-hud__btn"
-              onClick={zoomIn}
-              aria-label={t("Zoom in")}
-              aria-keyshortcuts="+"
-            >
-              <Plus size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
-
-          <Tooltip label={t("Actual size (1:1)")} placement="top">
-            <button
-              type="button"
-              className={`media-hud__chip lightbox-zoom-bar__chip--actual ${
-                isActualSize ? "is-active" : ""
-              }`.trim()}
-              onClick={() => toggleActualSize()}
-              aria-pressed={isActualSize}
-              aria-label={t("Actual size (1:1)")}
-              aria-keyshortcuts="1"
-            >
-              1:1
-            </button>
-          </Tooltip>
-
-          {(canLoadFull || fullLoaded) && (
-            <>
-              <span className="media-hud__sep" aria-hidden="true" />
-              {canLoadFull ? (
-                <Tooltip
-                  label={t("Load full resolution · {size}", {
-                    size: formatBytes(image.size),
-                  })}
-                  placement="top"
-                >
+          leading={
+            hasNavigation ? (
+              <>
+                <Tooltip label={t("Previous image")} placement="top">
                   <button
                     type="button"
-                    className={`media-hud__chip lightbox-zoom-bar__original ${
-                      isZoomed && !fullRequested ? "is-hinted" : ""
-                    }`.trim()}
-                    onClick={onRequestFull}
-                    disabled={fullRequested}
-                    aria-busy={fullRequested}
-                    aria-keyshortcuts="O"
-                    aria-label={t("Load full resolution, {size}", {
-                      size: formatBytes(image.size),
-                    })}
+                    className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--prev"
+                    onClick={onPrevious ?? undefined}
+                    disabled={!onPrevious}
+                    aria-label={t("Previous image")}
+                    aria-keyshortcuts="ArrowLeft"
                   >
-                    {fullRequested ? (
-                      <LoaderCircle
-                        size={12}
-                        className="spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Maximize2 size={12} aria-hidden="true" />
-                    )}
-                    <span>
-                      {fullRequested ? t("Loading original") : t("Full")}
-                    </span>
-                    {!fullRequested && image.size != null && image.size > 0 && (
-                      <span className="lightbox-zoom-bar__size">
-                        {formatBytes(image.size)}
-                      </span>
-                    )}
+                    <ChevronLeft size={15} aria-hidden="true" />
                   </button>
                 </Tooltip>
-              ) : (
-                <Tooltip label={t("Showing the original file")} placement="top">
-                  <span className="lightbox-zoom-bar__badge is-full">
-                    <Check size={12} aria-hidden="true" />
-                    <span>{t("Full")}</span>
+                {position !== undefined && total !== undefined && total > 0 && (
+                  <span className="py-0 px-[5px] text-media-muted font-mono text-2xs tabular-nums leading-none whitespace-nowrap select-none image-detail__stage-counter">
+                    {position} / {total}
                   </span>
+                )}
+                <Tooltip label={t("Next image")} placement="top">
+                  <button
+                    type="button"
+                    className="media-hud__btn image-detail__stage-nav image-detail__stage-nav--next"
+                    onClick={onNext ?? undefined}
+                    disabled={!onNext}
+                    aria-label={t("Next image")}
+                    aria-keyshortcuts="ArrowRight"
+                  >
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
                 </Tooltip>
+                <span className="media-hud__sep" aria-hidden="true" />
+              </>
+            ) : undefined
+          }
+          trailing={
+            <>
+              {(canLoadFull || fullLoaded) && (
+                <>
+                  <span className="media-hud__sep" aria-hidden="true" />
+                  {canLoadFull ? (
+                    <Tooltip
+                      label={t("Load full resolution · {size}", {
+                        size: formatBytes(image.size),
+                      })}
+                      placement="top"
+                    >
+                      <button
+                        type="button"
+                        className={`media-hud__chip lightbox-zoom-bar__original ${
+                          isZoomed && !fullRequested ? "is-hinted" : ""
+                        }`.trim()}
+                        onClick={onRequestFull}
+                        disabled={fullRequested}
+                        aria-busy={fullRequested}
+                        aria-keyshortcuts="O"
+                        aria-label={t("Load full resolution, {size}", {
+                          size: formatBytes(image.size),
+                        })}
+                      >
+                        {fullRequested ? (
+                          <LoaderCircle
+                            size={12}
+                            className="spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <Maximize2 size={12} aria-hidden="true" />
+                        )}
+                        <span>
+                          {fullRequested ? t("Loading original") : t("Full")}
+                        </span>
+                        {!fullRequested && image.size != null && image.size > 0 && (
+                          <span className="text-media-muted tabular-nums max-mobile:hidden">
+                            {formatBytes(image.size)}
+                          </span>
+                        )}
+                      </button>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip label={t("Showing the original file")} placement="top">
+                      <span className="lightbox-zoom-bar__badge inline-flex items-center gap-1 h-[26px] py-0 px-2 rounded-full font-mono text-2xs font-medium leading-none whitespace-nowrap select-none is-full">
+                        <Check size={12} aria-hidden="true" />
+                        <span>{t("Full")}</span>
+                      </span>
+                    </Tooltip>
+                  )}
+                </>
+              )}
+
+              {hasFilmstripItems && (
+                <>
+                  <span className="media-hud__sep" aria-hidden="true" />
+                  <Tooltip
+                    label={
+                      filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
+                    }
+                    placement="top"
+                  >
+                    <button
+                      type="button"
+                      className={`media-hud__btn ${
+                        filmstripOpen ? "is-active" : ""
+                      }`.trim()}
+                      onClick={onToggleFilmstrip}
+                      aria-pressed={filmstripOpen}
+                      aria-keyshortcuts="G T"
+                      aria-label={
+                        filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
+                      }
+                    >
+                      <GalleryHorizontalEnd size={14} aria-hidden="true" />
+                    </button>
+                  </Tooltip>
+                </>
               )}
             </>
-          )}
-
-          {hasFilmstripItems && (
-            <>
-              <span className="media-hud__sep" aria-hidden="true" />
-              <Tooltip
-                label={
-                  filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
-                }
-                placement="top"
-              >
-                <button
-                  type="button"
-                  className={`media-hud__btn ${
-                    filmstripOpen ? "is-active" : ""
-                  }`.trim()}
-                  onClick={onToggleFilmstrip}
-                  aria-pressed={filmstripOpen}
-                  aria-keyshortcuts="G T"
-                  aria-label={
-                    filmstripOpen ? t("Hide filmstrip") : t("Show filmstrip")
-                  }
-                >
-                  <GalleryHorizontalEnd size={14} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            </>
-          )}
-        </div>
+          }
+        />
 
         {showFilmstrip && items && onSelectImage && (
           <LightboxFilmstrip

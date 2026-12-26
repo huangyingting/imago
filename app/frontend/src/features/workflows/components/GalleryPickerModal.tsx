@@ -1,9 +1,9 @@
-import { Check, LoaderCircle, Search } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
 import { Tooltip } from "../../../components/Tooltip";
-import { EmptyState, Notice } from "../../../components/ui";
+import { EmptyState, Notice, SearchInput } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
@@ -156,18 +156,17 @@ export function GalleryPickerModal({
       className="workflow-gallery-picker"
     >
 
-        <div className="surface-row surface-row--wrap workflow-gallery-picker__toolbar">
-          <div className="search-input workflow-gallery-picker__search">
-            <Search size={15} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t("Search gallery images…")}
-              aria-label={t("Search gallery images…")}
-            />
-          </div>
-          <span className="u-mono-meta workflow-slot-count">
+        <div className="surface-row surface-row--wrap gap-2.5">
+          <SearchInput
+            className="flex-[1_1_240px]"
+            iconSize={15}
+            value={query}
+            onChange={setQuery}
+            placeholder={t("Search gallery images…")}
+            ariaLabel={t("Search gallery images…")}
+            clearLabel={t("Clear")}
+          />
+          <span className="u-mono-meta whitespace-nowrap">
             {selectedIds.length} / {multiple ? maxSelect : 1}
           </span>
         </div>
@@ -178,14 +177,14 @@ export function GalleryPickerModal({
           </Notice>
         )}
 
-        <div className="workflow-gallery-picker__grid-wrap">
+        <div className="min-h-[220px] max-h-[52vh] overflow-y-auto flex flex-col gap-3">
           {loading && images.length === 0 ? (
             <EmptyState as="div" compact description={t("Loading gallery images…")} />
           ) : images.length === 0 ? (
             <EmptyState as="div" compact description={t("No gallery images found.")} />
           ) : (
             <>
-              <div className="workflow-gallery-picker__grid">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2.5">
                 {images.map((image) => {
                   const selectedIdx = selectedIds.indexOf(image.id);
                   const isSelected = selectedIdx !== -1;
@@ -193,7 +192,7 @@ export function GalleryPickerModal({
                     <Tooltip key={image.id} label={fileName(image.path)} placement="top">
                       <button
                         type="button"
-                        className={`workflow-gallery-picker__card ${isSelected ? "is-selected" : ""}`}
+                        className={`workflow-gallery-picker__card relative aspect-square p-0 rounded-sm overflow-hidden cursor-pointer border-2 bg-surface-2 ${isSelected ? "is-selected border-accent" : "border-transparent"}`}
                         onClick={() => toggleSelect(image.id)}
                         aria-pressed={isSelected}
                       >
@@ -204,7 +203,7 @@ export function GalleryPickerModal({
                           loading="lazy"
                         />
                         {isSelected && (
-                          <span className="badge workflow-gallery-picker__badge">
+                          <span className="badge top-1.5 right-1.5 absolute gap-[3px] min-h-0 py-0.5 px-1.5 border-transparent bg-accent-fill text-accent-contrast">
                             {multiple ? selectedIdx + 1 : <Check size={12} />}
                           </span>
                         )}
@@ -214,7 +213,7 @@ export function GalleryPickerModal({
                 })}
               </div>
               {nextCursor && (
-                <div className="workflow-gallery-picker__more">
+                <div className="flex justify-center pt-1 px-0 pb-2">
                   <button
                     type="button"
                     className="button button--secondary button--small"
@@ -229,7 +228,7 @@ export function GalleryPickerModal({
           )}
         </div>
 
-        <footer className="workflow-editor-modal__foot">
+        <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
           <button
             type="button"
             className="button button--secondary"

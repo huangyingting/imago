@@ -70,8 +70,8 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
       className={`lane ${running ? "is-live" : ""}`}
       aria-label={theme ? t("Theme queue") : t("Source queue")}
     >
-      <div className="lane__head">
-        <span className="u-eyebrow lane__title">
+      <div className="flex items-center gap-y-2 gap-x-3.5 flex-wrap min-w-0">
+        <span className="u-eyebrow inline-flex items-center gap-[7px] text-ink tracking-[0.14em] whitespace-nowrap">
           {theme ? (
             <Palette size={13} aria-hidden="true" />
           ) : (
@@ -82,9 +82,9 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
 
         {onPause && status.mode === "source" && <button type="button" className="text-button" onClick={() => onPause(!status.source_paused)}>{status.source_paused ? t("Resume source") : t("Pause source")}</button>}
         {preempted || waitingForIdle ? (
-          <span className="badge badge--neutral badge--mono lane__item lane__item--paused">
+          <span className="badge badge--neutral badge--mono flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden">
             <Pause size={12} aria-hidden="true" />
-            <span className="u-truncate lane__item-text">
+            <span className="u-truncate">
               {preempted
                 ? t("Paused for a submitted job")
                 : t("Waiting for the current idle image")}
@@ -92,26 +92,26 @@ export function SourceLane({ status, onPause }: SourceLaneProps) {
           </span>
         ) : item ? (
           <Tooltip label={item.title}>
-            <span className="badge badge--neutral badge--mono lane__item">
-              <span className="u-truncate lane__item-text">{item.label}</span>
+            <span className="badge badge--neutral badge--mono flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden">
+              <span className="u-truncate">{item.label}</span>
             </span>
           </Tooltip>
         ) : null}
 
-        <span className="lane__stats">
+        <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs [&>span]:whitespace-nowrap [&_strong]:text-ink [&_strong]:font-semibold [&_strong]:tabular-nums">
           <LaneCount value={completed} label={t("done")} />
           {pending !== null && <LaneCount value={pending} label={t("pending")} />}
-          <span className="lane__percent">
+          <span className="font-mono text-2xs tabular-nums tracking-[0.08em] text-ink">
             {percent === null ? t("Unbounded") : `${percent}%`}
           </span>
         </span>
       </div>
 
       {total === null ? (
-        <span className="lane__meter lane__meter--open" aria-hidden="true" />
+        <span className="lane__meter block w-full h-[5px] appearance-none border-0 overflow-hidden lane__meter--open" aria-hidden="true" />
       ) : (
         <progress
-          className="lane__meter"
+          className="lane__meter block w-full h-[5px] appearance-none border-0 overflow-hidden"
           value={completed}
           max={total}
           aria-label={t("{completed} of {total} prompts rendered", {
@@ -147,13 +147,13 @@ export function IdleLane({ status }: SourceLaneProps) {
       className={`lane ${running ? "is-live" : ""}`}
       aria-label={t("Idle queue")}
     >
-      <div className="lane__head">
-        <span className="u-eyebrow lane__title">
+      <div className="flex items-center gap-y-2 gap-x-3.5 flex-wrap min-w-0">
+        <span className="u-eyebrow inline-flex items-center gap-[7px] text-ink tracking-[0.14em] whitespace-nowrap">
           <Sparkles size={13} aria-hidden="true" />
           {t("Idle queue")}
         </span>
 
-        <span className={`badge badge--neutral badge--mono lane__item ${waiting ? "lane__item--paused" : ""}`}>
+        <span className="badge badge--neutral badge--mono flex-[1_1_120px] text-muted text-ellipsis gap-1.5 min-w-0 max-w-full min-h-0 py-[3px] px-[9px] overflow-hidden">
           {waiting && <Pause size={12} aria-hidden="true" />}
           {running
             ? t("Generating idle image")
@@ -162,18 +162,18 @@ export function IdleLane({ status }: SourceLaneProps) {
               : t("Ready when other queues are empty")}
         </span>
 
-        <span className="lane__stats">
+        <span className="flex-[1_1_100%] inline-flex items-center flex-wrap gap-y-1 gap-x-3 min-w-0 text-muted text-xs [&>span]:whitespace-nowrap [&_strong]:text-ink [&_strong]:font-semibold [&_strong]:tabular-nums">
           <LaneCount value={generated} label={t("generated")} />
           {failed > 0 && <LaneCount value={failed} label={t("failed")} />}
           {(queued > 0 || runningCount > 0) && (
-            <span className="lane__percent">
+            <span className="font-mono text-2xs tabular-nums tracking-[0.08em] text-ink">
               {runningCount > 0 ? t("running") : t("queued")}
             </span>
           )}
         </span>
       </div>
 
-      <span className="lane__meter lane__meter--open" aria-hidden="true" />
+      <span className="lane__meter block w-full h-[5px] appearance-none border-0 overflow-hidden lane__meter--open" aria-hidden="true" />
 
       <LaneActivity stage={running ? status.stage : null} prompt={prompt} />
     </section>
@@ -193,7 +193,7 @@ function LaneActivity({ stage, prompt }: { stage: string | null | undefined; pro
     <>
       {stage && (
         <Tooltip label={stage}>
-          <p className="lane__stage">
+          <p className="flex items-center gap-[7px] min-w-0 text-accent font-mono text-2xs tracking-[0.02em] whitespace-nowrap overflow-hidden">
             <Activity size={12} aria-hidden="true" />
             <span className="u-truncate">{stage}</span>
           </p>
@@ -201,7 +201,7 @@ function LaneActivity({ stage, prompt }: { stage: string | null | undefined; pro
       )}
       {prompt && (
         <Tooltip label={prompt}>
-          <p className="u-truncate lane__prompt">{prompt}</p>
+          <p className="u-truncate block text-muted text-sm">{prompt}</p>
         </Tooltip>
       )}
     </>

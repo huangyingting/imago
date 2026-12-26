@@ -12,10 +12,10 @@ function ViewLoadFailed({
   const { t } = useI18n();
   const detail = error?.message?.trim();
   return (
-    <div className="view-loading view-loading--failed" role="alert">
+    <div className="flex-1 min-h-[60vh] flex flex-col items-center justify-center gap-3 p-6 text-center" role="alert">
       <p>{t("This view could not load. Reload to get the latest version.")}</p>
-      {detail ? <p className="view-loading__detail">{detail}</p> : null}
-      <div className="view-loading__actions">
+      {detail ? <p className="view-loading__detail max-w-[560px] m-0 text-muted font-mono text-xs">{detail}</p> : null}
+      <div className="flex items-center gap-2">
         <button
           type="button"
           className="button button--primary"

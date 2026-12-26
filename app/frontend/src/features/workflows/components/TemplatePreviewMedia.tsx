@@ -58,7 +58,7 @@ export function TemplatePreviewMedia({
     return (
       <div
         ref={stageRef}
-        className={`workflow-preview workflow-preview--compare ${preview.transparent ? "workflow-preview--checkerboard" : ""} ${hovering ? "is-hovering" : ""}`}
+        className={`workflow-preview focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:outline-offset-2 relative w-full aspect-video overflow-hidden rounded-sm border border-line select-none isolate cursor-ew-resize ${preview.transparent ? "media-checkerboard" : "bg-mat"} ${hovering ? "is-hovering" : ""}`}
         role="group"
         aria-label={t("{title} before and after preview", { title })}
         tabIndex={0}
@@ -92,7 +92,7 @@ export function TemplatePreviewMedia({
         }}
       >
         <img
-          className="media-cover workflow-preview__img workflow-preview__img--after"
+          className={`media-cover absolute inset-0 z-1 ${preview.transparent ? "object-contain" : ""}`}
           src={afterUrl}
           alt={`${title} — ${afterText}`}
           loading="lazy"
@@ -101,7 +101,7 @@ export function TemplatePreviewMedia({
 
         {engaged && beforeUrl && (
           <div
-            className="workflow-preview__before-clip"
+            className="absolute inset-0 overflow-hidden z-2 transition-[clip-path] duration-75 ease-linear"
             style={{
               clipPath: hovering
                 ? `inset(0 ${100 - splitPct}% 0 0)`
@@ -109,7 +109,8 @@ export function TemplatePreviewMedia({
             }}
           >
             <img
-              className="media-cover workflow-preview__img workflow-preview__img--before"
+              className={`media-cover absolute inset-0 z-2 ${preview.transparent ? "object-contain" : ""}`}
+              data-preview-before="true"
               src={beforeUrl}
               alt={`${title} — ${beforeText}`}
               decoding="async"
@@ -119,18 +120,18 @@ export function TemplatePreviewMedia({
 
         {hovering && beforeUrl && (
           <div
-            className="workflow-preview__divider"
+            className="workflow-preview__divider top-0 bottom-0 absolute w-0.5 bg-media-ink shadow-media pointer-events-none z-3"
             style={{ left: `${splitPct}%` }}
             aria-hidden="true"
           />
         )}
 
         {beforeUrl && (
-          <div className="workflow-preview__hud">
+          <div className="top-2 left-2 right-2 absolute flex items-center justify-between gap-1.5 pointer-events-none z-4">
             {hovering ? (
               <>
                 <Badge tone="overlay">{beforeText}</Badge>
-                <Badge tone="overlay" className="workflow-preview__pill--right">
+                <Badge tone="overlay" className="ml-auto">
                   {afterText}
                 </Badge>
               </>
@@ -165,7 +166,7 @@ export function TemplatePreviewMedia({
   return (
     <div
       ref={stageRef}
-      className={`workflow-preview workflow-preview--multi ${hovering ? "is-hovering" : ""}`}
+      className={`workflow-preview bg-mat focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:outline-offset-2 relative w-full aspect-video overflow-hidden rounded-sm border border-line select-none isolate cursor-pointer ${hovering ? "is-hovering" : ""}`}
       role="group"
       aria-label={t("{title} multi-shot preview", { title })}
       tabIndex={0}
@@ -213,7 +214,7 @@ export function TemplatePreviewMedia({
         return (
           <img
             key={frame.file}
-            className={`media-cover workflow-preview__img workflow-preview__frame ${index === clampedIndex ? "is-active" : ""}`}
+            className={`media-cover workflow-preview__frame absolute inset-0 transition-opacity duration-150 ${index === clampedIndex ? "is-active opacity-100" : "opacity-0"}`}
             src={frame.url}
             alt={label ? `${title} — ${label}` : title}
             loading={index === 0 ? "lazy" : "eager"}
@@ -222,7 +223,7 @@ export function TemplatePreviewMedia({
         );
       })}
 
-      <div className="workflow-preview__hud">
+      <div className="top-2 left-2 right-2 absolute flex items-center justify-between gap-1.5 pointer-events-none z-4">
         <Badge tone="overlay">
           <Layers size={11} aria-hidden="true" />
           <span>
@@ -238,7 +239,7 @@ export function TemplatePreviewMedia({
           label={frameLabel(preview.input, locale) || t("Input reference")}
           placement="top"
         >
-          <div className="workflow-preview__input-pip">
+          <div className="workflow-preview__input-pip left-2 bottom-3.5 size-12 absolute rounded-xs overflow-hidden shadow-media bg-media border-2 border-media-ink z-4">
             <img
               className="media-cover"
               src={inputUrl}
@@ -246,19 +247,19 @@ export function TemplatePreviewMedia({
               loading="lazy"
               decoding="async"
             />
-            <span>{t("Input")}</span>
+            <span className="absolute left-0 right-0 bottom-0 py-px px-[3px] bg-media-overlay text-media-ink text-2xs text-center leading-[1.25]">{t("Input")}</span>
           </div>
         </Tooltip>
       )}
 
       {frames.length > 1 && (
-        <div className="workflow-preview__segments" aria-hidden="true">
+        <div className="left-2 right-2 bottom-1.5 absolute flex gap-1 z-4" aria-hidden="true">
           {frames.map((frame, index) => (
             <button
               key={frame.file}
               type="button"
               tabIndex={-1}
-              className={`workflow-preview__seg ${index === clampedIndex ? "is-active" : ""}`}
+              className={`flex-1 h-[3px] p-0 border-0 rounded-full cursor-pointer transition-[background-color,transform] duration-150 ${index === clampedIndex ? "bg-media-ink" : "bg-media-line"}`}
               onClick={(event) => {
                 event.stopPropagation();
                 setEngaged(true);

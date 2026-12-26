@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Dices } from "lucide-react";
 
 import { Select } from "../../../components/Select";
+import { Switch } from "../../../components/ui";
 import {
   clampSteps,
   compatibleDecodeVae,
@@ -142,7 +143,7 @@ export function GenerationControls({
     : c("Quickly apply a tested resolution, sampling, and finishing preset for the selected model without changing your aspect ratio or style look.");
 
   return (
-    <div className="generation-settings">
+    <div className="generation-settings grid min-w-0">
       {showCoreFields && (
         <>
           <Field id="model" label={c("Model")} inline error={errorFor("model")} hint={modelHint}>
@@ -282,7 +283,7 @@ export function GenerationControls({
         </div>
       </Field>
       <Field id="steps" label={c("Base render steps")} inline error={errorFor("steps")} hint={stepsHint}>
-        <div className="generation-settings__steps">
+        <div className="generation-settings__steps grid grid-cols-[minmax(0,1fr)_minmax(24px,max-content)] items-center gap-2">
           <input
             id="steps" className="slider" type="range"
             min={sampling.minimum} max={sampling.maximum ?? options?.limits.max_steps} step={1}
@@ -293,7 +294,7 @@ export function GenerationControls({
             aria-invalid={Boolean(errorFor("steps"))}
             aria-describedby={description("steps", errorFor("steps"), stepsHint)}
           />
-          <output htmlFor="steps">{steps}</output>
+          <output className="text-accent font-mono text-2xs font-semibold tabular-nums text-right" htmlFor="steps">{steps}</output>
         </div>
       </Field>
       {magicPromptAvailable && (
@@ -304,21 +305,18 @@ export function GenerationControls({
           error={errorFor("magicPrompt")}
           hint={c("Expands a short prompt into the model's own structured caption, or an edit instruction when references are attached, before encoding.")}
         >
-          <label className="field__switch" htmlFor="magic-prompt">
-            <input
-              id="magic-prompt"
-              type="checkbox"
-              checked={values.magicPrompt}
-              onChange={(event) => onFieldChange("magicPrompt", event.target.checked)}
-              aria-invalid={Boolean(errorFor("magicPrompt"))}
-              aria-describedby={description(
-                "magic-prompt",
-                errorFor("magicPrompt"),
-                c("Expands a short prompt into the model's own structured caption, or an edit instruction when references are attached, before encoding."),
-              )}
-            />
-            <span>{c(values.magicPrompt ? "On" : "Off")}</span>
-          </label>
+          <Switch
+            id="magic-prompt"
+            checked={values.magicPrompt}
+            onChange={(checked) => onFieldChange("magicPrompt", checked)}
+            label={c(values.magicPrompt ? "On" : "Off")}
+            invalid={Boolean(errorFor("magicPrompt"))}
+            describedBy={description(
+              "magic-prompt",
+              errorFor("magicPrompt"),
+              c("Expands a short prompt into the model's own structured caption, or an edit instruction when references are attached, before encoding."),
+            )}
+          />
         </Field>
       )}
       {snapbackAvailable && (
@@ -329,25 +327,22 @@ export function GenerationControls({
           error={errorFor("snapback")}
           hint={c("On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes.")}
         >
-          <label className="field__switch" htmlFor="snapback">
-            <input
-              id="snapback"
-              type="checkbox"
-              checked={values.snapback}
-              onChange={(event) => onFieldChange("snapback", event.target.checked)}
-              aria-invalid={Boolean(errorFor("snapback"))}
-              aria-describedby={description(
-                "snapback",
-                errorFor("snapback"),
-                c("On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes."),
-              )}
-            />
-            <span>{c(values.snapback ? "On" : "Off")}</span>
-          </label>
+          <Switch
+            id="snapback"
+            checked={values.snapback}
+            onChange={(checked) => onFieldChange("snapback", checked)}
+            label={c(values.snapback ? "On" : "Off")}
+            invalid={Boolean(errorFor("snapback"))}
+            describedBy={description(
+              "snapback",
+              errorFor("snapback"),
+              c("On preserves unedited pixels when editing; turn Off for major scene, pose, or outfit changes."),
+            )}
+          />
         </Field>
       )}
       {(fixedWorkflow || styleReferenceEnabled) && (
-        <p className="generation-settings__mode-note" role="status">
+        <p className="generation-settings__mode-note m-0 text-muted font-normal leading-[1.55]" role="status">
           {fixedWorkflow
             ? c("{mode}: {steps} steps, {sampler} / {scheduler}. Set by the workflow.", {
               mode: c(fixedWorkflow.label), steps,
@@ -358,10 +353,10 @@ export function GenerationControls({
         </p>
       )}
       {values.seed && values.seed !== "random" && (
-        <p className="seed-note" role="status">
+        <p className="seed-note flex items-center gap-2 py-2 px-[11px] bg-surface-2 border border-line rounded-sm text-muted text-2xs font-normal" role="status">
           <Dices size={15} aria-hidden="true" />
-          <span className="u-truncate">{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
-          <button type="button" onClick={onRandomizeSeed}>{c("Randomize")}</button>
+          <span className="u-truncate flex-1 font-mono text-2xs font-normal">{c("Seed {seed} restored from the source.", { seed: values.seed })}</span>
+          <button className="flex-none p-0 bg-transparent border-0 text-accent cursor-pointer hover:underline" type="button" onClick={onRandomizeSeed}>{c("Randomize")}</button>
         </p>
       )}
       <StudioDisclosure
@@ -369,7 +364,7 @@ export function GenerationControls({
         forceOpen={ADVANCED_FIELDS.some((field) => Boolean(errorFor(field)))}
       >
         {fixedWorkflow && (
-          <p className="generation-settings__mode-note">
+          <p className="generation-settings__mode-note m-0 text-muted font-normal leading-[1.55]">
             {c("Switch to the Standard workflow to edit these advanced controls.")}
           </p>
         )}
@@ -459,21 +454,18 @@ export function GenerationControls({
           error={errorFor("vaeDegrid")}
           hint={vaeDegridHint}
         >
-          <label className="field__switch" htmlFor="vae-degrid">
-            <input
-              id="vae-degrid"
-              type="checkbox"
-              checked={values.vaeDegrid}
-              onChange={(event) => onFieldChange("vaeDegrid", event.target.checked)}
-              aria-invalid={Boolean(errorFor("vaeDegrid"))}
-              aria-describedby={description(
-                "vae-degrid",
-                errorFor("vaeDegrid"),
-                vaeDegridHint,
-              )}
-            />
-            <span>{c(values.vaeDegrid ? "On" : "Off")}</span>
-          </label>
+          <Switch
+            id="vae-degrid"
+            checked={values.vaeDegrid}
+            onChange={(checked) => onFieldChange("vaeDegrid", checked)}
+            label={c(values.vaeDegrid ? "On" : "Off")}
+            invalid={Boolean(errorFor("vaeDegrid"))}
+            describedBy={description(
+              "vae-degrid",
+              errorFor("vaeDegrid"),
+              vaeDegridHint,
+            )}
+          />
         </Field>}
       </StudioDisclosure>
     </div>

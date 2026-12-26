@@ -52,19 +52,19 @@ const VIEWER_GROUP: ShortcutGroup = {
 function ShortcutList({ items }: { items: ShortcutItem[] }) {
   const { t } = useI18n();
   return (
-    <dl className="shortcuts-list">
+    <dl className="shortcuts-list grid gap-0 m-0">
       {items.map((item) => (
-        <div className="shortcuts-row" key={item.label}>
-          <dt className="shortcuts-row__label">{t(item.label)}</dt>
-          <dd className="shortcuts-keys">
+        <div className="shortcuts-row flex items-center justify-between gap-4 min-h-[38px] py-1.5 px-0.5" key={item.label}>
+          <dt className="min-w-0 text-sm text-ink leading-[1.35]">{t(item.label)}</dt>
+          <dd className="inline-flex items-center gap-[5px] m-0 flex-none">
             {item.keys.map((key, index) => (
-              <span className="shortcuts-key-part" key={key}>
+              <span className="inline-flex items-center gap-[5px]" key={key}>
                 {item.combo && index > 0 && (
-                  <span className="shortcuts-plus" aria-hidden="true">
+                  <span className="shortcuts-plus text-muted font-mono text-2xs leading-none select-none" aria-hidden="true">
                     +
                   </span>
                 )}
-                <kbd className="shortcuts-kbd">
+                <kbd className="shortcuts-kbd inline-flex items-center justify-center min-w-6 h-6 py-0 px-[7px] border border-line-strong rounded-xs bg-surface-2 text-ink font-mono text-2xs font-medium leading-none">
                   {key === "Click" ? t("Click") : key}
                 </kbd>
               </span>
@@ -103,19 +103,19 @@ export function KeyboardShortcutsModal({
       closeLabel={t("Close")}
       className="modal--shortcuts"
     >
-      <div className="shortcuts-sections">
-        <div className="shortcuts-top-grid">
+      <div className="grid gap-6 pt-5 px-6 pb-6 max-tablet:gap-5 max-tablet:p-4">
+        <div className="shortcuts-top-grid grid grid-cols-2 gap-y-5 gap-x-9 items-start max-tablet:grid-cols-1">
           {TOP_GROUPS.map((group) => (
-            <section className="shortcuts-group" key={group.title}>
-              <h3 className="shortcuts-group__title">{t(group.title)}</h3>
+            <section className="shortcuts-group grid content-start gap-2 min-w-0" key={group.title}>
+              <h3 className="m-0 pb-[7px] border-b border-b-line text-xs font-semibold text-muted uppercase tracking-[0.05em]">{t(group.title)}</h3>
               <ShortcutList items={group.items} />
             </section>
           ))}
         </div>
 
-        <section className="shortcuts-group">
-          <h3 className="shortcuts-group__title">{t(VIEWER_GROUP.title)}</h3>
-          <div className="shortcuts-subgrid">
+        <section className="shortcuts-group grid content-start gap-2 min-w-0">
+          <h3 className="m-0 pb-[7px] border-b border-b-line text-xs font-semibold text-muted uppercase tracking-[0.05em]">{t(VIEWER_GROUP.title)}</h3>
+          <div className="shortcuts-subgrid grid grid-cols-2 gap-y-5 gap-x-9 items-start max-tablet:grid-cols-1 max-tablet:gap-0">
             {viewerColumns.map((columnItems, index) => (
               <ShortcutList items={columnItems} key={index} />
             ))}

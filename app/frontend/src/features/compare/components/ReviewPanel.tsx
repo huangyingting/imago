@@ -107,17 +107,17 @@ export function ReviewPanel({
       id="comparison-review-panel"
       aria-labelledby="comparison-review-title"
     >
-      <header>
-        <div>
-          <h2 id="comparison-review-title">{t("Review")}</h2>
-          <small>
+      <header className="flex items-center justify-between gap-2 min-w-0 min-h-[38px] py-[5px] px-2 bg-panel border-b border-b-line">
+        <div className="flex items-baseline gap-[7px] min-w-0">
+          <h2 id="comparison-review-title" className="m-0 text-sm">{t("Review")}</h2>
+          <small className="text-muted text-2xs">
             {t("{reviewed}/{total} reviewed", {
               reviewed: reviewedCaseCount(review),
               total: run.cases.length,
             })}
           </small>
         </div>
-        <label className="comparison-review__blind">
+        <label className="comparison-review__blind flex items-center gap-[5px] flex-none text-ink-soft text-2xs cursor-pointer">
           <input
             type="checkbox"
             checked={review.blind}
@@ -139,15 +139,15 @@ export function ReviewPanel({
             );
             return (
               <details className="comparison-review__case" key={item.id}>
-                <summary>
-                  <span>
+                <summary className="flex items-center justify-between gap-2 min-w-0 min-h-[34px] py-[5px] px-2 cursor-pointer list-none">
+                  <span className="flex items-center gap-[7px] min-w-0">
                     <b className="u-mono-meta">{String(caseIndex + 1).padStart(2, "0")}</b>
-                    <span>
-                      <strong className="u-truncate">{promptLabel(item.prompt, locale)}</strong>
-                      <small className="u-truncate">{localizedPurpose(item, locale)}</small>
+                    <span className="grid min-w-0">
+                      <strong className="u-truncate text-2xs">{promptLabel(item.prompt, locale)}</strong>
+                      <small className="u-truncate text-muted text-2xs not-italic">{localizedPurpose(item, locale)}</small>
                     </span>
                   </span>
-                  <i>
+                  <i className="text-muted text-2xs not-italic">
                     {item.review_pair
                       ? caseReview.decision
                         ? decisionLabel(item, caseReview.decision)
@@ -162,10 +162,10 @@ export function ReviewPanel({
                         : t("Not reviewed")}
                   </i>
                 </summary>
-                <div className="comparison-review__case-body">
+                <div className="grid gap-1.5 min-w-0 p-[7px] border-t border-t-line">
                   {item.review_pair ? (
                     <div
-                      className="segmented comparison-review__decision"
+                      className="segmented segmented--fill comparison-review__decision"
                       role="group"
                       aria-label={t("Decision for {label}", {
                         label: promptLabel(item.prompt, locale),
@@ -192,7 +192,7 @@ export function ReviewPanel({
                       ))}
                     </div>
                   ) : (
-                    <div className="comparison-review__preferred">
+                    <div className="comparison-review__preferred grid gap-1 min-w-0 text-muted text-2xs">
                       <span>{t("Preferred result")}</span>
                       <Select
                         compact
@@ -217,8 +217,8 @@ export function ReviewPanel({
                   )}
                   <div className="comparison-review__variants">
                     {orderedVariants(item, review.blind).map((variant) => (
-                      <fieldset key={variant.id}>
-                        <legend>
+                      <fieldset className="min-w-0 m-0 p-[5px] border border-line rounded-xs" key={variant.id}>
+                        <legend className="py-0 px-1 text-ink-soft text-2xs font-semibold">
                           {reviewVariantLabel(item, variant, locale, review.blind)}
                         </legend>
                         <div className="comparison-review__defects">
@@ -263,7 +263,7 @@ export function ReviewPanel({
                       </fieldset>
                     ))}
                   </div>
-                  <label className="comparison-review__notes">
+                  <label className="comparison-review__notes grid gap-1 min-w-0 text-muted text-2xs">
                     <span>{t("Case notes")}</span>
                     <textarea
                       className="field-control"
@@ -290,7 +290,7 @@ export function ReviewPanel({
         >
           {pairwiseReview && (
             <div
-              className="segmented"
+              className="segmented segmented--fill segmented--tight"
               role="group"
               aria-label={t("Overall decision")}
             >
@@ -321,7 +321,7 @@ export function ReviewPanel({
               )}
             </div>
           )}
-          <label>
+          <label className="grid gap-1 min-w-0 text-muted text-2xs">
             <span>{t("Overall notes")}</span>
             <textarea
               className="field-control"
@@ -332,7 +332,7 @@ export function ReviewPanel({
               onChange={(event) => onChange({ ...review, notes: event.target.value })}
             />
           </label>
-          {error && <p className="field__error" role="alert">{error}</p>}
+          {error && <p className="field__error m-0" role="alert">{error}</p>}
           <button
             type="button"
             className="button button--primary button--small comparison-review__save"

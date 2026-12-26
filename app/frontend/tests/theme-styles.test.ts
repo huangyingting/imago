@@ -7,7 +7,8 @@ function loadStylesheet(entryPath: string): string {
   const baseDir = dirname(entryPath);
   return raw.replace(
     /^@import\s+["']([^"']+)["'](?:\s+layer\([^)]+\))?;\s*$/gm,
-    (_match, relPath: string) => loadStylesheet(resolve(baseDir, relPath)),
+    (_match, relPath: string) =>
+      relPath.startsWith(".") ? loadStylesheet(resolve(baseDir, relPath)) : "",
   );
 }
 

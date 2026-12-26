@@ -25,6 +25,7 @@ import type { ViewId } from "../types/api";
 import { AccessTokensModal } from "./AccessTokensModal";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./Tooltip";
+import { IconButton } from "./ui";
 
 /** Notifications drop into the free stretch of the top bar between the view
  * title and the service status. The stretch moves with the title, the
@@ -86,12 +87,12 @@ function Brand({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
     <Tooltip label="Imago Studio" placement="right">
       <button
         type="button"
-        className="brand"
+        className="brand hover:-translate-y-px active:scale-96 flex-col items-center gap-1 min-w-0 py-1 px-0.5 bg-transparent border-0 rounded-sm text-ink cursor-pointer flex-none"
         aria-label="Imago Studio"
         onClick={() => onNavigate("studio")}
       >
-        <span className="brand__mark" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" role="presentation">
+        <span className="brand__mark size-[34px] grid place-items-center rounded-sm text-accent-contrast shadow-glow flex-none" aria-hidden="true">
+          <svg className="size-[19px]" width="22" height="22" viewBox="0 0 24 24" role="presentation">
             <path
               d="M7 4h3v16H7z"
               fill="currentColor"
@@ -99,7 +100,7 @@ function Brand({ onNavigate }: { onNavigate: (view: ViewId) => void }) {
             <circle cx="19" cy="5.5" r="2.2" fill="currentColor" />
           </svg>
         </span>
-        <span className="brand__text">
+        <span className="hidden">
           <strong>Imago</strong>
           <span>Studio</span>
         </span>
@@ -123,7 +124,7 @@ function Navigation({
           <Tooltip key={item.id} label={label} placement="right">
             <button
               type="button"
-              className={`topnav__item ${active ? "is-active" : ""}`}
+              className={`topnav__item grid place-items-center min-h-[38px] p-0 text-2xs tracking-[-0.01em] leading-[1.15] text-center cursor-pointer max-tablet:flex max-tablet:flex-col max-tablet:items-center max-tablet:justify-center max-tablet:gap-1 max-tablet:flex-1 max-tablet:min-h-[46px] max-tablet:py-1 max-tablet:px-0.5 max-tablet:text-2xs ${active ? "is-active" : ""}`}
               onClick={() => onNavigate(item.id)}
               aria-current={active ? "page" : undefined}
             >
@@ -150,20 +151,19 @@ function ThemeToggle({
       ? t("Switch to dark theme")
       : t("Switch to light theme");
   return (
-    <Tooltip label={label} placement="right">
-      <button
-        type="button"
-        className="icon-button icon-button--soft theme-toggle"
-        onClick={onToggle}
-        aria-label={label}
-      >
-        {theme === "light" ? (
-          <Moon size={16} aria-hidden="true" />
-        ) : (
-          <Sun size={16} aria-hidden="true" />
-        )}
-      </button>
-    </Tooltip>
+    <IconButton
+      variant="soft"
+      label={label}
+      tooltipPlacement="right"
+      className="theme-toggle size-[34px] flex-none"
+      onClick={onToggle}
+    >
+      {theme === "light" ? (
+        <Moon size={16} aria-hidden="true" />
+      ) : (
+        <Sun size={16} aria-hidden="true" />
+      )}
+    </IconButton>
   );
 }
 
@@ -175,17 +175,16 @@ function LanguageSwitch() {
   const label = `${t("Switch language")}: ${nextName}`;
 
   return (
-    <Tooltip label={label} placement="right">
-      <button
-        type="button"
-        className="icon-button icon-button--soft theme-toggle language-switch"
-        onClick={() => setLocale(nextLocale)}
-        aria-label={label}
-        lang={nextLocale === "en-US" ? "en" : "zh-CN"}
-      >
-        {locale === "zh-CN" ? "EN" : "中"}
-      </button>
-    </Tooltip>
+    <IconButton
+      variant="soft"
+      label={label}
+      tooltipPlacement="right"
+      className="theme-toggle size-[34px] flex-none language-switch text-2xs font-semibold tracking-[-0.02em] leading-none"
+      onClick={() => setLocale(nextLocale)}
+      lang={nextLocale === "en-US" ? "en" : "zh-CN"}
+    >
+      {locale === "zh-CN" ? "EN" : "中"}
+    </IconButton>
   );
 }
 
@@ -197,7 +196,7 @@ function MobileLanguageButton() {
     <Tooltip label={t("Switch language")} placement="bottom">
       <button
         type="button"
-        className="button button--secondary button--compact topbar__lang"
+        className="button button--secondary button--compact hidden min-w-[38px] px-[9px] text-2xs flex-none max-tablet:inline-flex"
         onClick={() => setLocale(nextLocale)}
         aria-label={t("Switch language")}
       >
@@ -256,37 +255,36 @@ export function AppShell({
       <aside className="app-rail" aria-label={t("Primary")}>
         <Brand onNavigate={onNavigate} />
         <Navigation view={view} onNavigate={onNavigate} />
-        <div className="app-rail__utility">
+        <div className="app-rail__utility grid justify-items-center gap-2 w-full mt-auto pt-2.5 border-t border-t-line max-tablet:flex max-tablet:items-center max-tablet:gap-1.5 max-tablet:w-auto max-tablet:mt-0 max-tablet:pt-0 max-tablet:pl-1.5 max-tablet:border-t-0 max-tablet:border-l max-tablet:border-l-line">
           <LanguageSwitch />
-          <Tooltip label={`${t("Keyboard shortcuts")} (?)`} placement="right">
-            <button
-              type="button"
-              className="icon-button icon-button--soft theme-toggle rail-shortcuts-btn"
-              onClick={() => setShortcutsOpen(true)}
-              aria-label={t("Keyboard shortcuts")}
-            >
-              <Keyboard size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
-          <Tooltip label={t("Access tokens")} placement="right">
-            <button
-              type="button"
-              className="icon-button icon-button--soft theme-toggle rail-shortcuts-btn"
-              onClick={() => setTokensOpen(true)}
-              aria-label={t("Access tokens")}
-            >
-              <KeyRound size={16} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            variant="soft"
+            label={t("Keyboard shortcuts")}
+            tooltip={`${t("Keyboard shortcuts")} (?)`}
+            tooltipPlacement="right"
+            className="theme-toggle size-[34px] flex-none rail-shortcuts-btn max-tablet:hidden"
+            onClick={() => setShortcutsOpen(true)}
+          >
+            <Keyboard size={16} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            variant="soft"
+            label={t("Access tokens")}
+            tooltipPlacement="right"
+            className="theme-toggle size-[34px] flex-none rail-shortcuts-btn max-tablet:hidden"
+            onClick={() => setTokensOpen(true)}
+          >
+            <KeyRound size={16} aria-hidden="true" />
+          </IconButton>
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
 
-      <div className="app-shell__stage">
+      <div className="app-shell__stage flex flex-col min-w-0">
         <header className="topbar">
           <div className="topbar__inner">
-            <div className="topbar__identity">
-              <span className="topbar__view-title">{t(activeItem.label)}</span>
+            <div className="flex items-center gap-2.5 min-w-0 flex-none">
+              <span className="text-base font-semibold tracking-[-0.02em] text-ink whitespace-nowrap">{t(activeItem.label)}</span>
             </div>
             <div className="topbar__notices" ref={noticeGapRef} aria-hidden="true" />
             <MobileLanguageButton />

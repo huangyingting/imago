@@ -61,7 +61,7 @@ export function UpscaleSettings({
     open={openSettings.has("upscale")}
     onToggle={() => toggleSettings("upscale")}
   >
-    <div className="advanced-grid">
+    <div className="advanced-grid grid pt-0">
       <Field
         id="pipeline-preset"
         label={c("Processing type")}

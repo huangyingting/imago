@@ -1,6 +1,5 @@
 import {
   Images,
-  Info,
   LoaderCircle,
   MessagesSquare,
   PanelLeft,
@@ -8,7 +7,7 @@ import {
 } from "lucide-react";
 
 import { useI18n } from "../../../i18n";
-import { Notice, Tooltip } from "../../../ui";
+import { HelpTip, Notice } from "../../../ui";
 
 export interface EditEmptyCreatorProps {
   sessionCount: number;
@@ -38,9 +37,9 @@ export function EditEmptyCreator({
   const { t } = useI18n();
 
   return (
-    <section className="surface-panel edit-creator">
+    <section className="surface-panel relative flex items-center justify-center p-4 rounded-lg">
       {sessionCount > 0 && !sidebarOpen && (
-        <div className="edit-creator__toolbar">
+        <div className="top-3 left-3 absolute inline-flex items-center gap-1.5">
           <button
             type="button"
             className="button button--secondary button--small"
@@ -54,23 +53,20 @@ export function EditEmptyCreator({
           </button>
         </div>
       )}
-      <div className="edit-creator__card">
-        <div className="edit-creator__icon">
+      <div className="flex flex-col items-center gap-3 max-w-[480px] text-center">
+        <div className="size-14 inline-flex items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--accent-fill)_32%,var(--line))] bg-[color-mix(in_srgb,var(--accent-fill)_14%,var(--surface))] text-ink">
           <MessagesSquare size={26} aria-hidden="true" />
         </div>
-        <div className="edit-creator__heading">
-          <h2>{t("Conversational image editing")}</h2>
-          <Tooltip label={editTipsSummary} placement="bottom">
-            <button
-              type="button"
-              className="field__info"
-              aria-label={t("How Chat edit works")}
-            >
-              <Info size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
+        <div className="inline-flex items-center justify-center gap-1.5">
+          <h2 className="m-0 text-base">{t("Conversational image editing")}</h2>
+          <HelpTip
+            label={editTipsSummary}
+            ariaLabel={t("How Chat edit works")}
+            placement="bottom"
+            iconSize={14}
+          />
         </div>
-        <p className="edit-creator__lead">
+        <p className="m-0 text-2xs text-muted leading-[1.6]">
           {t("Upload a photo or pick one from Gallery to start chatting edits.")}
         </p>
 
@@ -80,8 +76,8 @@ export function EditEmptyCreator({
           </Notice>
         )}
 
-        <div className="edit-creator__actions">
-          <label className="button button--primary edit-file-trigger">
+        <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
+          <label className="button button--primary relative overflow-hidden [&>input[type=file]]:absolute [&>input[type=file]]:inset-0 [&>input[type=file]]:opacity-0 [&>input[type=file]]:cursor-pointer">
             {uploadingSource ? (
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
             ) : (

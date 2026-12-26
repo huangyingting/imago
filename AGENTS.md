@@ -8,7 +8,7 @@
   - `frontend/` — Studio UI (React 19, TypeScript, Vite, TanStack Query + SSE cache bridge, Zustand `workspaceStore`, feature slices under `src/features/`, shared primitives in `src/components/ui/` and `src/styles/primitives/`). `npm run build` writes into `backend/imago/web/`.
   - `tests/`, `deploy/`, `tools/`
   - `training/` — LoKR training automation for model families whose descriptor declares a training profile
-  - `docs/design-system.md` — Studio UI design system: 6-layer CSS cascade, typography scale, component selection matrix, motion rules, and CI guardrails
+  - `docs/design-system.md` — Studio UI design system: 8-layer Tailwind CSS v4 cascade, Studio-as-template unification, typography scale, shared UI primitives, motion rules, and CI guardrails
   - `docs/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
   - `docs/engineering-lessons.md` — how to verify that a change keeps the pixels, find where renders diverge, and the defect patterns and practices from past review passes; read it before a large review or refactor
   - `infra/` (repo root) — provisioning and the asset manifest `infra/models.yml`

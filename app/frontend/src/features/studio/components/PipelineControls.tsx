@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 
 import { Select } from "../../../components/Select";
+import { Switch } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import {
   expectedOutputSize,
@@ -181,7 +182,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       <Select id={id} compact value={effective} options={items} onChange={(value) => onChange(key, value)} invalid={Boolean(errorFor(key))} />, hint);
   };
   const toggle = (id: string, key: "modelUpscaleEnabled" | "tiledRedrawEnabled" | "seedvr2Enabled" | "blendEnabled" | "colorMatchEnabled", label: string, hint?: string) => field(id, key, label,
-    <label className="field__switch" htmlFor={id}><input id={id} type="checkbox" checked={values[key]} onChange={(event) => onStage(key, event.target.checked)} aria-invalid={Boolean(errorFor(key))} /><span>{c(values[key] ? "On" : "Off")}</span></label>, hint);
+    <Switch id={id} checked={values[key]} onChange={(checked) => onStage(key, checked)} label={c(values[key] ? "On" : "Off")} invalid={Boolean(errorFor(key))} />, hint);
 
   const hasError = (...keys: GenerationField[]) => keys.some((key) => Boolean(errorFor(key)));
 
@@ -254,22 +255,22 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
     label: outputFormatName(values.outputFormat),
   });
 
-  return <div className="pipeline-controls field--wide" aria-describedby="pipeline-stage-hint">
+  return <div className="pipeline-controls grid gap-2 pt-1 px-0 pb-0 field--wide" aria-describedby="pipeline-stage-hint">
     <p className="sr-only" id="pipeline-stage-hint">{c("Stages run in order. Direct upscale cannot be combined with tiled redraw, SeedVR2, or blend.")}</p>
-    <div id="pipeline-flow-summary" className="pipeline-flow" aria-label={c("Execution flow")}>
+    <div id="pipeline-flow-summary" className="pipeline-flow flex flex-wrap items-center gap-y-[5px] gap-x-1.5 py-[7px] px-2.5 border-0 rounded-sm bg-surface-2 text-2xs font-normal leading-[1.35]" aria-label={c("Execution flow")}>
       {flowSteps.map((step, index) => (
         <Fragment key={step.key}>
-          {index > 0 && <span className="pipeline-flow__arrow" aria-hidden="true">→</span>}
-          <span className="pipeline-flow__step">
-            <strong>{step.label}</strong>
-            {step.detail ? <em>{step.detail}</em> : null}
+          {index > 0 && <span className="text-muted text-2xs" aria-hidden="true">→</span>}
+          <span className="pipeline-flow__step inline-flex items-baseline gap-1 text-ink">
+            <strong className="font-semibold">{step.label}</strong>
+            {step.detail ? <em className="text-muted font-mono text-2xs">{step.detail}</em> : null}
           </span>
         </Fragment>
       ))}
     </div>
     {available("model-upscale") && toggle("pipeline-model-upscale", "modelUpscaleEnabled", "Direct model upscale", "Enlarge directly with an upscale model only. Fastest, without AI redraw.")}
     {tiledRedrawAvailable && toggle("pipeline-tiled-redraw", "tiledRedrawEnabled", "Tiled redraw", "Run a second-stage diffusion pass (same or different model) to refine skin and texture before final upscaling.")}
-    {values.tiledRedrawEnabled && <div id="pipeline-redraw-controls" className="pipeline-blend-controls">
+    {values.tiledRedrawEnabled && <div id="pipeline-redraw-controls" className="pipeline-blend-controls border-0 grid gap-2 py-2 px-2.5">
       {refinementChoices.length > 0 && field("tiled-redraw-refine-model", "tiledRedrawModel", "Refine model",
         <Select
           id="tiled-redraw-refine-model"
@@ -286,23 +287,23 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         />,
         "Reuse the base model or choose any installed refine-capable model; recommended steps and scale update automatically.",
       )}
-      {field("tiled-redraw-denoise", "tiledRedrawDenoise", "Refine strength", <div className="generation-settings__steps">
+      {field("tiled-redraw-denoise", "tiledRedrawDenoise", "Refine strength", <div className="generation-settings__steps grid grid-cols-[minmax(0,1fr)_minmax(24px,max-content)] items-center gap-2">
         <input id="tiled-redraw-denoise" className="slider" type="range" min={bounds?.tiled_redraw.denoise.min} max={bounds?.tiled_redraw.denoise.max} step="0.05" value={values.tiledRedrawDenoise} onChange={(event) => onChange("tiledRedrawDenoise", event.target.value)} onBlur={() => onBlur("tiledRedrawDenoise")} aria-invalid={Boolean(errorFor("tiledRedrawDenoise"))} />
-        <output htmlFor="tiled-redraw-denoise">{Math.round(Number(values.tiledRedrawDenoise) * 100)}%</output>
+        <output className="text-accent font-mono text-2xs font-semibold tabular-nums text-right" htmlFor="tiled-redraw-denoise">{Math.round(Number(values.tiledRedrawDenoise) * 100)}%</output>
       </div>, "Lower stays closer to the base image; higher redraws more texture and fine detail.")}
       {refineSupportsLoras && (
-        <div id="tiled-redraw-loras" className="refine-loras">
+        <div id="tiled-redraw-loras" className="grid gap-2">
           {values.tiledRedrawLoras.length > 0 && (
-            <div className="refine-loras__list">
+            <div className="grid gap-1.5">
               {values.tiledRedrawLoras.map((entry, index) => {
                 const match = refineLoraCandidates.find((item) => item.value === entry.name);
                 const label = match?.label ?? entry.name.split("/").pop()?.replace(/\.[^.]+$/, "") ?? entry.name;
                 return (
-                  <div className="refine-loras__item" key={entry.name}>
-                    <span className="u-truncate refine-loras__name">{label}</span>
+                  <div className="grid grid-cols-[minmax(0,1fr)_74px_auto] items-center gap-1.5" key={entry.name}>
+                    <span className="u-truncate refine-loras__name font-medium">{label}</span>
                     <input
                       type="number"
-                      className="refine-loras__strength"
+                      className="w-full"
                       min={options ? -options.limits.max_lora_strength : undefined}
                       max={options?.limits.max_lora_strength}
                       step="0.05"
@@ -352,7 +353,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
           "tiled-redraw-seed",
           "tiledRedrawSeed",
           "Seed",
-          <div className="seed-inline">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 items-center">
             <input
               id="tiled-redraw-seed"
               type="text"
@@ -396,7 +397,7 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
       {number("seedvr2-seed", "seedvr2Seed", "Seed", bounds?.seedvr2.seed.min, bounds?.seedvr2.seed.max, 1)}
     </StudioDisclosure>}
     {available("blend") && toggle("pipeline-blend", "blendEnabled", "Final blend", "Mix a conventional upscaler into SeedVR2 to keep faces and edges crisp.")}
-    {values.blendEnabled && <div id="pipeline-blend-controls" className="pipeline-blend-controls">
+    {values.blendEnabled && <div id="pipeline-blend-controls" className="pipeline-blend-controls border-0 grid gap-2 py-2 px-2.5">
       {field("blend-preset", "blendUpscaleModel", "Blend preset",
         <Select
           id="blend-preset"
@@ -413,9 +414,9 @@ export function PipelineControls({ values, options, onChange, onFields, onStage,
         />,
         "Recommended upscaler and refiner pairing for conventional detail.",
       )}
-      {field("blend-factor", "blendFactor", "Conventional detail", <div className="generation-settings__steps">
+      {field("blend-factor", "blendFactor", "Conventional detail", <div className="generation-settings__steps grid grid-cols-[minmax(0,1fr)_minmax(24px,max-content)] items-center gap-2">
         <input id="blend-factor" className="slider" type="range" min={bounds?.blend.factor.min} max={bounds?.blend.factor.max} step="0.05" value={values.blendFactor} onChange={(event) => onChange("blendFactor", event.target.value)} onBlur={() => onBlur("blendFactor")} aria-invalid={Boolean(errorFor("blendFactor"))} />
-        <output htmlFor="blend-factor">{Math.round(Number(values.blendFactor) * 100)}%</output>
+        <output className="text-accent font-mono text-2xs font-semibold tabular-nums text-right" htmlFor="blend-factor">{Math.round(Number(values.blendFactor) * 100)}%</output>
       </div>, "0% keeps pure SeedVR2; 100% uses only the conventional upscaler. 30–40% balances natural skin and crisp edges.")}
       <StudioDisclosure
         id="blend-models" title={c("Custom models")}

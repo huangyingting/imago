@@ -5,7 +5,7 @@ import { Tooltip } from "../../../components/Tooltip";
 import { useI18n } from "../../../i18n";
 import type { ComparisonLoraTarget } from "../../../types/api";
 import { type ComparisonLoraDraft, categoryLabel, targetLabel } from "../domain";
-import { HelpTip } from "./HelpTip";
+import { HelpTip } from "../../../components/ui";
 
 export function LoraStackEditor({
   id,
@@ -70,9 +70,9 @@ export function LoraStackEditor({
   };
 
   return (
-    <div className="comparison-config-stack">
+    <div className="min-w-0">
       <div className="field__label-row">
-        <span className="comparison-field-label">
+        <span className="comparison-field-label flex items-center gap-[5px] min-w-0">
           <span>{label}</span>
           <HelpTip
             label={t(
@@ -83,23 +83,24 @@ export function LoraStackEditor({
         <small className="u-mono-meta">{selections.length}/{max}</small>
       </div>
       {selected.length > 0 && (
-        <div className="surface-card surface-card--compact surface-card--flat comparison-stack" aria-label={label}>
+        <div className="surface-card surface-card--compact surface-card--flat grid gap-[5px] w-full min-w-0 mt-[5px] p-1.5" aria-label={label}>
           {selected.map(({ selection, target }, index) => (
             <div
-              className="comparison-stack__member"
+              className="comparison-stack__member grid grid-cols-[minmax(0,1fr)_64px_78px] items-center gap-[5px] min-w-0"
               data-fixed-strength
               key={target.id}
             >
-              <span>
-                <b>{index + 1}</b>
-                <span>
+              <span className="flex items-center min-w-0 gap-[7px]">
+                <b className="grid flex-[0_0_22px] size-[22px] place-items-center text-muted bg-surface border border-line rounded-full font-mono text-2xs">{index + 1}</b>
+                <span className="grid min-w-0">
                   <Tooltip label={targetLabel(target, locale)} placement="top">
                     <strong className="u-truncate">{targetLabel(target, locale)}</strong>
                   </Tooltip>
-                  <small className="u-truncate">{categoryLabel(target.category, t)}</small>
+                  <small className="u-truncate text-muted text-2xs">{categoryLabel(target.category, t)}</small>
                 </span>
               </span>
               <input
+                className="w-full min-w-0 text-center"
                 type="number"
                 min={target.min_strength}
                 max={target.max_strength}
@@ -118,7 +119,7 @@ export function LoraStackEditor({
                   )
                 }
               />
-              <span className="comparison-stack__actions">
+              <span className="flex justify-end gap-px">
                 <Tooltip
                   label={t("Move {label} up", {
                     label: targetLabel(target, locale),
@@ -127,7 +128,7 @@ export function LoraStackEditor({
                 >
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button icon-button--quiet icon-button--xs disabled:opacity-[0.22]"
                     disabled={index === 0}
                     aria-label={t("Move {label} up", {
                       label: targetLabel(target, locale),
@@ -145,7 +146,7 @@ export function LoraStackEditor({
                 >
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button icon-button--quiet icon-button--xs disabled:opacity-[0.22]"
                     disabled={index === selected.length - 1}
                     aria-label={t("Move {label} down", {
                       label: targetLabel(target, locale),
@@ -163,7 +164,7 @@ export function LoraStackEditor({
                 >
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button icon-button--quiet icon-button--xs"
                     aria-label={t("Remove {label}", {
                       label: targetLabel(target, locale),
                     })}
@@ -182,7 +183,7 @@ export function LoraStackEditor({
         </div>
       )}
       {selections.length < max && available.length > 0 && (
-        <div className="comparison-stack__add">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-[5px] mt-[5px]">
           <Select
             id={`${id}-add-lora`}
             value={candidate}
@@ -197,7 +198,7 @@ export function LoraStackEditor({
           <Tooltip label={t("Add LoRA")} placement="left">
             <button
               type="button"
-              className="icon-button comparison-stack__add-button"
+              className="icon-button size-8"
               aria-label={t("Add LoRA")}
               onClick={add}
             >

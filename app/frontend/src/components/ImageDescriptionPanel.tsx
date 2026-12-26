@@ -79,7 +79,7 @@ export function ImageDescriptionPanel({
 
   const picker = (
     <label
-      className="button button--secondary image-description__picker"
+      className="button button--secondary image-description__picker focus-within:outline-2 focus-within:outline-accent focus-within:-outline-offset-2 relative"
       aria-disabled={session.loading}
     >
       <Upload size={16} aria-hidden="true" />
@@ -99,11 +99,11 @@ export function ImageDescriptionPanel({
       onClose={onClose}
       closeLabel={t("Close image description")}
       size="lg"
-      className="image-description-modal"
+      className="image-description-modal w-[min(720px,_100%)] h-[min(480px,_calc(100dvh_-_32px))]"
       initialFocusRef={pickerRef}
     >
       <div
-        className="image-description"
+        className="image-description size-full grid grid-rows-[minmax(0,1fr)_auto] flex-none"
         data-state={state}
         id="image-description"
         {...dropHandlers}
@@ -114,40 +114,40 @@ export function ImageDescriptionPanel({
           if (!session.loading) onFile(file);
         }}
       >
-        <div className="image-description__body">
+        <div className="grid content-start gap-3 min-h-0 p-4 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
           {!session.file ? (
-            <Dropzone dragging={dragActive} className="image-description__dropzone">
-              <span className="image-description__drop-icon">
+            <Dropzone dragging={dragActive} className="image-description__dropzone min-h-[116px] p-3.5 bg-surface-2 border text-ink cursor-default hover:border-line-strong hover:bg-surface-2 hover:text-ink">
+              <span className="image-description__drop-icon hidden">
                 <ClipboardPaste size={26} aria-hidden="true" />
               </span>
-              <strong>{t("Paste an image here")}</strong>
+              <strong className="text-base">{t("Paste an image here")}</strong>
               <span>{t("or drop a file anywhere in this panel")}</span>
               {picker}
             </Dropzone>
           ) : (
             <>
-              <div className="surface-card surface-card--compact surface-card--flat image-description__source">
+              <div className="surface-card surface-card--compact surface-card--flat image-description__source grid grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 p-2 rounded-md max-tablet:grid-cols-[76px_minmax(0,1fr)]">
                 <span
-                  className="image-description__preview"
+                  className="block w-[88px] h-[68px] overflow-hidden bg-surface-3 rounded-sm max-tablet:w-[76px] max-tablet:h-[68px] text-muted font-mono text-2xs tracking-[0.04em]"
                   aria-hidden="true"
                 >
                   {previewUrl && <img className="media-cover" src={previewUrl} alt="" />}
                 </span>
-                <div>
-                  <strong className="u-truncate">
+                <div className="grid gap-1 min-w-0">
+                  <strong className="u-truncate text-xs">
                     {fileName(session.file.name) || t("Pasted image")}
                   </strong>
-                  <span className="u-truncate">{formatBytes(session.file.size)}</span>
+                  <span className="u-truncate text-muted font-mono text-2xs tracking-[0.04em]">{formatBytes(session.file.size)}</span>
                 </div>
                 {picker}
               </div>
 
               {session.loading && (
-                <div className="image-description__status" role="status">
+                <div className="image-description__status flex items-center gap-2.5 min-h-[88px] p-3.5 text-accent bg-accent-soft border border-accent-line rounded-md" role="status">
                   <LoaderCircle className="spin" size={20} aria-hidden="true" />
-                  <div>
-                    <strong>{t("Describing image")}</strong>
-                    <span>
+                  <div className="grid gap-[3px]">
+                    <strong className="text-ink text-sm">{t("Describing image")}</strong>
+                    <span className="text-muted text-xs">
                       {t(
                         "Runs after any active render, then extracts subject, composition, lighting, and style…",
                       )}
@@ -201,8 +201,8 @@ export function ImageDescriptionPanel({
           )}
         </div>
 
-        <footer className="image-description__footer">
-          <p>
+        <footer className="image-description__footer flex items-center justify-between gap-3 py-3 px-4 border-t border-t-line max-tablet:items-stretch max-tablet:flex-col">
+          <p className="text-muted text-2xs">
             {t("The image stays local and is never saved by the service.")}
           </p>
           <button

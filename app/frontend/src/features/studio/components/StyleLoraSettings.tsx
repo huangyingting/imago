@@ -62,7 +62,7 @@ export function StyleLoraSettings({
         open={openSettings.has("style")}
         onToggle={() => toggleSettings("style")}
       >
-        <div className="advanced-grid">
+        <div className="advanced-grid grid pt-0">
           {(
             !styleReferenceEnabled ||
             activeStyleItems.length > 0 ||
@@ -103,12 +103,12 @@ export function StyleLoraSettings({
                 const item = semanticItemsByPath.get(entry.name);
                 const metadataHint = item?.guidance;
                 return (
-                  <div className="lora-row" key={entry.name}>
-                    <div className="lora-row__head">
+                  <div className="lora-row grid grid-cols-[minmax(0,1fr)_80px_auto_auto] items-center gap-2 pt-1.5 px-0 pb-0.5 border-t border-t-line" key={entry.name}>
+                    <div className="contents">
                       {metadataHint ? (
                         <Tooltip label={metadataHint} placement="top">
                           <span
-                            className="u-truncate lora-row__name lora-row__name--hint"
+                            className="u-truncate lora-row__name flex-1 lora-row__name--hint inline-flex items-center gap-1.5"
                             tabIndex={0}
                             aria-label={c("About {label}", {
                               label: item?.label ?? entry.name,
@@ -122,7 +122,7 @@ export function StyleLoraSettings({
                       ) : (
                         <Tooltip label={entry.name} placement="top">
                           <span
-                            className="u-truncate lora-row__name"
+                            className="u-truncate lora-row__name flex-1"
                             tabIndex={0}
                           >
                             {item?.label ??
@@ -130,7 +130,7 @@ export function StyleLoraSettings({
                           </span>
                         </Tooltip>
                       )}
-                      <span className="lora-row__strength">
+                      <span className="lora-row__strength flex-none [grid-column:3] text-accent font-mono text-2xs font-semibold tabular-nums">
                         {entry.strength.toFixed(2)}
                       </span>
                       <Tooltip
@@ -180,7 +180,7 @@ export function StyleLoraSettings({
                       }}
                     />
                     {item?.low_label && item?.high_label && (
-                      <div className="lora-row__bounds">
+                      <div className="col-span-full flex justify-between gap-2 text-muted text-2xs font-normal leading-[1.2]">
                         <span>{item.low_label}</span>
                         <span>{item.high_label}</span>
                       </div>

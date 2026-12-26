@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ImageDetailDrawer } from "../../../components/LazyImageDetailDrawer";
 import { Select } from "../../../components/Select";
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge, EmptyState } from "../../../components/ui";
+import { Badge, EmptyState, SearchInput } from "../../../components/ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { formatDate } from "../../../lib/format";
@@ -363,18 +363,17 @@ export function WorkflowRunMonitor({
     : 0;
 
   return (
-    <div className="workflow-runs">
-      <aside className="surface-card workflow-runs__list">
-        <div className="surface-row workflow-runs__list-head">
-          <div className="search-input workflow-search">
-            <input
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t("Filter runs…")}
-              aria-label={t("Filter runs…")}
-            />
-          </div>
+    <div className="workflow-runs grid grid-cols-[300px_minmax(0,1fr)] gap-4 items-start max-desktop:grid-cols-1">
+      <aside className="surface-card gap-2.5">
+        <div className="surface-row">
+          <SearchInput
+            className="flex-1 min-w-0 max-w-full max-tablet:w-full"
+            value={search}
+            onChange={setSearch}
+            placeholder={t("Filter runs…")}
+            ariaLabel={t("Filter runs…")}
+            clearLabel={t("Clear")}
+          />
           <Tooltip label={t("Refresh runs")} placement="bottom">
             <button
               type="button"
@@ -399,29 +398,29 @@ export function WorkflowRunMonitor({
             }
           />
         ) : (
-          <ul className="workflow-run-items">
+          <ul className="list-none m-0 p-0 flex flex-col gap-1.5">
             {filteredRuns.map((run) => {
               const selected = run.id === selectedRunId;
               return (
                 <li key={run.id}>
                   <button
                     type="button"
-                    className={`surface-item workflow-run-nav ${selected ? "is-selected" : ""}`}
+                    className={`surface-item flex-col items-stretch gap-1 py-2.5 px-[11px] ${selected ? "is-selected" : "border-transparent bg-transparent hover:bg-surface-2 hover:border-line-strong"}`}
                     onClick={() => onSelectRun(run.id)}
                   >
                     <div className="surface-row surface-row--between workflow-run-nav__top">
-                      <span className="u-truncate workflow-run-nav__name">{run.name}</span>
+                      <span className="u-truncate text-sm font-medium">{run.name}</span>
                       <Badge tone={statusTone(run.status)} live={run.status === "running"}>
                         {t(statusLabelKey(run.status) as Parameters<typeof t>[0])}
                       </Badge>
                     </div>
-                    <div className="workflow-run-nav__meta">
+                    <div className="flex justify-between text-2xs text-muted">
                       <span>{run.template_name}</span>
                       <span>
                         {run.counts.succeeded}/{run.counts.total}
                       </span>
                     </div>
-                    <div className="workflow-run-nav__time">
+                    <div className="text-2xs text-muted">
                       {formatDate(run.created_at, {}, locale)}
                     </div>
                   </button>
@@ -432,7 +431,7 @@ export function WorkflowRunMonitor({
         )}
       </aside>
 
-      <section className="workflow-runs__detail">
+      <section className="flex flex-col gap-4">
         {!activeRun ? (
           <EmptyState
             as="div"
@@ -445,10 +444,10 @@ export function WorkflowRunMonitor({
           />
         ) : (
           <>
-            <header className="surface-row surface-row--between surface-row--wrap workflow-run-head">
-              <div className="workflow-run-head__info">
-                <div className="surface-row surface-row--wrap workflow-run-head__title-row">
-                  <h2>{activeRun.name}</h2>
+            <header className="surface-row surface-row--between surface-row--wrap items-start gap-3">
+              <div className="flex-[1_1_280px] min-w-0">
+                <div className="surface-row surface-row--wrap workflow-run-head__title-row gap-2.5">
+                  <h2 className="m-0 text-lg text-ink">{activeRun.name}</h2>
                   <Badge tone={statusTone(activeRun.status)} live={activeRun.status === "running"}>
                     {t(
                       statusLabelKey(activeRun.status) as Parameters<
@@ -457,7 +456,7 @@ export function WorkflowRunMonitor({
                     )}
                   </Badge>
                 </div>
-                <p className="workflow-run-head__meta">
+                <p className="mt-1 mx-0 mb-0 text-xs text-muted">
                   {(() => {
                     const tpl = templateById.get(activeRun.template_id);
                     return tpl ? templateTitle(tpl, locale) : activeRun.template_name;
@@ -467,7 +466,7 @@ export function WorkflowRunMonitor({
                 </p>
                 {activeRun.variables &&
                   Object.values(activeRun.variables).some((v) => v.trim()) && (
-                    <div className="workflow-run-head__vars">
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
                       {Object.entries(activeRun.variables)
                         .filter(([, value]) => value.trim())
                         .map(([key, value]) => (
@@ -577,20 +576,20 @@ export function WorkflowRunMonitor({
               </div>
             </header>
 
-            <div className="surface-stack workflow-progress">
+            <div className="surface-stack gap-1.5">
               <div
-                className="workflow-progress__bar"
+                className="h-1.5 rounded-full bg-surface-2 overflow-hidden"
                 role="progressbar"
                 aria-valuenow={progressPercent}
                 aria-valuemin={0}
                 aria-valuemax={100}
               >
                 <div
-                  className="workflow-progress__fill"
+                  className="h-full bg-accent-fill transition-[width] duration-250 ease-default"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
-              <div className="workflow-progress__counts">
+              <div className="flex gap-3.5 flex-wrap text-xs text-muted">
                 <span>
                   {t("{succeeded} of {total} succeeded", {
                     succeeded: activeRun.counts.succeeded,
@@ -608,7 +607,7 @@ export function WorkflowRunMonitor({
                   </span>
                 )}
                 {activeRun.counts.failed > 0 && (
-                  <span className="workflow-progress__err">
+                  <span className="text-hot">
                     {t("{count} failed", { count: activeRun.counts.failed })}
                   </span>
                 )}
@@ -629,7 +628,7 @@ export function WorkflowRunMonitor({
                         })}
                   </span>
                 </div>
-                <div className="surface-row surface-row--wrap workflow-promote-bar__controls">
+                <div className="surface-row surface-row--wrap [&_.select]:min-w-[180px] [&_.select]:max-w-[280px]">
                   <Select
                     compact
                     ariaLabel={t("Refinish pipeline")}
@@ -708,7 +707,7 @@ export function WorkflowRunMonitor({
                   </div>
                 </div>
                 {chainTargets.length > 0 && (
-                  <div className="surface-row surface-row--wrap workflow-chain-bar__controls">
+                  <div className="surface-row surface-row--wrap [&_.select]:min-w-[210px] [&_.select]:max-w-[320px]">
                     <Select
                       compact
                       ariaLabel={t("Next workflow template")}

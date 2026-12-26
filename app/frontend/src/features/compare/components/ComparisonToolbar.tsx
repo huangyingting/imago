@@ -16,7 +16,7 @@ import type {
   ComparisonOptions,
   ComparisonRun,
 } from "../../../types/api";
-import { Tooltip } from "../../../ui";
+import { IconButton } from "../../../ui";
 import { protocolLabel, stateLabel } from "../domain";
 import { ReviewSummaryLine } from "./ReviewSummaryLine";
 
@@ -72,35 +72,38 @@ export function ComparisonToolbar({
   return (
     <header className="comparison__toolbar">
       <div className="surface-row comparison__toolbar-leading">
-        <div className="comparison__current">
-          <strong className="u-truncate">
+        <div className="comparison__current grid gap-0.5 min-w-0 overflow-hidden">
+          <strong className="u-truncate text-sm font-semibold">
             {runLoading
               ? t("Loading comparisons…")
               : (displayedRun?.name ?? t("Compare"))}
           </strong>
           {displayedRun && (
             <div
-              className="comparison__toolbar-summary"
+              className="comparison__toolbar-summary flex items-center gap-0 min-w-0 overflow-hidden text-muted font-mono text-2xs whitespace-nowrap"
               aria-label={t("Comparison summary")}
             >
               {displayedTarget && (
-                <span className="comparison__toolbar-target">
+                <span className="comparison__toolbar-target flex-none min-w-0 max-w-[min(32vw,_360px)] overflow-hidden text-ellipsis">
                   {displayedTarget}
                 </span>
               )}
-              <span>
+              <span className="flex-none">
                 {protocolLabel(displayedRun.protocol, protocols, locale, t)}
               </span>
-              <span>
+              <span className="flex-none">
                 {displayedRun.cases.length} {t("scenarios")}
               </span>
-              <span>
+              <span className="flex-none">
                 {displayedRun.width} × {displayedRun.height}
               </span>
-              <span>
+              <span className="flex-none">
                 {displayedRun.steps} {t("steps")}
               </span>
-              <span data-state={displayedRun.progress.state}>
+              <span
+                className="flex-none data-[state=succeeded]:text-teal data-[state=failed]:text-hot data-[state=cancelled]:text-hot"
+                data-state={displayedRun.progress.state}
+              >
                 {displayedRun.progress.completed}/{displayedRun.progress.total}
                 {" · "}
                 {stateLabel(displayedRun.progress.state, t)}
@@ -110,49 +113,41 @@ export function ComparisonToolbar({
           )}
         </div>
       </div>
-      <div className="comparison__toolbar-actions">
+      <div className="comparison__toolbar-actions flex items-center flex-none gap-[5px]">
         {displayedRun && (
-          <Tooltip label={t("Review")} placement="bottom">
-            <button
-              type="button"
-              role="switch"
-              className={`icon-button comparison-review-switch${
-                reviewOpen ? " is-active" : ""
-              }`}
-              aria-label={t("Review")}
-              aria-checked={reviewOpen}
-              aria-controls="comparison-review-panel"
-              disabled={reviewSaving}
-              onClick={onToggleReview}
-            >
-              <Pencil size={17} aria-hidden="true" />
-            </button>
-          </Tooltip>
+          <IconButton
+            role="switch"
+            label={t("Review")}
+            active={reviewOpen}
+            className="comparison-review-switch"
+            aria-checked={reviewOpen}
+            aria-controls="comparison-review-panel"
+            disabled={reviewSaving}
+            onClick={onToggleReview}
+          >
+            <Pencil size={17} aria-hidden="true" />
+          </IconButton>
         )}
         {displayedRun && (
           <div
-            className="comparison-run-menu"
+            className="relative"
             ref={runMenuRef}
             onBlur={onRunMenuBlur}
           >
-            <Tooltip label={t("Manage comparison")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button"
-                ref={runMenuButtonRef}
-                aria-label={t("Manage comparison")}
-                aria-expanded={runMenuOpen}
-                aria-haspopup="menu"
-                aria-controls="comparison-run-menu"
-                onClick={onToggleRunMenu}
-                onKeyDown={onRunMenuTriggerKeyDown}
-              >
-                <Ellipsis size={17} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              ref={runMenuButtonRef}
+              label={t("Manage comparison")}
+              aria-expanded={runMenuOpen}
+              aria-haspopup="menu"
+              aria-controls="comparison-run-menu"
+              onClick={onToggleRunMenu}
+              onKeyDown={onRunMenuTriggerKeyDown}
+            >
+              <Ellipsis size={17} aria-hidden="true" />
+            </IconButton>
             {runMenuOpen && (
               <div
-                className="popover-menu comparison-run-menu__popover"
+                className="popover-menu top-[calc(100%_+_6px)] right-0 absolute min-w-[190px] max-w-[min(240px,_calc(100vw_-_16px))]"
                 id="comparison-run-menu"
                 role="menu"
               >
@@ -220,34 +215,24 @@ export function ComparisonToolbar({
             )}
           </div>
         )}
-        <Tooltip
+        <IconButton
+          ref={sidebarToggleRef}
           label={
             sidebarOpen
               ? t("Close comparison sidebar")
               : t("Open comparison sidebar")
           }
-          placement="left"
+          tooltipPlacement="left"
+          aria-expanded={sidebarOpen}
+          aria-controls="comparison-sidebar"
+          onClick={onToggleSidebar}
         >
-          <button
-            type="button"
-            className="icon-button"
-            ref={sidebarToggleRef}
-            aria-label={
-              sidebarOpen
-                ? t("Close comparison sidebar")
-                : t("Open comparison sidebar")
-            }
-            aria-expanded={sidebarOpen}
-            aria-controls="comparison-sidebar"
-            onClick={onToggleSidebar}
-          >
-            {sidebarOpen ? (
-              <PanelRightClose size={17} aria-hidden="true" />
-            ) : (
-              <PanelRightOpen size={17} aria-hidden="true" />
-            )}
-          </button>
-        </Tooltip>
+          {sidebarOpen ? (
+            <PanelRightClose size={17} aria-hidden="true" />
+          ) : (
+            <PanelRightOpen size={17} aria-hidden="true" />
+          )}
+        </IconButton>
       </div>
     </header>
   );

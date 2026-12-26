@@ -251,7 +251,7 @@ export function MaskPainterModal({
       className="workflow-mask-painter"
     >
 
-        <div className="surface-row surface-row--between surface-row--wrap workflow-mask-painter__toolbar">
+        <div className="surface-row surface-row--between surface-row--wrap gap-2.5">
           <div className="surface-row surface-row--wrap surface-row--tight workflow-mask-painter__tools">
             <button
               type="button"
@@ -271,7 +271,7 @@ export function MaskPainterModal({
             </button>
           </div>
 
-          <label className="workflow-mask-painter__size">
+          <label className="inline-flex items-center gap-2 text-xs text-ink-soft">
             <span>
               {t("Brush size")} ({brushSize}px)
             </span>
@@ -320,12 +320,12 @@ export function MaskPainterModal({
           </Notice>
         )}
 
-        <div className="workflow-mask-painter__stage">
+        <div className="flex items-center justify-center p-2.5 rounded-sm border border-line bg-media overflow-auto min-h-[260px] max-h-[58vh]">
           <canvas
             ref={displayCanvasRef}
             width={canvasDims.width}
             height={canvasDims.height}
-            className="workflow-mask-painter__canvas"
+            className="size-auto block max-w-full max-h-[54vh] cursor-crosshair touch-none rounded-xs shadow-md"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -333,8 +333,8 @@ export function MaskPainterModal({
           />
         </div>
 
-        <footer className="workflow-editor-modal__foot">
-          <span className="workflow-muted">
+        <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
+          <span className="text-muted text-sm">
             {canvasDims.width} × {canvasDims.height}
           </span>
           <div className="surface-row workflow-mask-painter__foot-actions">

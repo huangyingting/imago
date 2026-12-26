@@ -5,10 +5,7 @@ import {
   Image as ImageIcon,
   Info,
   LoaderCircle,
-  Minus,
   PanelLeft,
-  Plus,
-  RotateCcw,
   ScanFace,
   Sparkles,
   Trash2,
@@ -23,7 +20,7 @@ import type {
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
 import { Select, type SelectOption } from "../../components/Select";
 import { Tooltip } from "../../components/Tooltip";
-import { Badge } from "../../components/ui";
+import { Badge, IconButton, ZoomHud } from "../../components/ui";
 import { useZoomPan, type ZoomPoint } from "../../hooks/useZoomPan";
 import { serviceLabel, useI18n } from "../../i18n";
 import type {
@@ -363,92 +360,103 @@ export function EditCompareStage({
   const hasPrimaryRightControls = showPromoteAction || canCompare;
 
   return (
-    <div className="surface-panel edit-stage">
-      <div className="edit-stage__toolbar">
-        <div className="surface-row surface-row--tight edit-stage__toolbar-left">
-          <Tooltip label={t("Toggle sessions")} placement="bottom">
-            <button
-              type="button"
-              className={`icon-button icon-button--sm icon-button--soft edit-stage__sessions-btn ${sidebarOpen ? "is-active" : ""}`}
-              aria-expanded={sidebarOpen}
-              aria-label={t("Toggle sessions")}
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft size={15} aria-hidden="true" />
-              {sessionCount > 0 && (
-                <span className="edit-stage__corner-badge">{sessionCount}</span>
-              )}
-            </button>
-          </Tooltip>
-          <span className="u-truncate edit-stage__caption">
+    <div className="surface-panel flex flex-col gap-2 min-w-0 min-h-0 py-2.5 px-3 overflow-hidden max-desktop:overflow-visible">
+      <div className="relative flex flex-none items-center justify-between gap-2 h-8 min-h-8 flex-nowrap max-desktop:h-auto max-desktop:min-h-8 max-desktop:flex-wrap max-desktop:gap-y-1.5 [&_.icon-button]:relative [&_.icon-button]:size-[30px] [&_.icon-button]:flex-none">
+        <div className="surface-row surface-row--tight flex-auto gap-[5px] flex-nowrap overflow-hidden">
+          <IconButton
+            size="sm"
+            variant="soft"
+            active={sidebarOpen}
+            className="edit-stage__sessions-btn"
+            label={t("Toggle sessions")}
+            aria-expanded={sidebarOpen}
+            onClick={onToggleSidebar}
+          >
+            <PanelLeft size={15} aria-hidden="true" />
+            {sessionCount > 0 && (
+              <span className="-top-[3px] -right-[3px] absolute inline-flex items-center justify-center min-w-[15px] h-3.5 py-0 px-[3px] rounded-full bg-accent-fill text-accent-contrast shadow-[0_0_0_1.5px_var(--panel-surface)] font-mono text-3xs font-semibold leading-none tracking-[-0.02em] pointer-events-none">{sessionCount}</span>
+            )}
+          </IconButton>
+          <span className="u-truncate text-xs font-semibold">
             {selectedTurn
               ? t("Turn #{index}", { index: selectedTurn.index })
               : t("Original photo")}
           </span>
           {selectedTurn && (
-            <span className="u-mono-meta edit-stage__dims">
+            <span className="u-mono-meta whitespace-nowrap flex-none">
               {selectedTurn.reference_resolution}px
             </span>
           )}
           {!selectedTurn && session.source_width && session.source_height && (
-            <span className="u-mono-meta edit-stage__dims">
+            <span className="u-mono-meta whitespace-nowrap flex-none">
               {session.source_width}×{session.source_height}
             </span>
           )}
           {baseInfoNote && (
-            <Tooltip label={baseInfoNote.detail} placement="bottom" openOnClick>
-              <button
-                type="button"
-                className="icon-button icon-button--xs icon-button--round edit-stage__status-icon edit-stage__status-icon--info"
-                aria-label={`${baseInfoNote.shortLabel}: ${baseInfoNote.detail}`}
-              >
-                <Info size={14} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              size="xs"
+              round
+              tooltip={baseInfoNote.detail}
+              tooltipOpenOnClick
+              label={`${baseInfoNote.shortLabel}: ${baseInfoNote.detail}`}
+              className="size-[26px] flex-none border-[color-mix(in_srgb,var(--accent-fill)_35%,var(--line))] bg-[color-mix(in_srgb,var(--accent-fill)_10%,var(--surface))] text-accent-ink hover:border-accent-fill"
+            >
+              <Info size={14} aria-hidden="true" />
+            </IconButton>
           )}
           {session.source_quality && (
             <ImageQualityNotice badge iconOnly quality={session.source_quality} />
           )}
         </div>
 
-        <div className="surface-row surface-row--tight edit-stage__toolbar-right">
+        <div className="surface-row surface-row--tight flex-none flex-nowrap justify-end gap-1 max-desktop:w-full max-desktop:flex-wrap max-desktop:justify-start max-desktop:gap-[5px]">
           {showPromoteAction && selectedTurn && (
-            <div className="edit-stage__promote-wrap" ref={promoteRef}>
-              <Tooltip label={promoteTooltipLabel} placement="bottom">
-                <button
-                  type="button"
-                  className={`icon-button icon-button--soft edit-stage__promote-btn ${
+            <div className="relative" ref={promoteRef}>
+              <IconButton
+                variant="soft"
+                active={promoteOpen}
+                tooltip={promoteTooltipLabel}
+                label={promoteAriaLabel}
+                className={
+                  promotedOutput
+                    ? "is-ready border-[color-mix(in_srgb,var(--teal)_45%,var(--line))] bg-teal-soft text-teal"
+                    : promoteFailed
+                      ? "is-error border-[color-mix(in_srgb,var(--hot)_45%,var(--line))] bg-hot-soft text-hot"
+                      : "is-accent"
+                }
+                aria-expanded={promoteOpen}
+                aria-haspopup="dialog"
+                disabled={promoting}
+                onClick={() => setPromoteOpen((prev) => !prev)}
+              >
+                {promoteBusy ? (
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                ) : (
+                  <Sparkles size={15} aria-hidden="true" />
+                )}
+                <span
+                  className={`-top-[3px] -right-[3px] absolute inline-flex items-center justify-center min-w-[15px] h-3.5 py-0 px-[3px] rounded-full shadow-[0_0_0_1.5px_var(--panel-surface)] font-mono text-3xs font-semibold leading-none tracking-[-0.02em] pointer-events-none ${
                     promotedOutput
-                      ? "is-ready"
+                      ? "bg-teal text-accent-contrast"
                       : promoteFailed
-                        ? "is-error"
-                        : "is-accent"
-                  } ${promoteOpen ? "is-active" : ""}`}
-                  aria-label={promoteAriaLabel}
-                  aria-expanded={promoteOpen}
-                  aria-haspopup="dialog"
-                  disabled={promoting}
-                  onClick={() => setPromoteOpen((prev) => !prev)}
+                        ? "bg-hot text-hot-contrast"
+                        : "bg-accent-fill text-accent-contrast"
+                  }`}
                 >
-                  {promoteBusy ? (
-                    <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                  ) : (
-                    <Sparkles size={15} aria-hidden="true" />
-                  )}
-                  <span className="edit-stage__corner-badge">4K</span>
-                </button>
-              </Tooltip>
+                  4K
+                </span>
+              </IconButton>
 
               {promoteOpen && (
                 <div
-                  className="popover-menu edit-stage__promote-popover"
+                  className="popover-menu top-[calc(100%_+_6px)] right-0 max-desktop:left-0 max-desktop:right-auto gap-2.5 w-[min(296px,_calc(100vw_-_32px))] p-3"
                   role="dialog"
                   aria-label={t("Finish in 4K")}
                 >
                   {promotedOutput ? (
                     <>
-                      <p className="edit-stage__promote-note">
-                        <Sparkles size={14} aria-hidden="true" />
+                      <p className="edit-stage__promote-note flex items-start gap-[7px] m-0 text-xs text-ink-soft leading-[1.45]">
+                        <Sparkles className="flex-none mt-0.5 text-accent-ink" size={14} aria-hidden="true" />
                         <span>{t("4K final image is ready.")}</span>
                       </p>
                       <div className="surface-row edit-stage__promote-popover-row">
@@ -464,7 +472,7 @@ export function EditCompareStage({
                         </button>
                       </div>
                       {canPromote && (
-                        <div className="edit-stage__promote-popover-divider">
+                        <div className="flex flex-col gap-2 pt-2.5 border-t border-t-line">
                           <Select
                             compact
                             ariaLabel={t("Refinish pipeline")}
@@ -489,8 +497,8 @@ export function EditCompareStage({
                     </>
                   ) : (
                     <>
-                      <p className="edit-stage__promote-note">
-                        <Sparkles size={14} aria-hidden="true" />
+                      <p className="edit-stage__promote-note flex items-start gap-[7px] m-0 text-xs text-ink-soft leading-[1.45]">
+                        <Sparkles className="flex-none mt-0.5 text-accent-ink" size={14} aria-hidden="true" />
                         <span>
                           {t("Happy with this edit? Finish this turn in 4K.")}
                         </span>
@@ -505,7 +513,7 @@ export function EditCompareStage({
                       />
                       <button
                         type="button"
-                        className="button button--primary button--small edit-stage__promote-submit"
+                        className="button button--primary button--small w-full justify-center"
                         disabled={promoting || !canPromote}
                         onClick={() => {
                           setPromoteOpen(false);
@@ -533,22 +541,19 @@ export function EditCompareStage({
           )}
 
           {canCompare && (
-            <div className="surface-row surface-row--tight edit-stage__compare-controls">
-              <Tooltip label={t("Compare")} placement="bottom">
-                <button
-                  type="button"
-                  className={`icon-button ${compareMode ? "is-active" : ""}`}
-                  aria-label={t("Compare")}
-                  aria-pressed={compareMode}
-                  onClick={() => setCompareMode((prev) => !prev)}
-                >
-                  <Columns2 size={15} aria-hidden="true" />
-                </button>
-              </Tooltip>
+            <div className="surface-row surface-row--tight gap-[5px]">
+              <IconButton
+                active={compareMode}
+                label={t("Compare")}
+                aria-pressed={compareMode}
+                onClick={() => setCompareMode((prev) => !prev)}
+              >
+                <Columns2 size={15} aria-hidden="true" />
+              </IconButton>
               {compareMode && parentTurn && (
                 <Select
                   compact
-                  className="edit-stage__select"
+                  className="min-w-[108px] max-w-[148px]"
                   ariaLabel={t("Compare against")}
                   value={compareTarget}
                   options={compareTargetOptions}
@@ -559,50 +564,38 @@ export function EditCompareStage({
           )}
 
           {hasPrimaryRightControls && (
-            <span className="edit-stage__toolbar-sep" aria-hidden="true" />
+            <span className="w-px h-4 my-0 mx-0.5 bg-line flex-none" aria-hidden="true" />
           )}
 
           {activeImageRecord && onSendToWorkflow && (
-            <Tooltip label={t("Use in Template")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("Use in Template")}
-                onClick={() => onSendToWorkflow(activeImageRecord.id)}
-              >
-                <Wand2 size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              label={t("Use in Template")}
+              onClick={() => onSendToWorkflow(activeImageRecord.id)}
+            >
+              <Wand2 size={15} aria-hidden="true" />
+            </IconButton>
           )}
 
           {activeImageRecord && (
-            <Tooltip label={t("Region redraw")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("Region redraw")}
-                onClick={() =>
-                  onOpenRedraw(activeImageRecord, selectedTurn?.instruction)
-                }
-              >
-                <ScanFace size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              label={t("Region redraw")}
+              onClick={() =>
+                onOpenRedraw(activeImageRecord, selectedTurn?.instruction)
+              }
+            >
+              <ScanFace size={15} aria-hidden="true" />
+            </IconButton>
           )}
 
           {(promotedOutput ?? activeOutput) && (
-            <Tooltip label={t("Open in Gallery")} placement="bottom">
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("Open in Gallery")}
-                onClick={() =>
-                  onOpenGallery((promotedOutput ?? activeOutput)!.path)
-                }
-              >
-                <ExternalLink size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
+            <IconButton
+              label={t("Open in Gallery")}
+              onClick={() =>
+                onOpenGallery((promotedOutput ?? activeOutput)!.path)
+              }
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+            </IconButton>
           )}
 
           <Tooltip label={t("Download image")} placement="bottom">
@@ -620,7 +613,7 @@ export function EditCompareStage({
             confirmDeleteTurn ? (
               <button
                 type="button"
-                className="button button--danger button--small edit-stage__delete-confirm"
+                className="button button--danger button--small edit-stage__delete-confirm h-7 py-0 px-2 text-2xs"
                 disabled={deletingTurn}
                 onBlur={() => setConfirmDeleteTurn(false)}
                 onClick={() => {
@@ -631,17 +624,15 @@ export function EditCompareStage({
                 {t("Delete")}
               </button>
             ) : (
-              <Tooltip label={t("Delete turn")} placement="bottom">
-                <button
-                  type="button"
-                  className="icon-button icon-button--danger edit-stage__delete-btn"
-                  aria-label={t("Delete turn")}
-                  disabled={deletingTurn}
-                  onClick={() => setConfirmDeleteTurn(true)}
-                >
-                  <Trash2 size={15} aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <IconButton
+                variant="danger"
+                className="edit-stage__delete-btn"
+                label={t("Delete turn")}
+                disabled={deletingTurn}
+                onClick={() => setConfirmDeleteTurn(true)}
+              >
+                <Trash2 size={15} aria-hidden="true" />
+              </IconButton>
             )
           )}
         </div>
@@ -649,7 +640,7 @@ export function EditCompareStage({
 
       <div
         ref={stageRef}
-        className={`media-stage edit-stage__canvas ${compareMode ? "is-comparing" : ""}`.trim()}
+        className={`media-stage relative flex flex-1 items-center justify-center min-h-0 rounded-md border border-line bg-[color-mix(in_srgb,var(--surface)_70%,var(--paper-sunk))] overflow-hidden select-none data-[zoomed=true]:cursor-grab data-[zoomed=true]:touch-none data-[dragging=true]:cursor-grabbing max-desktop:flex-none max-desktop:min-h-[280px] max-desktop:max-h-[56vh] ${compareMode ? "is-comparing" : ""}`.trim()}
         data-zoomed={isZoomed ? "true" : "false"}
         data-dragging={panDragging ? "true" : "false"}
         onPointerDown={handleCanvasPointerDown}
@@ -662,13 +653,13 @@ export function EditCompareStage({
         onDoubleClick={handleCanvasDoubleClick}
       >
         {isRunning ? (
-          <div className="edit-stage__pending">
+          <div className="size-full relative flex items-center justify-center">
             <img
-              className="edit-stage__pending-bg"
+              className="max-w-full max-h-full object-contain blur-[4px] brightness-[0.65] max-desktop:max-h-[56vh]"
               src={beforeUrl}
               alt={t("Source photo")}
             />
-            <div className="edit-stage__pending-overlay">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-5 bg-media-control text-media-ink text-center">
               <LoaderCircle size={26} className="spin" aria-hidden="true" />
               <strong>
                 {selectedTurn?.state === "running"
@@ -677,32 +668,32 @@ export function EditCompareStage({
                     })
                   : t("Queued for editing…")}
               </strong>
-              <p>{selectedTurn?.instruction}</p>
+              <p className="max-w-[420px] m-0 text-sm opacity-[0.92]">{selectedTurn?.instruction}</p>
             </div>
           </div>
         ) : compareMode && canCompare ? (
-          <div className="edit-compare" data-zoomed={isZoomed ? "true" : "false"}>
+          <div className="relative inline-grid place-items-center max-w-full max-h-full touch-none overflow-hidden cursor-ew-resize data-[zoomed=true]:cursor-grab max-desktop:max-h-[56vh]" data-zoomed={isZoomed ? "true" : "false"}>
             <div
-              className={`edit-stage__zoom-layer ${animatedZoom ? "is-animated" : ""}`.trim()}
+              className={`[grid-area:1/1] origin-center will-change-transform size-full flex items-center justify-center ${animatedZoom ? "transition-transform duration-med ease-out-expo" : ""}`.trim()}
               style={transformStyle}
             >
               <img
-                className="edit-compare__img"
+                className="[grid-area:1/1] block max-w-full max-h-full object-contain pointer-events-none max-desktop:max-h-[56vh]"
                 src={afterUrl}
                 alt={t("Edited result")}
                 draggable={false}
               />
             </div>
             <div
-              className="edit-compare__before-clip"
+              className="[grid-area:1/1] size-full flex items-center justify-center pointer-events-none"
               style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
             >
               <div
-                className={`edit-stage__zoom-layer ${animatedZoom ? "is-animated" : ""}`.trim()}
+                className={`origin-center will-change-transform size-full flex items-center justify-center ${animatedZoom ? "transition-transform duration-med ease-out-expo" : ""}`.trim()}
                 style={transformStyle}
               >
                 <img
-                  className="edit-compare__img"
+                  className="[grid-area:1/1] block max-w-full max-h-full object-contain pointer-events-none max-desktop:max-h-[56vh]"
                   src={beforeUrl}
                   alt={t("Before edit")}
                   draggable={false}
@@ -710,18 +701,18 @@ export function EditCompareStage({
               </div>
             </div>
             <div
-              className="edit-compare__divider"
+              className="top-0 bottom-0 absolute w-0.5 -translate-x-px bg-media-ink shadow-media pointer-events-auto cursor-ew-resize z-3"
               data-compare-handle="true"
               style={{ left: `${splitPercent}%` }}
             >
-              <span className="edit-compare__handle" data-compare-handle="true" />
+              <span className="top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 size-7 absolute rounded-full border-2 border-media-control bg-media-ink shadow-media cursor-ew-resize" data-compare-handle="true" />
             </div>
-            <Badge tone="overlay" className="edit-compare__badge edit-compare__badge--before">
+            <Badge tone="overlay" className="top-2.5 absolute pointer-events-none left-2.5">
               {compareTarget === "parent" && parentTurn
                 ? t("Turn #{index}", { index: parentTurn.index })
                 : t("Original image")}
             </Badge>
-            <Badge tone="overlay" className="edit-compare__badge edit-compare__badge--after">
+            <Badge tone="overlay" className="top-2.5 absolute pointer-events-none right-2.5">
               {promotedOutput
                 ? t("Turn #{index} · 4K", { index: selectedTurn?.index ?? 0 })
                 : t("Turn #{index}", { index: selectedTurn?.index ?? 0 })}
@@ -732,17 +723,17 @@ export function EditCompareStage({
               max={98}
               value={splitPercent}
               aria-label={t("Before and after split position")}
-              className="edit-compare__range"
+              className="absolute inset-x-3 bottom-2.5 top-auto w-[calc(100%_-_24px)] accent-accent-fill cursor-ew-resize"
               onChange={(event) => setSplitPercent(Number(event.target.value))}
             />
           </div>
         ) : (
           <div
-            className={`edit-stage__zoom-layer ${animatedZoom ? "is-animated" : ""}`.trim()}
+            className={`origin-center will-change-transform size-full flex items-center justify-center ${animatedZoom ? "transition-transform duration-med ease-out-expo" : ""}`.trim()}
             style={transformStyle}
           >
             <img
-              className="edit-stage__img"
+              className="block max-w-full max-h-full object-contain max-desktop:max-h-[56vh]"
               src={afterUrl}
               alt={selectedTurn ? selectedTurn.instruction : session.title}
               draggable={false}
@@ -751,75 +742,41 @@ export function EditCompareStage({
         )}
 
         {!isRunning && (
-          <div
-            className="media-hud edit-stage__zoom-hud"
-            data-zoom-hud="true"
-            role="group"
-            aria-label={t("Zoom controls")}
-          >
-            <Tooltip label={t("Zoom out")} placement="top">
-              <button
-                type="button"
-                className="media-hud__btn"
-                aria-label={t("Zoom out")}
-                onClick={zoomOut}
-                disabled={scale <= 1.01}
-              >
-                <Minus size={14} aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <span className="media-hud__readout" aria-live="polite">
-              {zoomPercent}%
-            </span>
-            <Tooltip label={t("Zoom in")} placement="top">
-              <button
-                type="button"
-                className="media-hud__btn"
-                aria-label={t("Zoom in")}
-                onClick={zoomIn}
-              >
-                <Plus size={14} aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <Tooltip label={t("Actual size (1:1)")} placement="top">
-              <button
-                type="button"
-                className="media-hud__chip"
-                aria-label={t("Actual size (1:1)")}
-                onClick={() => toggleActualSize()}
-              >
-                1:1
-              </button>
-            </Tooltip>
-            {isZoomed && (
-              <Tooltip label={t("Fit to screen")} placement="top">
-                <button
-                  type="button"
-                  className="media-hud__btn"
-                  aria-label={t("Fit to screen")}
-                  onClick={resetZoom}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />
-                </button>
-              </Tooltip>
-            )}
-          </div>
+          <ZoomHud
+            className={`left-[50%] -translate-x-1/2 absolute z-4 ${compareMode ? "bottom-[42px]" : "bottom-3"}`}
+            zoomPercent={`${zoomPercent}%`}
+            isZoomed={isZoomed}
+            canZoomOut={scale > 1.01}
+            onZoomOut={zoomOut}
+            onZoomIn={zoomIn}
+            onActualSize={() => toggleActualSize()}
+            onResetZoom={resetZoom}
+            ariaLabel={t("Zoom controls")}
+            zoomOutLabel={t("Zoom out")}
+            zoomInLabel={t("Zoom in")}
+            actualSizeLabel={t("Actual size (1:1)")}
+            resetLabel={t("Fit to screen")}
+          />
         )}
       </div>
 
-      <div className="edit-filmstrip" role="list" aria-label={t("Edit history")}>
+      <div className="flex flex-none items-center [justify-content:safe_center] gap-1.5 pb-0.5 overflow-x-auto" role="list" aria-label={t("Edit history")}>
         <Tooltip label={t("Original photo")} placement="top">
           <button
             type="button"
             role="listitem"
-            className={`edit-filmstrip__item ${selectedTurnId === null ? "is-selected" : ""}`}
+            className={`flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] rounded-sm border-[1.5px] bg-surface text-ink cursor-pointer transition-[border-color,transform] duration-fast ease-standard ${
+              selectedTurnId === null
+                ? "is-selected border-accent-fill"
+                : "border-line hover:border-line-strong"
+            }`}
             onClick={() => onSelectTurn(null)}
           >
-            <img
+            <img className="size-11 flex items-center justify-center rounded-xs bg-control object-cover"
               src={referenceThumbnailUrl(session.source_reference_id)}
               alt={t("Original photo")}
             />
-            <span className="edit-filmstrip__label">{t("Original image")}</span>
+            <span className="text-2xs font-semibold whitespace-nowrap">{t("Original image")}</span>
           </button>
         </Tooltip>
 
@@ -836,13 +793,17 @@ export function EditCompareStage({
               <button
                 type="button"
                 role="listitem"
-                className={`edit-filmstrip__item ${active ? "is-selected" : ""} is-${turn.state}`}
+                className={`flex flex-none flex-col items-center gap-[3px] w-14 p-[3px] rounded-sm border-[1.5px] bg-surface text-ink cursor-pointer transition-[border-color,transform] duration-fast ease-standard ${
+                  active
+                    ? "is-selected border-accent-fill"
+                    : "border-line hover:border-line-strong"
+                } is-${turn.state}`}
                 onClick={() => onSelectTurn(turn.id)}
               >
                 {thumbUrl ? (
-                  <img src={thumbUrl} alt={turn.instruction} />
+                  <img className="size-11 flex items-center justify-center rounded-xs bg-control object-cover" src={thumbUrl} alt={turn.instruction} />
                 ) : (
-                  <div className="edit-filmstrip__placeholder">
+                  <div className="size-11 flex items-center justify-center rounded-xs bg-control object-cover">
                     {turn.state === "running" || turn.state === "queued" ? (
                       <LoaderCircle size={16} className="spin" aria-hidden="true" />
                     ) : (
@@ -850,7 +811,7 @@ export function EditCompareStage({
                     )}
                   </div>
                 )}
-                <span className="edit-filmstrip__label">
+                <span className="text-2xs font-semibold whitespace-nowrap">
                   #{turn.index}
                   {has4k ? " · 4K" : ""}
                 </span>

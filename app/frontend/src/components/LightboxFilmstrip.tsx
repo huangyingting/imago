@@ -69,7 +69,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
 
   return (
     <div
-      className="media-panel lightbox-filmstrip"
+      className="media-panel lightbox-filmstrip w-fit min-w-0 overflow-hidden py-1.5 px-2"
       data-lightbox-hud="true"
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -84,7 +84,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
     >
       <div
         ref={trackRef}
-        className="lightbox-filmstrip__track scroll-none"
+        className="lightbox-filmstrip__track flex snap-x snap-proximity overflow-x-auto overflow-y-hidden relative items-center gap-1.5 w-full max-w-full p-0.5 scroll-none"
         role="group"
         aria-label={t("Image filmstrip")}
       >
@@ -98,7 +98,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
               type="button"
               aria-current={active ? "true" : undefined}
               aria-label={fileName(item.path)}
-              className={`lightbox-filmstrip__item ${active ? "is-active" : ""}`.trim()}
+              className={`lightbox-filmstrip__item snap-center relative flex-none p-0 rounded-sm overflow-hidden cursor-pointer ${active ? "is-active" : ""}`.trim()}
               onClick={() => {
                 if (!active) {
                   onSelect(item);
@@ -106,7 +106,7 @@ export const LightboxFilmstrip = memo(function LightboxFilmstrip({
               }}
             >
               <img
-                className="media-cover"
+                className="media-cover pointer-events-none"
                 src={thumb.src}
                 width={thumb.width}
                 height={thumb.height}

@@ -43,7 +43,7 @@ export function CharacterSettings({
       open={openSettings.has("character")}
       onToggle={() => toggleSettings("character")}
     >
-      <div className="advanced-grid">
+      <div className="advanced-grid grid pt-0">
         <Field
           id="character"
           label={c("Character")}
@@ -72,7 +72,7 @@ export function CharacterSettings({
         </Field>
         {selectedCharacter && selectedCharacterItem && (
           <Field id="character-weight" label={c("Character weight")} inline>
-            <div className="generation-settings__steps">
+            <div className="generation-settings__steps grid grid-cols-[minmax(0,1fr)_minmax(24px,max-content)] items-center gap-2">
               <input
                 id="character-weight"
                 className="slider"
@@ -90,7 +90,7 @@ export function CharacterSettings({
                   ));
                 }}
               />
-              <output htmlFor="character-weight">
+              <output className="text-accent font-mono text-2xs font-semibold tabular-nums text-right" htmlFor="character-weight">
                 {selectedCharacter.strength}
               </output>
             </div>

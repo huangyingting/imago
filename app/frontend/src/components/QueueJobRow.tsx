@@ -14,7 +14,7 @@ import {
 import { memo } from "react";
 
 import { Tooltip } from "./Tooltip";
-import { Notice } from "./ui";
+import { IconButton, Notice } from "./ui";
 import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../i18n";
 import { api } from "../lib/api";
 import {
@@ -186,16 +186,16 @@ export const JobRow = memo(function JobRow({
       ? `${job.request.prompt.slice(0, 319).trimEnd()}…`
       : job.request.prompt;
   const hoverDetails = (
-    <span className="job-row__tooltip">
+    <span className="job-row__tooltip grid gap-[5px] max-w-[min(42ch,_70vw)] text-left whitespace-normal">
       <strong>{stateLabel}</strong>
-      <span>{promptPreview}</span>
-      <span>
+      <span className="block wrap-anywhere">{promptPreview}</span>
+      <span className="block wrap-anywhere">
         {[model ? fileName(model) : null, ...detailFacts]
           .filter(Boolean)
           .join(" · ")}
       </span>
-      {outputLabel && <span>{outputLabel}</span>}
-      <span>{timeline.join(" · ")}</span>
+      {outputLabel && <span className="block wrap-anywhere">{outputLabel}</span>}
+      <span className="block wrap-anywhere">{timeline.join(" · ")}</span>
     </span>
   );
   const summaryLabel = [
@@ -220,7 +220,7 @@ export const JobRow = memo(function JobRow({
           aria-expanded={expanded}
           aria-label={summaryLabel}
         >
-          <span className="job-row__state">
+          <span className="inline-flex text-[var(--row)]">
             <StateIcon
               size={14}
               className={job.state === "running" ? "spin" : undefined}
@@ -228,16 +228,16 @@ export const JobRow = memo(function JobRow({
             />
             <span className="sr-only">{stateLabel}</span>
           </span>
-          <span className="job-row__lead">
+          <span className="grid gap-0.5 min-w-0">
             <span
-              className={`job-row__primary ${
-                job.state === "failed" ? "job-row__primary--error" : ""
+              className={`flex items-center gap-[5px] min-w-0 text-sm font-medium ${
+                job.state === "failed" ? "text-hot" : "text-ink"
               }`}
             >
               {outputSummary && job.state !== "failed" && (
-                <ImageIcon size={12} aria-hidden="true" />
+                <ImageIcon className="flex-none" size={12} aria-hidden="true" />
               )}
-              <span>{sub}</span>
+              <span className="truncate min-w-0">{sub}</span>
             </span>
             <span className="job-row__facts-line">
               {compactFacts.length
@@ -247,47 +247,47 @@ export const JobRow = memo(function JobRow({
           </span>
           <ChevronDown
             size={15}
-            className="surface-disclosure__chevron job-row__chevron"
+            className="surface-disclosure__chevron"
             aria-hidden="true"
           />
         </button>
       </Tooltip>
 
       {expanded && (
-        <div className="job-row__detail">
-          <p className="u-eyebrow job-row__label">{t("Prompt")}</p>
-          <p className="job-row__full">{job.request.prompt}</p>
+        <div className="grid gap-[9px] min-w-0 mt-0 mr-2.5 mb-0 ml-3.5 pt-0.5 px-0 pb-2.5 border-t border-t-line animate-[surface-in_0.2s_var(--ease)_backwards]">
+          <p className="u-eyebrow pt-[9px] tracking-[0.12em]">{t("Prompt")}</p>
+          <p className="text-sm leading-[1.6] wrap-anywhere">{job.request.prompt}</p>
 
-          <dl className="job-specs">
-            <div>
-              <dt className="u-eyebrow">{t("Render behavior")}</dt>
-              <dd className="u-truncate">{behavior}</dd>
+          <dl className="job-specs grid grid-cols-[repeat(auto-fit,minmax(88px,1fr))] gap-px m-0 bg-line border border-line rounded-sm overflow-hidden">
+            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+              <dt className="u-eyebrow tracking-[0.14em]">{t("Render behavior")}</dt>
+              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{behavior}</dd>
             </div>
-            <div>
-              <dt className="u-eyebrow">{t("Output size")}</dt>
-              <dd className="u-truncate">
+            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+              <dt className="u-eyebrow tracking-[0.14em]">{t("Output size")}</dt>
+              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">
                 {outputWidth && outputHeight
                   ? `${outputWidth} × ${outputHeight}`
                   : t("Unavailable")}
               </dd>
             </div>
             {outputDiffersFromBase && (
-              <div>
-                <dt className="u-eyebrow">{t("Base render")}</dt>
-                <dd className="u-truncate">{`${baseWidth} × ${baseHeight}`}</dd>
+              <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+                <dt className="u-eyebrow tracking-[0.14em]">{t("Base render")}</dt>
+                <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{`${baseWidth} × ${baseHeight}`}</dd>
               </div>
             )}
-            <div>
-              <dt className="u-eyebrow">{t("Steps")}</dt>
-              <dd className="u-truncate">{steps ?? t("Unavailable")}</dd>
+            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+              <dt className="u-eyebrow tracking-[0.14em]">{t("Steps")}</dt>
+              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{steps ?? t("Unavailable")}</dd>
             </div>
-            <div>
-              <dt className="u-eyebrow">{t("Seed")}</dt>
-              <dd className="u-truncate">{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
+            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+              <dt className="u-eyebrow tracking-[0.14em]">{t("Seed")}</dt>
+              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{seed === undefined ? t("Unavailable") : formatSeed(seed)}</dd>
             </div>
-            <div>
-              <dt className="u-eyebrow">{t("Model")}</dt>
-              <dd className="u-truncate">
+            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+              <dt className="u-eyebrow tracking-[0.14em]">{t("Model")}</dt>
+              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">
                 {model ? (
                   <Tooltip label={model}>
                     <span>{fileName(model)}</span>
@@ -297,66 +297,64 @@ export const JobRow = memo(function JobRow({
                 )}
               </dd>
             </div>
-            <div>
-              <dt className="u-eyebrow">{t("Pipeline")}</dt>
-              <dd className="u-truncate">{pipeline ?? t("Unavailable")}</dd>
+            <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+              <dt className="u-eyebrow tracking-[0.14em]">{t("Pipeline")}</dt>
+              <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{pipeline ?? t("Unavailable")}</dd>
             </div>
-            {job.program && <div><dt className="u-eyebrow">{t("Plan details")}</dt><dd className="u-truncate"><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
+            {job.program && <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0"><dt className="u-eyebrow tracking-[0.14em]">{t("Plan details")}</dt><dd className="u-truncate m-0 text-sm font-medium tabular-nums"><code>{job.program.fingerprint.slice(0, 12)}</code> · {job.program.backend} · v{job.program.version}</dd></div>}
             {job.result?.timings && Object.keys(job.result.timings).length > 0 && (() => {
               const stageLabels = api.cachedDefaults()?.options.limits.timing_stages ?? {};
               const entries = Object.entries(job.result.timings).filter(([stage]) => stage in stageLabels);
               if (entries.length === 0) return null;
               return (
-                <div>
-                  <dt className="u-eyebrow">{t("Stage timings")}</dt>
-                  <dd className="u-truncate job-row__timings">
+                <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+                  <dt className="u-eyebrow tracking-[0.14em]">{t("Stage timings")}</dt>
+                  <dd className="u-truncate job-row__timings font-mono text-2xs m-0 text-sm font-medium tabular-nums">
                     {entries.map(([stage, seconds]) => `${serviceLabel(stageLabels[stage], locale, t)} ${formatDuration(seconds, locale)}`).join(" · ")}
                   </dd>
                 </div>
               );
             })()}
             {referenceLabel && (
-              <div>
-                <dt className="u-eyebrow">{t("Conditioning")}</dt>
-                <dd className="u-truncate">{referenceLabel}</dd>
+              <div className="grid gap-0.5 py-1.5 px-2 bg-surface-2 min-w-0">
+                <dt className="u-eyebrow tracking-[0.14em]">{t("Conditioning")}</dt>
+                <dd className="u-truncate m-0 text-sm font-medium tabular-nums">{referenceLabel}</dd>
               </div>
             )}
           </dl>
 
-          <div className="job-row__facts">
+          <div className="job-row__facts flex items-center gap-y-1.5 gap-x-2.5 flex-wrap min-w-0 text-muted text-xs">
             <Tooltip label={job.id}>
-              <span>
-                <code>{job.id.slice(0, 8)}</code>
+              <span className="truncate inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                <code className="py-0.5 px-[7px] bg-surface-2 border border-line rounded-xs font-mono text-2xs">{job.id.slice(0, 8)}</code>
               </span>
             </Tooltip>
-            <Tooltip
-              openOnClick
-              label={
-                <span className="job-row__tooltip">
+            <IconButton
+              variant="quiet"
+              size="xs"
+              className="cursor-help"
+              label={timeline.join(". ")}
+              tooltipOpenOnClick
+              tooltip={
+                <span className="job-row__tooltip grid gap-[5px] max-w-[min(42ch,_70vw)] text-left whitespace-normal">
                   {timeline.map((item) => (
                     <span key={item}>{item}</span>
                   ))}
                 </span>
               }
             >
-              <button
-                type="button"
-                className="icon-button icon-button--quiet icon-button--xs job-row__meta-icon"
-                aria-label={timeline.join(". ")}
-              >
-                <Clock3 size={13} aria-hidden="true" />
-              </button>
-            </Tooltip>
+              <Clock3 size={13} aria-hidden="true" />
+            </IconButton>
             {subdir && (
               <Tooltip label={subdir}>
-                <span>
+                <span className="truncate inline-flex items-center gap-1.5 min-w-0 max-w-full">
                   <FolderOutput size={12} aria-hidden="true" />
                   {subdir}
                 </span>
               </Tooltip>
             )}
             {job.attempts > 1 && (
-              <span>
+              <span className="truncate inline-flex items-center gap-1.5 min-w-0 max-w-full">
                 <RotateCcw size={12} aria-hidden="true" />
                 {t("{count} attempts", { count: job.attempts })}
               </span>
@@ -369,86 +367,87 @@ export const JobRow = memo(function JobRow({
               compact
               role="alert"
               icon={<CircleAlert size={14} aria-hidden="true" />}
-              className="job-row__error"
+              className="wrap-anywhere"
             >
               {job.error}
             </Notice>
           )}
           {outputs.length > 0 && (
-            <div className="job-row__outputs">
+            <div className="flex items-center justify-between gap-2 min-w-0 py-1.5 px-2 bg-accent-soft rounded-sm text-sm [&>span]:inline-flex [&>span]:items-center [&>span]:gap-2 [&>span]:min-w-0 [&>span]:text-accent [&>span]:font-mono [&>span]:text-2xs [&>span]:truncate [&>span>span]:min-w-0 [&>span>span]:truncate">
               <Tooltip label={outputs.join("\n")}>
                 <span>
                   <ImageIcon size={14} aria-hidden="true" />
                   <span>{outputs.map(fileName).join(", ")}</span>
                 </span>
               </Tooltip>
-              <Tooltip label={t("Open image")} placement="left">
-                <button
-                  type="button"
-                  className="icon-button icon-button--quiet icon-button--sm job-row__action"
-                  onClick={() => onOpenGallery(outputs[0])}
-                  aria-label={t("Open image")}
-                >
-                  <ArrowRight size={15} aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <IconButton
+                variant="quiet"
+                size="sm"
+                className="job-row__action"
+                label={t("Open image")}
+                tooltipPlacement="left"
+                onClick={() => onOpenGallery(outputs[0])}
+              >
+                <ArrowRight size={15} aria-hidden="true" />
+              </IconButton>
             </div>
           )}
 
           {(onReuse || onRetry || onCancel || onPromote) && (
-            <div className="job-row__actions">
+            <div className="flex items-center justify-end gap-1 flex-wrap min-w-0 pt-px">
               {onPromote && <button type="button" className="button button--secondary button--small" onClick={() => onPromote(job)} disabled={busy}>{t("Make final")}</button>}
               {onReuse && (
-                <Tooltip label={t("Reuse prompt")}>
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--sm job-row__action"
-                    onClick={() => onReuse(job)}
-                    aria-label={t("Reuse prompt")}
-                  >
-                    <Wand2 size={15} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                <IconButton
+                  variant="quiet"
+                  size="sm"
+                  className="job-row__action"
+                  label={t("Reuse prompt")}
+                  tooltipPlacement="top"
+                  onClick={() => onReuse(job)}
+                >
+                  <Wand2 size={15} aria-hidden="true" />
+                </IconButton>
               )}
               {onRetry && (
-                <Tooltip label={t("Retry")}>
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--sm job-row__action"
-                    onClick={() => onRetry(job)}
-                    disabled={busy}
-                    aria-busy={busy}
-                    aria-label={t("Retry")}
-                  >
-                    <RotateCcw
-                      size={15}
-                      className={busy ? "spin" : undefined}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </Tooltip>
+                <IconButton
+                  variant="quiet"
+                  size="sm"
+                  className="job-row__action"
+                  label={t("Retry")}
+                  tooltipPlacement="top"
+                  onClick={() => onRetry(job)}
+                  disabled={busy}
+                  aria-busy={busy}
+                >
+                  <RotateCcw
+                    size={15}
+                    className={busy ? "spin" : undefined}
+                    aria-hidden="true"
+                  />
+                </IconButton>
               )}
               {onCancel && (
-                <Tooltip label={t("Cancel")}>
-                  <button
-                    type="button"
-                    className="icon-button icon-button--quiet icon-button--danger icon-button--sm job-row__action"
-                    onClick={() => onCancel(job)}
-                    disabled={busy}
-                    aria-busy={busy}
-                    aria-label={t("Cancel")}
-                  >
-                    {busy ? (
-                      <LoaderCircle
-                        size={15}
-                        className="spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <X size={15} aria-hidden="true" />
-                    )}
-                  </button>
-                </Tooltip>
+                <IconButton
+                  variant="quiet"
+                  danger
+                  size="sm"
+                  className="job-row__action"
+                  label={t("Cancel")}
+                  tooltipPlacement="top"
+                  onClick={() => onCancel(job)}
+                  disabled={busy}
+                  aria-busy={busy}
+                >
+                  {busy ? (
+                    <LoaderCircle
+                      size={15}
+                      className="spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <X size={15} aria-hidden="true" />
+                  )}
+                </IconButton>
               )}
             </div>
           )}

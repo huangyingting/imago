@@ -77,14 +77,19 @@
   color: var(--ink);
 }
 
-.button--secondary:hover:not(:disabled) {
+.button--secondary:hover:not(:disabled),
+.text-button:hover {
   border-color: var(--accent);
   color: var(--accent);
 }
 
 .button--secondary.is-active,
 .button--secondary[aria-expanded="true"],
-.button--secondary[aria-pressed="true"] {
+.button--secondary[aria-pressed="true"],
+.button--compact:hover:not(:disabled),
+.icon-button--soft.is-active,
+.icon-button--soft.is-accent,
+.icon-button--soft[aria-pressed="true"] {
   background: var(--accent-soft);
   border-color: var(--accent-line);
   color: var(--accent-ink);
@@ -143,12 +148,6 @@
   letter-spacing: 0;
 }
 
-.button--compact:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
-}
-
 .button--compact.is-active,
 .button--compact[aria-pressed="true"],
 .button--compact[aria-selected="true"] {
@@ -179,11 +178,6 @@
   transition:
     color var(--dur-fast) var(--ease),
     border-color var(--dur-fast) var(--ease);
-}
-
-.text-button:hover {
-  color: var(--accent);
-  border-color: var(--accent);
 }
 
 .icon-button {
@@ -245,14 +239,6 @@
 
 .icon-button--round {
   border-radius: var(--radius-pill);
-}
-
-.icon-button--soft.is-active,
-.icon-button--soft.is-accent,
-.icon-button--soft[aria-pressed="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--accent-ink);
 }
 
 .icon-button--danger:hover:not(:disabled) {

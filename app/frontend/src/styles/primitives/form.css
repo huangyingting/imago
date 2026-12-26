@@ -633,6 +633,11 @@ textarea.field-control {
   color: var(--ink);
 }
 
+.segmented__option:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .segmented__option:active {
   transition-duration: var(--dur-instant);
   transform: scale(0.96);
@@ -786,17 +791,6 @@ textarea.field-control {
   pointer-events: none;
 }
 
-.prompt-queue-control {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-height: 24px;
-  color: var(--muted);
-  font-size: var(--step-1);
-}
-
 .prompt-queue-control label {
   display: inline-flex;
   align-items: center;
@@ -814,10 +808,7 @@ textarea.field-control {
 }
 
 .prompt-queue-control__count {
-  flex: none;
   color: var(--accent-ink);
-  font-family: var(--font-mono);
-  font-size: var(--step-0);
 }
 
 .prompt-queue-control__count.is-error {

@@ -7,6 +7,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
+import { IconButton } from "./ui/IconButton";
 
 interface ModalProps {
   title: string;
@@ -63,15 +64,14 @@ export function Modal({
             <h2 id={titleId}>{title}</h2>
             {description && <p className="modal__description">{description}</p>}
           </div>
-          <button
-            type="button"
-            className="icon-button"
+          <IconButton
+            label={closeLabel}
+            tooltip={false}
             onClick={onClose}
             disabled={closeDisabled}
-            aria-label={closeLabel}
           >
             <X size={18} aria-hidden="true" />
-          </button>
+          </IconButton>
         </header>
         <div className="modal__content">{children}</div>
       </section>

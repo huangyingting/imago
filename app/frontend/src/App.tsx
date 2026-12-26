@@ -423,7 +423,7 @@ function AppWorkspace() {
         </ViewLoadBoundary>
       )}
       <ViewLoadBoundary key={view === "gallery" ? "gallery" : view}>
-        <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+        <Suspense fallback={<div className="flex-1 min-h-[60vh]" aria-busy="true" />}>
           {view === "edit" && (
             <EditView
               jobsVersion={editSessionsChange.version}
@@ -470,7 +470,7 @@ function AppWorkspace() {
       {galleryVisited && (
         <div className="view-keepalive" hidden={view !== "gallery"}>
           <ViewLoadBoundary>
-            <Suspense fallback={<div className="view-loading" aria-busy="true" />}>
+            <Suspense fallback={<div className="flex-1 min-h-[60vh]" aria-busy="true" />}>
               <GalleryView
                 active={view === "gallery"}
                 routeParams={view === "gallery" ? routeParams : undefined}

@@ -664,7 +664,7 @@ function CompareViewComponent({
           t={t}
         />
 
-        <section className="comparison__results">
+        <section className="comparison__results [grid-column:1] [grid-row:1] grid-rows-[auto_minmax(0,1fr)] h-full min-w-0 min-h-0 overflow-hidden">
           <ComparisonToolbar
             runLoading={runLoading}
             displayedRun={displayedRun}

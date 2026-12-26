@@ -1,0 +1,109 @@
+/* Tailwind CSS v4 design-token bridge.
+ * Locks utilities strictly to Imago Studio's semantic tokens in theme.css
+ * (no raw Tailwind color palettes or off-scale font sizes).
+ */
+
+@source "../..";
+@source not "../../i18n";
+@source not "../../types";
+
+@custom-variant max-desktop (@media (max-width: 1180px));
+@custom-variant max-tablet (@media (max-width: 760px));
+@custom-variant max-mobile (@media (max-width: 480px));
+@custom-variant min-tablet (@media (min-width: 761px));
+@custom-variant min-desktop (@media (min-width: 1181px));
+
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --font-*: initial;
+  --breakpoint-*: initial;
+}
+
+@theme inline {
+  /* Semantic surfaces */
+  --color-canvas: var(--workspace-canvas);
+  --color-chrome: var(--chrome-surface);
+  --color-panel: var(--panel-surface);
+  --color-paper: var(--paper);
+  --color-paper-sunk: var(--paper-sunk);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-control: var(--control-surface);
+  --color-control-active: var(--control-active);
+  --color-dock: var(--dock-bg);
+  --color-dock-line: var(--dock-line);
+  --color-scrim: var(--scrim);
+
+  /* Ink & borders */
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  /* Brand & semantic accents */
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-contrast: var(--accent-contrast);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+  --color-hot: var(--hot);
+  --color-hot-soft: var(--hot-soft);
+  --color-hot-contrast: var(--hot-contrast);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+
+  /* Dark-mat media HUD */
+  --color-media: var(--media-canvas);
+  --color-media-ink: var(--media-ink);
+  --color-media-muted: var(--media-muted);
+  --color-media-control: var(--media-control);
+  --color-media-control-hover: var(--media-control-hover);
+  --color-media-overlay: var(--media-overlay-strong);
+  --color-media-line: var(--media-line);
+  --color-media-line-strong: var(--media-line-strong);
+
+  /* Typography (static scale & families — no self-referencing custom props) */
+  --font-sans: "Inter Variable", "Imago CJK", "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Space Mono", "Imago CJK", "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Source Han Sans SC", ui-monospace, SFMono-Regular,
+    Menlo, monospace;
+  --text-3xs: 0.625rem;
+  --text-2xs: var(--step-0);
+  --text-xs: var(--step-1);
+  --text-sm: var(--step-2);
+  --text-base: var(--step-3);
+  --text-lg: var(--step-4);
+  --text-xl: var(--step-6);
+
+  /* Radii (static scale) */
+  --radius-none: 0px;
+  --radius-2xs: 3px;
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 999px;
+
+  /* Shadows (mapped to theme-reactive tokens with distinct aliases) */
+  --shadow-sm: var(--shadow-control);
+  --shadow-md: var(--shadow-card);
+  --shadow-lg: var(--shadow-pop);
+  --shadow-xl: var(--shadow-dock);
+  --shadow-media: var(--media-shadow);
+  --shadow-glow: var(--glow);
+
+  /* Motion */
+  --ease-standard: var(--ease);
+  --ease-expo: var(--ease-out-expo);
+  --ease-bouncy: var(--ease-spring);
+}

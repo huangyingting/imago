@@ -421,15 +421,15 @@ export function TemplateEditorModal({
       className="workflow-editor-modal"
     >
 
-        <form className="workflow-editor-modal__body" onSubmit={handleSubmit}>
+        <form className="py-4 px-5 overflow-y-auto flex flex-col gap-3.5" onSubmit={handleSubmit}>
           {(localError || error) && (
             <Notice tone="danger" compact role="alert">
               {localError || error}
             </Notice>
           )}
 
-          <div className="workflow-editor__grid">
-            <label className="field workflow-field">
+          <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
+            <label className="field gap-1 text-xs text-ink-soft">
               <span>{t("Template name")}</span>
               <input
                 type="text"
@@ -440,7 +440,7 @@ export function TemplateEditorModal({
               />
             </label>
 
-            <div className="field workflow-field">
+            <div className="field gap-1 text-xs text-ink-soft">
               <span>{t("Category")}</span>
               <Select
                 compact
@@ -455,7 +455,7 @@ export function TemplateEditorModal({
             </div>
           </div>
 
-          <label className="field workflow-field">
+          <label className="field gap-1 text-xs text-ink-soft">
             <span>{t("Description")}</span>
             <input
               type="text"
@@ -465,8 +465,8 @@ export function TemplateEditorModal({
             />
           </label>
 
-          <div className="workflow-editor__grid">
-            <div className="field workflow-field">
+          <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
+            <div className="field gap-1 text-xs text-ink-soft">
               <span>{t("Execution mode")}</span>
               <Select
                 compact
@@ -492,7 +492,7 @@ export function TemplateEditorModal({
               />
             </div>
 
-            <div className="field workflow-field">
+            <div className="field gap-1 text-xs text-ink-soft">
               <span>{t("Reference mode")}</span>
               <Select
                 compact
@@ -524,7 +524,7 @@ export function TemplateEditorModal({
           />
 
           {executionMode === "per_image" && (
-            <label className="field workflow-field">
+            <label className="field gap-1 text-xs text-ink-soft">
               <span>{t("Default prompt for each photo")}</span>
               <textarea
                 rows={3}
@@ -537,8 +537,8 @@ export function TemplateEditorModal({
             </label>
           )}
 
-          <div className="workflow-editor__grid workflow-editor__grid--3">
-            <label className="workflow-check">
+          <div className="grid grid-cols-3 max-desktop:grid-cols-1 gap-2.5 items-end">
+            <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
               <input
                 type="checkbox"
                 checked={useSourceSize}
@@ -548,7 +548,7 @@ export function TemplateEditorModal({
             </label>
             {!useSourceSize && (
               <>
-                <label className="field workflow-field">
+                <label className="field gap-1 text-xs text-ink-soft">
                   <span>{t("Default width")}</span>
                   <input
                     type="number"
@@ -559,7 +559,7 @@ export function TemplateEditorModal({
                     onChange={(event) => setWidth(event.target.value)}
                   />
                 </label>
-                <label className="field workflow-field">
+                <label className="field gap-1 text-xs text-ink-soft">
                   <span>{t("Default height")}</span>
                   <input
                     type="number"
@@ -577,9 +577,9 @@ export function TemplateEditorModal({
           {activeModeSpec &&
             ((activeModeSpec.variants?.length ?? 0) > 0 ||
               activeModeSpec.strength != null) && (
-              <div className="workflow-editor__grid">
+              <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
                 {(activeModeSpec.variants?.length ?? 0) > 0 && (
-                  <div className="field workflow-field">
+                  <div className="field gap-1 text-xs text-ink-soft">
                     <span>{t("Default reference variant")}</span>
                     <Select
                       compact
@@ -599,7 +599,7 @@ export function TemplateEditorModal({
                   </div>
                 )}
                 {activeModeSpec.strength != null && (
-                  <label className="field workflow-field">
+                  <label className="field gap-1 text-xs text-ink-soft">
                     <span>{t("Default reference strength")}</span>
                     <input
                       type="number"
@@ -617,8 +617,8 @@ export function TemplateEditorModal({
               </div>
             )}
 
-          <div className="workflow-editor__grid">
-            <label className="field workflow-field">
+          <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
+            <label className="field gap-1 text-xs text-ink-soft">
               <span>{t("Produces tags (for chaining)")}</span>
               <input
                 type="text"
@@ -627,7 +627,7 @@ export function TemplateEditorModal({
                 onChange={(event) => setProducesText(event.target.value)}
               />
             </label>
-            <label className="field workflow-field">
+            <label className="field gap-1 text-xs text-ink-soft">
               <span>{t("Accepts tags (for chaining)")}</span>
               <input
                 type="text"
@@ -638,7 +638,7 @@ export function TemplateEditorModal({
             </label>
           </div>
 
-          <div className="field workflow-field">
+          <div className="field gap-1 text-xs text-ink-soft">
             <span>{t("Default seed strategy")}</span>
             <Select
               compact
@@ -653,7 +653,7 @@ export function TemplateEditorModal({
             />
           </div>
 
-          <footer className="workflow-editor-modal__foot">
+          <footer className="flex justify-end gap-2 pt-3 border-t border-t-line">
             <button
               type="button"
               className="button button--secondary"

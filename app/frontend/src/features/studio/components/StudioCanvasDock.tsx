@@ -237,10 +237,10 @@ export function StudioCanvasDock({
     <section className="composer__canvas">
       <div className="composer__dock">
         {initialRemix && (
-          <div className="composer__remix" role="status">
-            <Sparkles size={17} aria-hidden="true" />
-            <div>
-              <strong className="u-truncate">
+          <div className="composer__remix flex items-start gap-2.5 pt-1 pr-0 pb-1 pl-2.5 flex-none text-ink" role="status">
+            <Sparkles className="flex-none mt-px text-accent-ink" size={17} aria-hidden="true" />
+            <div className="grid gap-0.5 min-w-0">
+              <strong className="u-truncate text-sm">
                 {c("Remixing {name}", {
                   name: fileName(initialRemix.source),
                 })}
@@ -419,8 +419,8 @@ export function StudioCanvasDock({
         )}
 
         {serviceWarning && (
-          <p className="composer__service-note" role="status">
-            <CircleAlert size={15} aria-hidden="true" />
+          <p className="composer__service-note flex items-center gap-2 py-2.5 px-3 bg-amber-soft rounded-sm text-ink text-sm" role="status">
+            <CircleAlert className="text-amber flex-none" size={15} aria-hidden="true" />
             {serviceWarning}
           </p>
         )}
@@ -446,12 +446,12 @@ export function StudioCanvasDock({
         {!inspectorOpen && collapsedSummaryText && (
           <button
             type="button"
-            className="chip chip--surface composer__summary-strip"
+            className="chip chip--surface composer__summary-strip self-start max-w-full py-[5px] px-2.5"
             onClick={toggleInspector}
             aria-controls="composer-inspector"
           >
-            <SlidersHorizontal size={13} aria-hidden="true" />
-            <span className="u-truncate composer__summary-strip__text">
+            <SlidersHorizontal className="flex-none text-accent-ink" size={13} aria-hidden="true" />
+            <span className="u-truncate min-w-0">
               {collapsedSummaryText}
             </span>
           </button>

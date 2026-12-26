@@ -117,7 +117,7 @@ export function PromptField({
             <>
               {triggerBuckets.length > 0 && (
                 <div
-                  className="prompt-trigger-buckets"
+                  className="prompt-trigger-buckets flex items-center flex-1 flex-wrap justify-start gap-[5px] min-w-0"
                   aria-label={c("Automatic LoRA triggers")}
                 >
                   {triggerBuckets.flatMap(({ entry, item }) => {
@@ -135,7 +135,7 @@ export function PromptField({
                           >
                             <button
                               type="button"
-                              className="prompt-trigger-restore"
+                              className="prompt-trigger-restore inline-flex items-center justify-center min-h-[25px] text-muted bg-transparent rounded-full cursor-pointer py-[3px] px-2 font-mono text-2xs hover:text-accent-ink"
                               aria-label={c("Add trigger for {label}", {
                                 label: item.label,
                               })}
@@ -157,7 +157,7 @@ export function PromptField({
                           >
                             <button
                               type="button"
-                              className="prompt-trigger-tag"
+                              className="prompt-trigger-tag inline-flex items-center gap-1 w-max max-w-full min-h-[25px] py-[3px] px-2 text-muted rounded-full font-mono text-2xs leading-[1.35] wrap-anywhere cursor-pointer active:scale-96 hover:text-accent-ink"
                               aria-label={c("Remove trigger {trigger}", {
                                 trigger: available[0],
                               })}
@@ -175,8 +175,8 @@ export function PromptField({
                             placement="top"
                             key={entry.name}
                           >
-                            <div className="prompt-trigger-required">
-                              <div className="prompt-trigger-select">
+                            <div className="inline-flex items-center gap-[3px] min-w-0">
+                              <div className="prompt-trigger-select flex-initial min-w-0 max-w-full">
                                 <Select
                                   id={`prompt-trigger-${item.id}`}
                                   compact
@@ -197,7 +197,7 @@ export function PromptField({
                               </div>
                               <button
                                 type="button"
-                                className="prompt-trigger-remove"
+                                className="prompt-trigger-remove inline-flex items-center justify-center min-h-[25px] text-muted bg-transparent rounded-full cursor-pointer w-[25px] p-0 hover:text-accent-ink"
                                 aria-label={c("Remove trigger for {label}", {
                                   label: item.label,
                                 })}
@@ -222,7 +222,7 @@ export function PromptField({
                         >
                           <button
                             type="button"
-                            className="prompt-trigger-chip"
+                            className="prompt-trigger-chip inline-flex items-center gap-1 w-max max-w-full min-h-[25px] py-[3px] px-2 text-muted rounded-full font-mono text-2xs leading-[1.35] wrap-anywhere cursor-pointer active:scale-96 aria-pressed:text-accent-ink aria-pressed:bg-accent-soft"
                             aria-pressed={enabled}
                             aria-label={c(
                               enabled
@@ -257,7 +257,7 @@ export function PromptField({
                 >
                   <button
                     type="button"
-                    className={`icon-button icon-button--xs icon-button--soft prompt-expand-toggle ${expanded ? "is-active" : ""}`.trim()}
+                    className={`icon-button icon-button--xs icon-button--soft prompt-expand-toggle ml-auto flex-none w-[26px] ${expanded ? "is-active" : ""}`.trim()}
                     aria-pressed={expanded}
                     aria-label={c(
                       expanded ? "Restore prompt editor" : "Expand prompt editor",
@@ -281,7 +281,7 @@ export function PromptField({
         >
           {queueEachLine && !optionalPrompt && (
             <div
-              className="prompt-input__gutter"
+              className="prompt-input__gutter absolute z-2 inset-px pt-3 pr-4 pb-7 pl-11 overflow-hidden pointer-events-none text-sm leading-[1.62] whitespace-pre-wrap wrap-break-word"
               ref={gutterRef}
               aria-hidden="true"
             >
@@ -292,10 +292,10 @@ export function PromptField({
                 return (
                   <div
                     key={index}
-                    className={`prompt-input__line ${isActive ? "is-active" : ""} ${isInvalid ? "is-error" : ""}`.trim()}
+                    className={`prompt-input__line relative ${isActive ? "is-active" : ""} ${isInvalid ? "is-error" : ""}`.trim()}
                   >
-                    <span className="prompt-input__line-num">{lineNumber}</span>
-                    <span className="prompt-input__line-mirror">
+                    <span className="prompt-input__line-num -left-11 top-0 absolute w-[34px] pr-1.5 text-right font-mono text-2xs tabular-nums select-none">{lineNumber}</span>
+                    <span className="invisible">
                       {line || "\u200b"}
                     </span>
                   </div>
@@ -343,18 +343,18 @@ export function PromptField({
         </div>
         {!optionalPrompt && !editReferenceMode && !values.prompt.trim() && onPickStarter && (
           <div className="surface-row prompt-starters" aria-label={c("Try an idea")}>
-            <span className="prompt-starters__label" aria-hidden="true">
-              <Sparkles size={12} />
+            <span className="prompt-starters__label inline-flex items-center gap-1 flex-none text-muted text-2xs font-medium whitespace-nowrap" aria-hidden="true">
+              <Sparkles className="text-accent" size={12} />
               <span>{c("Try an idea")}</span>
             </span>
-            <div className="prompt-starters__list scroll-none">
+            <div className="prompt-starters__list items-center gap-1.5 min-w-0 pr-4 overflow-x-auto scroll-none">
               {PROMPT_STARTERS.map((starter) => {
                 const text = c(starter);
                 return (
                   <button
                     key={starter}
                     type="button"
-                    className="chip chip--sm chip--surface prompt-starter"
+                    className="chip chip--sm chip--surface prompt-starter flex-none block max-w-[280px] py-1 px-2.5 overflow-hidden"
                     onClick={() => onPickStarter(text)}
                   >
                     {text}
@@ -365,8 +365,8 @@ export function PromptField({
           </div>
         )}
         {!optionalPrompt && (
-        <div className="prompt-queue-control">
-          <div className="prompt-queue-control__toggles">
+        <div className="prompt-queue-control flex items-center justify-between flex-wrap gap-2.5 min-h-6 text-muted text-xs">
+          <div className="inline-flex items-center flex-wrap gap-1.5">
             <label
               htmlFor="prompt-draft-only"
               className={`chip chip--sm chip--surface prompt-toggle-pill ${draftOnly ? "is-checked" : ""}`.trim()}
@@ -403,7 +403,7 @@ export function PromptField({
           </div>
           {queueEachLine && (
             <span
-              className={`prompt-queue-control__count ${
+              className={`prompt-queue-control__count flex-none font-mono text-2xs ${
                 promptQueueOverLimit ? "is-error" : ""
               }`.trim()}
               role="status"

@@ -948,7 +948,7 @@ function CreateViewComponent({
   );
 
   return (
-    <div className="view create-view">
+    <div className="view create-view relative w-full h-[calc(_100dvh_-_var(--topbar-h)_-_var(--studio-main-pad,_var(--main-pad))_*_2_)] min-h-[440px] max-desktop:h-auto max-desktop:min-h-[calc(_100dvh_-_var(--topbar-h)_-_var(--studio-main-pad,_var(--main-pad))_*_2_)] max-tablet:h-auto max-tablet:min-h-[calc(100dvh_-_var(--topbar-h)_-_68px)]">
       <h1 className="sr-only">{c("Studio")}</h1>
       <StudioWorkbench
         formRef={formRef}
@@ -1014,7 +1014,7 @@ function CreateViewComponent({
                 >
                   <button
                     type="button"
-                    className={`button button--secondary recipe-bar__feed-toggle ${feedOpen ? "is-active" : ""}`}
+                    className={`button button--secondary recipe-bar__feed-toggle max-desktop:hidden ${feedOpen ? "is-active" : ""}`}
                     aria-expanded={feedOpen}
                     aria-controls="composer-feed"
                     aria-label={c(
@@ -1214,7 +1214,7 @@ function CreateViewComponent({
       </StudioWorkbench>
       {inspectorOpen && (
         <div
-          className="composer__rail-backdrop"
+          className="composer__rail-backdrop hidden max-desktop:block max-desktop:fixed max-desktop:bg-scrim max-desktop:backdrop-blur-[2px]"
           aria-hidden="true"
           onClick={() => setInspectorOpen(false)}
         />

@@ -74,7 +74,7 @@ export function GalleryGridStage({
       >
         {Array.from({ length: 12 }, (_, index) => (
           <div
-            className="gallery-card gallery-card--skeleton skeleton"
+            className="gallery-card flex min-w-0 aspect-square animate-none rounded-none skeleton"
             key={index}
           />
         ))}
@@ -92,7 +92,7 @@ export function GalleryGridStage({
         </p>
         {aspectMode === "natural" ? (
           <section
-            className="gallery-grid gallery-grid--justified"
+            className="gallery-grid gallery-grid--justified flex-col"
             ref={justifiedWindowing.attachGrid}
             data-density={density}
             role="list"
@@ -103,7 +103,7 @@ export function GalleryGridStage({
           >
             {justifiedWindowing.topSpace > 0 && (
               <div
-                className="gallery-grid__space"
+                className="gallery-grid__space col-span-full h-[var(--gallery-space,_0px)] pointer-events-none"
                 ref={(node) => {
                   node?.style.setProperty(
                     "--gallery-space",
@@ -116,7 +116,7 @@ export function GalleryGridStage({
             {justifiedWindowing.rows.map((row) => (
               <div
                 key={`jrow-${row.rowIndex}`}
-                className="gallery-justified__row"
+                className="flex items-stretch gap-1.5 min-w-0"
               >
                 {row.items.map((tile) => (
                   <GalleryCard
@@ -142,7 +142,7 @@ export function GalleryGridStage({
             ))}
             {justifiedWindowing.bottomSpace > 0 && (
               <div
-                className="gallery-grid__space"
+                className="gallery-grid__space col-span-full h-[var(--gallery-space,_0px)] pointer-events-none"
                 ref={(node) => {
                   node?.style.setProperty(
                     "--gallery-space",
@@ -169,7 +169,7 @@ export function GalleryGridStage({
                 return [
                   <div
                     key={`space-${segment.row}`}
-                    className="gallery-grid__space"
+                    className="gallery-grid__space col-span-full h-[var(--gallery-space,_0px)] pointer-events-none"
                     ref={(node) => {
                       node?.style.setProperty(
                         "--gallery-space",
@@ -203,7 +203,7 @@ export function GalleryGridStage({
                   )),
                 ...Array.from({ length: segment.padding }, (_, index) => (
                   <div
-                    className="gallery-grid__placeholder"
+                    className="aspect-square invisible pointer-events-none"
                     aria-hidden="true"
                     key={`pad-${segment.row}-${index}`}
                   />
@@ -213,15 +213,15 @@ export function GalleryGridStage({
           </section>
         )}
 
-        <div className="gallery-sentinel" ref={attachSentinel}>
+        <div className="gallery-sentinel flex justify-center items-center min-h-[46px] py-1 px-0" ref={attachSentinel}>
           {loadingMore && (
-            <span className="u-eyebrow gallery-sentinel__status">
+            <span className="u-eyebrow inline-flex items-center gap-2 tracking-[0.14em] animate-[fade_0.2s_var(--ease)]">
               <LoaderCircle size={15} className="spin" aria-hidden="true" />
               {t("Loading more")}
             </span>
           )}
           {!loadingMore && !nextCursor && imagesCount > 12 && (
-            <span className="u-eyebrow gallery-sentinel__status gallery-sentinel__status--end">
+            <span className="u-eyebrow inline-flex items-center gap-2 tracking-[0.14em] opacity-60 animate-[fade_0.2s_var(--ease)]">
               {t("End of library")}
             </span>
           )}

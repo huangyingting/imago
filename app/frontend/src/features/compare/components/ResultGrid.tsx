@@ -48,7 +48,7 @@ export const ResultGrid = memo(function ResultGrid({
   return (
     <div className="comparison-grid-scroll">
       <div
-        className="comparison-grid"
+        className="comparison-grid grid grid-cols-4 min-w-0 m-0 p-0 gap-0 max-tablet:grid-cols-2 max-mobile:grid-cols-1"
         data-columns={columnCount}
         style={{
           gridTemplateColumns:
@@ -69,7 +69,7 @@ export const ResultGrid = memo(function ResultGrid({
               : t("Show {label} details", { label });
             return (
             <figure
-              className="comparison-grid__cell"
+              className="comparison-grid__cell flex flex-col min-w-0 m-0 p-0 bg-surface border-0 rounded-none [contain:layout_paint_style]"
               data-state={variant.state}
               key={key}
             >
@@ -78,7 +78,7 @@ export const ResultGrid = memo(function ResultGrid({
                   <>
                     <button
                       type="button"
-                      className="comparison-grid__image"
+                      className="comparison-grid__image focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 size-full grid p-0 bg-media border-0 rounded-none cursor-pointer focus-visible:relative focus-visible:z-1"
                       onClick={() =>
                         onOpen(variant, item, caseIndex, variantIndex)
                       }
@@ -102,17 +102,17 @@ export const ResultGrid = memo(function ResultGrid({
                     </button>
                     {detailsOpen && (
                       <div
-                        className="comparison-grid__details"
+                        className="comparison-grid__details absolute inset-0 z-2 grid place-content-center justify-items-center overflow-hidden text-media-ink text-center border-0 rounded-none backdrop-blur-[8px]"
                         id={`comparison-details-${caseIndex}-${variantIndex}`}
                         role="region"
                         aria-label={t("Show {label} details", { label })}
                       >
-                        <strong>
+                        <strong className="text-2xs leading-[1.35]">
                           {String(caseIndex + 1).padStart(2, "0")}
                           {" · "}
                           {promptLabel(item.prompt, locale)}
                         </strong>
-                        <div>
+                        <div className="flex justify-center gap-y-1 gap-x-[9px] flex-wrap font-mono text-2xs">
                           {item.trigger && !(review.blind && hasBlindOrder(item)) && (
                             <span>{item.trigger}</span>
                           )}
@@ -129,18 +129,18 @@ export const ResultGrid = memo(function ResultGrid({
                           <span>{item.sampler}/{item.scheduler}</span>
                         </div>
                         {localizedPurpose(item, locale) && (
-                          <p className="comparison-grid__purpose">
+                          <p className="comparison-grid__purpose overflow-hidden text-2xs leading-[1.45] whitespace-pre-wrap m-0 font-semibold">
                             {localizedPurpose(item, locale)}
                           </p>
                         )}
                         {(item.checks ?? item.prompt.checks).length > 0 && (
-                          <div className="comparison-grid__checks">
+                          <div className="comparison-grid__checks flex gap-[3px] flex-wrap justify-center gap-y-1 gap-x-[9px] font-mono text-2xs">
                             {(item.checks ?? item.prompt.checks).map((check) => (
-                              <span key={check} className="chip chip--sm">{checkLabel(check, locale)}</span>
+                              <span key={check} className="chip chip--sm py-0.5 px-1 border-0 text-inherit bg-[color-mix(in_srgb,var(--media-ink)_12%,transparent)] cursor-default">{checkLabel(check, locale)}</span>
                             ))}
                           </div>
                         )}
-                        <p lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
+                        <p className="overflow-hidden text-2xs leading-[1.45] whitespace-pre-wrap" lang={item.prompt.language === "zh" ? "zh-CN" : "en"}>
                           {visibleComparisonPrompt(item, variant, review.blind)}
                         </p>
                       </div>
@@ -148,7 +148,7 @@ export const ResultGrid = memo(function ResultGrid({
                   </>
                 ) : (
                   <div
-                    className="comparison-grid__pending"
+                    className="comparison-grid__pending size-full grid place-items-center content-center gap-2 p-5 text-muted text-center data-[state=failed]:text-hot data-[state=missing]:text-hot"
                     data-state={variant.state}
                   >
                     {variant.state === "failed" || variant.state === "missing" ? (
@@ -158,7 +158,7 @@ export const ResultGrid = memo(function ResultGrid({
                     ) : (
                       <ImageIcon size={24} aria-hidden="true" />
                     )}
-                    <span>
+                    <span className="max-w-[28ch] text-xs wrap-anywhere">
                       {variant.job?.error
                         || (variant.state === "queued"
                           ? t("Waiting for a slot")
@@ -168,8 +168,8 @@ export const ResultGrid = memo(function ResultGrid({
                 )}
               </div>
 
-              <figcaption className="comparison-grid__caption">
-                <div className="comparison-grid__variant">
+              <figcaption className="comparison-grid__caption grid min-w-0 min-h-[31px] py-[7px] px-2 overflow-hidden text-ink bg-surface border-b border-b-line">
+                <div className="comparison-grid__variant flex items-center justify-between gap-2 min-w-0 text-2xs leading-[1.25]">
                   <Tooltip
                     label={label}
                     placement="top"
@@ -182,7 +182,7 @@ export const ResultGrid = memo(function ResultGrid({
                     <Tooltip label={detailsLabel} placement="top">
                       <button
                         type="button"
-                        className="icon-button icon-button--quiet icon-button--xs comparison-grid__info-toggle"
+                        className="icon-button icon-button--quiet icon-button--xs comparison-grid__info-toggle focus-visible:outline-accent focus-visible:outline-offset-2 size-5 flex-none"
                         aria-label={detailsLabel}
                         aria-expanded={detailsOpen}
                         aria-pressed={detailsOpen}
@@ -195,7 +195,7 @@ export const ResultGrid = memo(function ResultGrid({
                       </button>
                     </Tooltip>
                   ) : (
-                    <span data-state={variant.state}>
+                    <span className="flex-none text-muted text-2xs font-semibold data-[state=succeeded]:text-teal data-[state=failed]:text-hot data-[state=missing]:text-hot" data-state={variant.state}>
                       {stateLabel(variant.state, t)}
                     </span>
                   )}

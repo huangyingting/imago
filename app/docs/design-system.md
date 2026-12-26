@@ -8,26 +8,31 @@ Every new view, modal, panel, or feature stylesheet MUST follow these rules. Aut
 
 ## 1. CSS Layer Architecture
 
-All styles enter through `src/styles.css` in a strict 6-layer cascade:
+All styles enter through `src/styles.css` in a strict 8-layer cascade combining Tailwind CSS v4 (locked exclusively to Imago's semantic tokens) with shared Studio primitives:
 
 ```css
-@layer reset, tokens, base, primitives, layout, features;
+@layer reset, theme, tokens, base, primitives, layout, features, utilities;
 ```
 
-| Layer | Directory | Responsibility |
+| Layer | Directory / Entry | Responsibility |
 |---|---|---|
 | `reset` | `styles/base/reset.css` | Box model, document defaults, form font inheritance, scrollbar utilities (`.scroll-thin`, `.scroll-none`). |
-| `tokens` | `styles/tokens/theme.css` | Single source of truth for colors, surfaces, typography, spacing/geometry, radii, shadows, z-index, and motion tokens (light & dark themes). |
-| `base` | `styles/base/typography.css`, `motion.css` | Headings, links, `.eyebrow`, shared `@keyframes`, and global `prefers-reduced-motion` policy. |
-| `primitives` | `styles/primitives/*.css` | Reusable UI building blocks: `button`, `badge`, `form`, `overlay`, `feedback`, `surface`, `media`. |
+| `theme` | `tailwindcss/theme.css` | Tailwind CSS v4 theme base; immediately cleared and remapped by `styles/tokens/tailwind.css` (`--color-*: initial`, `--text-*: initial`, `--radius-*: initial`, `--shadow-*: initial`, `--font-*: initial`, `--breakpoint-*: initial`). |
+| `tokens` | `styles/tokens/fonts.css`, `theme.css` | Single source of truth for colors, surfaces, typography, spacing/geometry, radii, shadows, z-index, and motion tokens (light & dark themes). |
+| `base` | `styles/base/typography.css`, `focus.css`, `motion.css` | Headings, links, `.eyebrow`, `.u-eyebrow`, `.u-truncate`, `.u-mono-meta`, shared focus rings, `@keyframes`, and global `prefers-reduced-motion` policy. |
+| `primitives` | `styles/primitives/*.css` | Reusable UI building blocks shared by every view: `button`, `badge`, `form`, `overlay`, `feedback`, `surface`, `media`. |
 | `layout` | `styles/layout/shell.css` | Application chrome: workspace shell, top bar, left rail, mobile bottom nav, page headers. |
-| `features` | `styles/features/*.css` | Domain-specific layout and composition only (`studio`, `queue`, `gallery`, `lightbox`, `compare`, `workflows`, `edit-redraw`, `previews`). Never re-implement primitives here. |
+| `features` | `styles/features/*.css` | Strictly domain-unique rules that cannot be expressed via Studio primitives or Tailwind token utilities (`studio`, `queue`, `gallery`, `lightbox`, `compare`). Views like Previews, Workflows, and Edit/Redraw compose directly from Studio primitives + Tailwind utilities with zero dedicated feature CSS files. |
+| `utilities` | `tailwindcss/utilities.css` | Token-locked Tailwind v4 utilities (`bg-surface`, `text-muted`, `rounded-sm`, `max-desktop:`, `max-tablet:`, `max-mobile:`, etc.) sitting above `features` so utility overrides win cleanly without `!important`. |
+
+**Studio-as-template rule:**
+- Treat the Image Generation (Studio) page and `styles/primitives/` + `src/components/ui/` as the single canonical UI template. Every other page reuses those exact elements and primitives rather than inventing parallel styles unless an interaction is genuinely unique to that view.
 
 **Hard rules:**
 - No raw color literals (`#...`, `rgb(...)`, `hsl(...)`) outside `styles/tokens/` (only `transparent`, `currentColor`, `inherit`, `none`, `initial`, `unset` are permitted).
-- Every `var(--name)` without a fallback must be declared in CSS.
+- Every `var(--name)` without a fallback must be declared in CSS, and no custom property may self-reference (`--x: var(--x)`).
 - Every `font-size` declaration must use a typography token (`var(--step-*)`, `var(--text-*)`, or `var(--font-size-*)`).
-- Every `z-index > 8` must use a `--z-*` token (`--z-sticky: 10`, `--z-dropdown: 30`, `--z-chrome: 50`, `--z-rail: 60`, `--z-drawer: 65`, `--z-popover: 80`, `--z-modal: 120`, `--z-modal-top: 140`, `--z-toast: 160`, `--z-tooltip: 200`). Local stacking inside `isolation: isolate` containers stays in `0..8`.
+- Every `z-index > 8` must use a `--z-*` token (`--z-sticky: 10`, `--z-dropdown: 30`, `--z-chrome: 50`, `--z-rail: 60`, `--z-drawer: 65`, `--z-popover: 80`, `--z-modal: 120`, `--z-modal-top: 140`, `--z-toast: 160`, `--z-menu: 180`, `--z-tooltip: 200`). Local stacking inside `isolation: isolate` containers stays in `0..8`.
 
 ---
 
@@ -77,18 +82,26 @@ Semantic accents:
 
 ## 4. Component Selection Matrix
 
-Always use the shared React primitives in `src/components/ui/` and their matching classes in `src/styles/primitives/` before writing bespoke feature markup or styles.
+Always use the shared React primitives in `src/components/ui/` (also re-exported from `src/ui/index.ts`) and their matching classes in `src/styles/primitives/` before writing bespoke feature markup or styles.
 
-### Actions & Buttons (`components/ui/Button.tsx`, `primitives/button.css`)
+### Actions & Buttons (`components/ui/Button.tsx`, `IconButton.tsx`, `primitives/button.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
-| Single primary CTA per section/dialog | `<Button variant="primary">` | Limit to one primary action per footer or toolbar. |
+| Single primary CTA per section/dialog | `<Button variant="primary">` | Limit to one primary action per footer or toolbar. Supports `busy`, `icon`, `size="small"`. |
 | Default secondary action | `<Button variant="secondary">` | Standard bordered action (`size="small"` inside compact toolbars & modals). |
 | Low-emphasis toolbar / row action | `<Button variant="ghost">` | Borderless until hovered. |
 | Confirmed destructive action | `<Button variant="danger">` | Use only inside confirmation steps (e.g. Delete, Purge). |
 | Initial destructive trigger | `<Button variant="danger-quiet">` | Outlined danger button that opens a confirmation or inline confirm. |
-| Icon-only control | `.icon-button` (`.icon-button--soft`, `.icon-button--quiet`, `.icon-button--xs/sm`, `.icon-button--round`) | Always supply `aria-label` (and tooltip when non-obvious). Use `.icon-button--soft` for Studio-matched recessed utility icon buttons across the rail, editors, and toolbars. |
+| Icon-only control | `<IconButton label="..." variant="default\|quiet\|soft\|danger" danger? size="default\|sm\|xs" round? active? tooltip?>` | Wraps `.icon-button` with accessible `aria-label` and `<Tooltip>` by default (pass `tooltip={false}` when unneeded). Use `variant="soft"` for Studio-matched recessed utility icon buttons across the rail, editors, and toolbars. |
 | Inline link-style action | `.text-button` | Secondary reset/navigation actions inside banners or modal footers. |
+
+### Forms & Inputs (`components/ui/Field.tsx`, `HelpTip.tsx`, `Switch.tsx`, `SearchInput.tsx`, `primitives/form.css`)
+| Situation | Component / Class | Notes |
+|---|---|---|
+| Labeled form field with optional hint & error | `<Field id label hint? error? action? inline? optional?>` | Unified label row, `<HelpTip>` info trigger, `.field__error`, and `fieldControlDescription()` ARIA wiring (also wrapped by Studio's `<StudioField>`). |
+| Standalone inline help button | `<HelpTip label ariaLabel? placement? iconSize?>` | Unified info-icon trigger (`.field__info`) backed by `<Tooltip>`. |
+| Boolean setting toggle | `<Switch checked onChange label id? disabled? invalid? describedBy?>` | Unified accessible labeled checkbox toggle (`.field__switch`). |
+| Filter / search text box | `<SearchInput value onChange placeholder ariaLabel clearLabel? compact?>` | Unified `.search-input` with search icon, clear button, and focus-return behavior across Gallery, Compare, Workflows, and Pickers. |
 | Standalone text input / textarea outside `.field` | `.field-control` (`.field-control--compact`, `.field-control--mono`) | Shares Studio's exact border, surface fill, and focus-ring rules with `.field input/textarea` and `.prompt-input textarea`. |
 
 ### Status, Metadata & Selection (`components/ui/Badge.tsx`, `primitives/badge.css`, `components/SegmentedControl.tsx`)
@@ -102,24 +115,24 @@ Always use the shared React primitives in `src/components/ui/` and their matchin
 ### Feedback & Validation (`components/ui/Notice.tsx`, `primitives/feedback.css`, `useNotifications`)
 | Situation | Component / Class | Notes |
 |---|---|---|
-| Single form field validation error | `.field__error` | Placed directly under the offending input inside `.field`. |
+| Single form field validation error | `.field__error` | Placed directly under the offending input inside `<Field>` / `.field`. |
 | Persistent inline error, warning, or advisory | `<Notice tone="neutral\|info\|warning\|danger" compact? icon? action?>` | Left-accented banner. Use `compact` inside tight cards, rows, or composer docks. |
 | Transient action confirmation / background failure | `onNotify({ tone, title, description })` | Floating auto-dismissing toast pill; never use for errors the user must act on inside a form. |
 
-### Empty States, Dropzones & Search (`components/ui/EmptyState.tsx`, `Dropzone.tsx`, `primitives/form.css`)
+### Empty States & Dropzones (`components/ui/EmptyState.tsx`, `Dropzone.tsx`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Empty view, list, or picker | `<EmptyState icon? title? description? action? compact? inline? panel?>` | Default for full-page empty views; `compact` for modal/tab panels; `inline` for tight sidebars/popovers. |
 | Drag-and-drop / click file upload area | `<Dropzone as="label\|div\|button" compact? dragging?>` | Unified dashed drop target with hover and drag-active spring states. |
-| Filter / search text box | `.search-input` (`.search-input__icon`, `.search-input__field`, `.search-input__clear`) | Unified search bar height, icon alignment, focus ring, and clear button across Gallery, Compare, and Workflows. |
 
-### Containers, Overlays & Media Stages (`components/Modal.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
+### Containers, Overlays & Media Stages (`components/Modal.tsx`, `components/ui/ConfirmDialog.tsx`, `ZoomHud.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
-| Blocking confirmation or focused form | `<Modal className="modal--sm\|md\|lg\|xl">` | Wrap contents in `.modal__body` and actions in `.modal__footer` (add `.modal__footer--divided` above a separator, `.modal__footer--stack` for full-width mobile buttons). Sizes: `sm` 460px, `md` 520px, `lg` 760px, `xl` 860px. |
+| Destructive or irreversible confirmation modal | `<ConfirmDialog title onClose onConfirm cancelLabel confirmLabel confirmVariant? confirmIcon? busy? error?>` | Wraps `<Modal size="sm">` with initial focus on the safe cancel button, `<Button>` footer, and inline error display. |
+| Blocking form or detailed dialog | `<Modal size="sm\|md\|lg\|xl">` | Wrap contents in `.modal__body` and actions in `.modal__footer` (add `.modal__footer--divided` above a separator, `.modal__footer--stack` for full-width mobile buttons). Sizes: `sm` 460px, `md` 520px, `lg` 760px, `xl` 860px. |
 | Contextual top-bar panel (queue, recipes, notifications) | `.header-popover` | Non-blocking desktop popover; turns into scrim-backed sheet at `<= 760px`. |
 | Card / panel / toolbar container | `.surface-card` (`--interactive`, `--compact`, `--flat`), `.surface-item`, `.surface-panel`, `.surface-toolbar` (`--accent`, `__label`), `.surface-row` (`--tight`, `--between`, `--end`, `--wrap`), `.surface-stack` | Shared Studio border, radius, elevation, selectable row/item styling, flex row/stack layout, and hover-lift behavior; `.surface-disclosure__chevron` rotates 180° when `[aria-expanded="true"]` or `.is-open`. |
-| Full-bleed image viewer & floating controls | `.media-stage` + `.media-hud` (`.media-hud__btn`, `.media-hud__chip`, `.media-hud__readout`) + `.media-cover` | Unified dark-mat canvas, frosted floating pill HUD, and `object-fit: cover` media fill shared by Studio, Gallery, Lightbox, Compare, Workflows, and Edit/Redraw. |
+| Full-bleed image viewer & zoom controls | `<ZoomHud>` + `.media-stage` + `.media-hud` + `.media-cover` | Unified dark-mat canvas and floating zoom HUD shared by Lightbox, Compare Fullscreen, and Edit Stage (supports `"live"` readout + Reset button or `"toggle"` Fit/% readout with `leading`/`trailing` slots). |
 | Typography & truncation helpers | `.u-eyebrow`, `.u-truncate`, `.u-mono-meta` | Shared uppercase monospace eyebrows, single-line ellipsis truncation, and muted monospace metadata readouts (`styles/base/typography.css`). |
 | Custom subtle scrollbars | `.scroll-thin` / `.scroll-none` | Shared thin / hidden scrollbar utilities instead of per-feature `::-webkit-scrollbar` blocks. |
 
@@ -158,11 +171,12 @@ Use `@media (hover: none)` / `@media (pointer: coarse)` only for touch-target si
 ## 7. Automated Guardrails
 
 `frontend/tests/architecture.test.ts` and `frontend/tests/theme-styles.test.ts` enforce:
-1. Exact 6-layer `@layer` order and stylesheet imports in `src/styles.css`.
-2. Zero raw color literals outside `styles/tokens/`.
-3. Zero undefined `var(--*)` references without fallbacks; zero unused `--*` declarations or `@keyframes`.
-4. Token-only `font-size` declarations across all stylesheets.
-5. Token-only `z-index > 8` declarations.
-6. Canonical width breakpoints (`1180px`, `760px`, `480px`).
-7. Every exported component in `src/components/ui/` and every core primitive family in `src/styles/primitives/` must be actively used in the application (zero dead primitives), and feature stylesheets may not define custom `::-webkit-scrollbar` blocks (use `.scroll-thin` / `.scroll-none` from `base/reset.css`).
-8. Every `block--modifier` class rendered in JSX must have a corresponding CSS rule.
+1. Exact 8-layer `@layer` order and stylesheet imports in `src/styles.css`.
+2. Tailwind CSS v4 token-lock (`--color-*: initial`, `--text-*: initial`, `--radius-*: initial`, `--shadow-*: initial`, `--font-*: initial`, `--breakpoint-*: initial`), descending `@custom-variant` responsive order (`max-desktop` → `max-tablet` → `max-mobile`), and zero self-referencing CSS custom properties (`--x: var(--x)`).
+3. Zero raw color literals outside `styles/tokens/`.
+4. Zero undefined `var(--*)` references without fallbacks; zero unused `--*` declarations or `@keyframes`.
+5. Token-only `font-size` declarations across all stylesheets.
+6. Token-only `z-index > 8` declarations.
+7. Canonical width breakpoints (`1180px`, `760px`, `480px`).
+8. Every exported component in `src/components/ui/` (and re-exported via `src/ui/index.ts`) and every core primitive family in `src/styles/primitives/` must be actively used in the application (zero dead primitives), and feature stylesheets may not define custom `::-webkit-scrollbar` blocks (use `.scroll-thin` / `.scroll-none` from `base/reset.css`).
+9. Every `block--modifier` class rendered in JSX must have a corresponding CSS rule.

@@ -1,7 +1,7 @@
 import { AlertCircle, ArrowRight, Copy, Download, Pencil, Sparkles, Star, Trash2 } from "lucide-react";
 
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge, Button } from "../../../components/ui";
+import { Badge, Button, IconButton } from "../../../components/ui";
 import { serviceLabel, useI18n, type Translate } from "../../../i18n";
 import type { ModelBackend, WorkflowTemplate } from "../../../types/api";
 import { modelDisplayName, shotLabel, slotLabel, templateDescription, templateTitle } from "../domain";
@@ -64,7 +64,7 @@ export function TemplateCard({
   return (
     <article
       key={template.id}
-      className={`surface-card workflow-card ${unavailable ? "is-unavailable" : "surface-card--interactive"}`}
+      className={`surface-card gap-1.5 p-2.5 ${unavailable ? "opacity-[0.72]" : "surface-card--interactive"}`}
     >
       {template.preview && (
         <TemplatePreviewMedia preview={template.preview} title={title} />
@@ -90,35 +90,31 @@ export function TemplateCard({
           </Badge>
         )}
         {onToggleFavorite && (
-          <Tooltip
+          <IconButton
             label={isFavorite ? t("Unpin template") : t("Pin template")}
-            placement="top"
+            tooltipPlacement="top"
+            active={isFavorite}
+            className={`workflow-card__favorite ml-auto ${isFavorite ? "text-amber" : "text-ink-soft"}`}
+            aria-pressed={isFavorite}
+            onClick={onToggleFavorite}
           >
-            <button
-              type="button"
-              className={`icon-button workflow-card__favorite ${isFavorite ? "is-active" : ""}`}
-              aria-pressed={isFavorite}
-              aria-label={isFavorite ? t("Unpin template") : t("Pin template")}
-              onClick={onToggleFavorite}
-            >
-              <Star
-                size={14}
-                fill={isFavorite ? "currentColor" : "none"}
-                aria-hidden="true"
-              />
-            </button>
-          </Tooltip>
+            <Star
+              size={14}
+              fill={isFavorite ? "currentColor" : "none"}
+              aria-hidden="true"
+            />
+          </IconButton>
         )}
       </div>
 
-      <h3 className="workflow-card__title">{title}</h3>
+      <h3 className="workflow-card__title m-0 text-base font-semibold text-ink">{title}</h3>
       <Tooltip label={description} placement="top">
-        <p className="workflow-card__desc">{description}</p>
+        <p className="line-clamp-2 m-0 text-xs text-ink-soft leading-[1.45] overflow-hidden flex-1">{description}</p>
       </Tooltip>
       {shotsSummary && (
         <Tooltip label={shotsSummary} placement="top">
           <p
-            className="u-truncate workflow-card__shots"
+            className="u-truncate m-0 text-muted text-2xs leading-[1.4]"
             aria-label={t("Included shots")}
             tabIndex={0}
           >
@@ -139,14 +135,14 @@ export function TemplateCard({
         ))}
       </div>
 
-      <div className="workflow-card__meta">
+      <div className="text-xs">
         {unavailable ? (
-          <span className="workflow-card__warn">
+          <span className="inline-flex items-center gap-[5px] text-hot">
             <AlertCircle size={13} aria-hidden="true" />
             {t("No compatible model installed")}
           </span>
         ) : (
-          <span className="workflow-card__ready">
+          <span className="inline-flex items-center gap-[5px] text-teal">
             <Sparkles size={13} aria-hidden="true" />
             {template.recommended_model
               ? modelDisplayName(template.recommended_model, modelBackends)
@@ -157,7 +153,7 @@ export function TemplateCard({
         )}
       </div>
 
-      <div className="surface-row surface-row--between workflow-card__foot">
+      <div className="surface-row surface-row--between pt-1.5 border-t border-t-line">
         <Button
           variant="primary"
           size="small"
@@ -170,39 +166,30 @@ export function TemplateCard({
           <ArrowRight size={14} aria-hidden="true" />
         </Button>
 
-        <div className="surface-row workflow-card__icon-actions">
-          <Tooltip label={t("Export template JSON")} placement="top">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("Export template JSON")}
-              onClick={onExport}
-            >
-              <Download size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
-          <Tooltip label={t("Duplicate as custom")} placement="top">
-            <button
-              type="button"
-              className="icon-button"
-              aria-label={t("Duplicate as custom")}
-              onClick={onDuplicate}
-            >
-              <Copy size={14} aria-hidden="true" />
-            </button>
-          </Tooltip>
+        <div className="surface-row flex-none gap-1">
+          <IconButton
+            label={t("Export template JSON")}
+            tooltipPlacement="top"
+            onClick={onExport}
+          >
+            <Download size={14} aria-hidden="true" />
+          </IconButton>
+          <IconButton
+            label={t("Duplicate as custom")}
+            tooltipPlacement="top"
+            onClick={onDuplicate}
+          >
+            <Copy size={14} aria-hidden="true" />
+          </IconButton>
           {!template.builtin && (
             <>
-              <Tooltip label={t("Edit template")} placement="top">
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={t("Edit template")}
-                  onClick={onEdit}
-                >
-                  <Pencil size={14} aria-hidden="true" />
-                </button>
-              </Tooltip>
+              <IconButton
+                label={t("Edit template")}
+                tooltipPlacement="top"
+                onClick={onEdit}
+              >
+                <Pencil size={14} aria-hidden="true" />
+              </IconButton>
               {confirmingDelete ? (
                 <Button
                   variant="danger"
@@ -212,16 +199,13 @@ export function TemplateCard({
                   {t("Confirm delete")}
                 </Button>
               ) : (
-                <Tooltip label={t("Delete template")} placement="top">
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label={t("Delete template")}
-                    onClick={onAskDelete}
-                  >
-                    <Trash2 size={14} aria-hidden="true" />
-                  </button>
-                </Tooltip>
+                <IconButton
+                  label={t("Delete template")}
+                  tooltipPlacement="top"
+                  onClick={onAskDelete}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </IconButton>
               )}
             </>
           )}

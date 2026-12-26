@@ -46,7 +46,7 @@ export function ComparisonPreviewPanel({
     <>
       {(previewing || preview || previewError) && (
         <div
-          className="surface-card surface-card--compact surface-card--flat comparison-profile"
+          className="surface-card surface-card--compact surface-card--flat grid gap-0.5 min-h-[50px] py-[7px] px-2 data-[status=invalid]:border-[color-mix(in_srgb,var(--hot)_45%,var(--line))]"
           data-status={
             !stackStrengthsValid(baseLoras, selectedBaseTargets)
             || (
@@ -73,18 +73,18 @@ export function ComparisonPreviewPanel({
           }
         >
           {previewing ? (
-            <span>
+            <span className="flex items-center gap-[7px] text-muted font-mono text-2xs">
               <LoaderCircle className="spin" size={14} aria-hidden="true" />
               {t("Building evaluation plan…")}
             </span>
           ) : preview ? (
             <>
-              <strong>
+              <strong className="text-xs">
                 {locale === "zh-CN"
                   ? preview.profile?.native_label
                   : preview.profile?.label}
               </strong>
-              <span>
+              <span className="flex items-center gap-[7px] text-muted font-mono text-2xs">
                 {preview.cases.length} {t("scenarios")}
                 {" · "}
                 {preview.render_count} {t("renders")}
@@ -116,10 +116,10 @@ export function ComparisonPreviewPanel({
                   compact
                   role="alert"
                   icon={<CircleAlert size={14} aria-hidden="true" />}
-                  className="comparison-attribution-warning"
+                  className="comparison-attribution-warning mt-1 mx-0 mb-0"
                   key={index}
                 >
-                  <span>
+                  <span className="grid gap-0.5">
                     <strong>
                       {"configuration_label" in difference
                         ? `${difference.configuration_label}: `
@@ -143,18 +143,18 @@ export function ComparisonPreviewPanel({
                   tone="neutral"
                   compact
                   icon={<CircleAlert size={13} aria-hidden="true" />}
-                  className="comparison-plan-warning"
+                  className="comparison-plan-warning mt-1 mx-0 mb-0"
                   key={warning.code}
                 >
                   <span>{comparisonWarningMessage(warning, t)}</span>
                 </Notice>
               ))}
-              <details className="comparison-profile__details">
-                <summary>{t("Plan details")}</summary>
-                <dl>
-                  <div>
-                    <dt>{t("Profile")}</dt>
-                    <dd>
+              <details className="comparison-profile__details mt-1 pt-[5px] border-t border-t-line">
+                <summary className="flex items-center font-semibold text-ink-soft cursor-pointer list-none gap-1.5 text-2xs">{t("Plan details")}</summary>
+                <dl className="grid gap-[5px] mt-[7px] mx-0 mb-0">
+                  <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
+                    <dt className="text-muted text-2xs font-semibold">{t("Profile")}</dt>
+                    <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
                       {protocolLabel(preview.protocol, protocols, locale, t)}
                     </dd>
                   </div>
@@ -164,9 +164,9 @@ export function ComparisonPreviewPanel({
                     )
                     || preview.target_loras.length > 0
                   ) && (
-                    <div>
-                      <dt>{t("Strengths")}</dt>
-                      <dd>
+                    <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
+                      <dt className="text-muted text-2xs font-semibold">{t("Strengths")}</dt>
+                      <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
                         {(preview.configurations?.length
                           ? preview.configurations.flatMap(
                               (configuration, configurationIndex) =>
@@ -196,9 +196,9 @@ export function ComparisonPreviewPanel({
                       </dd>
                     </div>
                   )}
-                  <div>
-                    <dt>{t("Sampling")}</dt>
-                    <dd>
+                  <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
+                    <dt className="text-muted text-2xs font-semibold">{t("Sampling")}</dt>
+                    <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
                       {preview.sampling_profile === "canonical"
                         ? t("Canonical profile")
                         : t("Sampling robustness")}{" "}
@@ -206,9 +206,9 @@ export function ComparisonPreviewPanel({
                       {t("steps")} · {preview.width} × {preview.height}
                     </dd>
                   </div>
-                  <div>
-                    <dt>{t("Fixed variables")}</dt>
-                    <dd>
+                  <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-[7px]">
+                    <dt className="text-muted text-2xs font-semibold">{t("Fixed variables")}</dt>
+                    <dd className="grid gap-0.5 min-w-0 m-0 text-ink-soft font-mono text-2xs wrap-anywhere">
                       {t(
                         kind === "sweep"
                           ? "Prompt, seed, model, fixed LoRAs, size, steps, and sampling stay matched across strengths."
@@ -217,59 +217,59 @@ export function ComparisonPreviewPanel({
                     </dd>
                   </div>
                 </dl>
-                <div className="comparison-profile__axes">
+                <div className="comparison-profile__axes flex gap-1 mt-[7px] flex-wrap">
                   {Object.entries(preview.coverage?.axes ?? {}).map(
                     ([axis, values]) => (
-                      <span key={axis}>
-                        <b>{coverageAxisLabel(axis, locale)}</b>
+                      <span className="grid gap-px py-1 px-[5px] text-muted bg-surface border border-line rounded-xs font-mono text-2xs" key={axis}>
+                        <b className="text-ink-soft">{coverageAxisLabel(axis, locale)}</b>
                         {values.length} {locale === "zh-CN" ? "类" : "types"}
                       </span>
                     ),
                   )}
                 </div>
-                <div className="comparison-plan-cases">
-                  <strong>{t("Planned cases")}</strong>
+                <div className="comparison-plan-cases grid gap-[5px] mt-2 min-w-0">
+                  <strong className="text-ink-soft text-2xs">{t("Planned cases")}</strong>
                   {preview.cases.map((item, index) => (
-                    <details key={item.id}>
-                      <summary>
+                    <details className="min-w-0 py-[5px] px-1.5 bg-surface border border-line rounded-xs" key={item.id}>
+                      <summary className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 min-w-0 text-ink-soft text-2xs cursor-pointer">
                         <span className="u-truncate">
                           {String(index + 1).padStart(2, "0")} ·{" "}
                           {promptLabel(item.prompt, locale)}
                         </span>
-                        <small>
+                        <small className="text-muted font-mono">
                           {t("seed {seed}", { seed: String(item.seed) })}
                           {item.seed_batch ? ` · ${t("Batch {count}", {
                             count: item.seed_batch,
                           })}` : ""}
                         </small>
                       </summary>
-                      <div>
-                        <p>{localizedPurpose(item, locale)}</p>
+                      <div className="grid gap-1 min-w-0 pt-1.5">
+                        <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">{localizedPurpose(item, locale)}</p>
                         {(item.checks ?? item.prompt.checks).length > 0 && (
-                          <p>
+                          <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">
                             <b>{t("Checks")}:</b>{" "}
                             {(item.checks ?? item.prompt.checks)
                               .map((check) => checkLabel(check, locale))
                               .join(" · ")}
                           </p>
                         )}
-                        <p>
+                        <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">
                           <b>{t("Sampling")}:</b>{" "}
                           {item.sampler}/{item.scheduler} · {preview.steps}{" "}
                           {t("steps")}
                         </p>
-                        <p>
+                        <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">
                           <b>{t("Variants")}:</b>{" "}
                           {item.variants.map((variant) => variant.label).join(" · ")}
                         </p>
                         {item.prompt.evaluation_concepts?.length ? (
-                          <p>
+                          <p className="min-w-0 m-0 text-muted text-2xs leading-[1.4] wrap-anywhere">
                             <b>{t("Required prompt concepts")}:</b>{" "}
                             {item.prompt.evaluation_concepts.join(" · ")}
                           </p>
                         ) : null}
                         {item.variants.some((variant) => variant.effective_prompt) && (
-                          <div className="comparison-plan-effective-prompts">
+                          <div className="grid gap-[3px] min-w-0 text-muted text-2xs wrap-anywhere">
                             <b>{t("Effective prompt additions")}</b>
                             {item.variants.flatMap((variant) =>
                               variant.effective_prompt
@@ -292,7 +292,7 @@ export function ComparisonPreviewPanel({
             </>
           ) : previewError ? (
             <>
-              <strong>{t("Evaluation plan unavailable")}</strong>
+              <strong className="text-xs">{t("Evaluation plan unavailable")}</strong>
               <small>{previewError}</small>
             </>
           ) : null}

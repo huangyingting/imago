@@ -49,9 +49,9 @@ export function StatusBar({
       className={`status status--${service.tone}`}
       aria-label={t("Service status")}
     >
-      <span className="status__pulse">
-        <span className="status__dot" aria-hidden="true" />
-        <span className="status__state">{service.label}</span>
+      <span className="status__pulse items-center gap-[7px] ml-auto py-1 px-[7px] flex-none max-tablet:pt-[5px] max-tablet:pr-[11px] max-tablet:pb-[5px] max-tablet:pl-2.5 max-mobile:p-0 max-mobile:bg-transparent max-mobile:border-transparent">
+        <span className="status__dot size-[9px] relative rounded-full flex-none" aria-hidden="true" />
+        <span className="text-sm font-semibold whitespace-nowrap max-tablet:text-xs max-mobile:hidden">{service.label}</span>
         <Tooltip
           label={
             live
@@ -60,7 +60,7 @@ export function StatusBar({
           }
           placement="bottom"
         >
-          <span className={`badge badge--mono status__link ${live ? "badge--teal is-live" : "badge--neutral"}`}>
+          <span className={`badge badge--mono gap-1 min-h-0 py-0.5 px-[7px] border-transparent tracking-[0.1em] uppercase flex-none max-tablet:hidden ${live ? "badge--teal is-live" : "badge--neutral"}`}>
             {live ? (
               <Radio size={11} aria-hidden="true" />
             ) : (
@@ -71,47 +71,47 @@ export function StatusBar({
         </Tooltip>
       </span>
 
-      <span className="status__feed" aria-live="polite">
+      <span className="flex items-center justify-end min-w-0 overflow-hidden flex-auto -order-1 max-tablet:hidden" aria-live="polite">
         {degraded ? (
           <Tooltip label={status?.last_error ?? ""} placement="bottom">
-            <span className="status__stage status__stage--error">
-              <CircleAlert size={12} aria-hidden="true" />
+            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs status__stage--error">
+              <CircleAlert className="flex-none" size={12} aria-hidden="true" />
               <span className="u-truncate">{status?.last_error}</span>
             </span>
           </Tooltip>
         ) : stage ? (
           <Tooltip label={stage} placement="bottom">
-            <span className="status__stage">
-              <Activity size={12} aria-hidden="true" />
+            <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs">
+              <Activity className="flex-none" size={12} aria-hidden="true" />
               <span className="u-truncate">{stage}{status?.current?.source === "submitted" && status.eta_seconds != null ? ` · ${t("Estimated remaining")} ${formatDuration(status.eta_seconds, locale)}` : ""}</span>
             </span>
           </Tooltip>
         ) : uptime ? (
-          <span className="status__stage status__stage--quiet">
+          <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs status__stage--quiet">
             <span className="u-truncate">{t("Up {duration}", { duration: uptime })}</span>
           </span>
         ) : null}
       </span>
 
-      {diskWarning && <span className="status__stage status__stage--error"><CircleAlert size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
+      {diskWarning && <span className="status__stage inline-flex items-center gap-1.5 min-w-0 font-mono text-2xs status__stage--error"><CircleAlert className="flex-none" size={12} aria-hidden="true" />{t("Disk space warning")}</span>}
       {lane && (
-        <span className="status__lane">
+        <span className="status__lane inline-flex items-center gap-1.5 text-muted font-mono text-2xs tracking-[0.04em] whitespace-nowrap flex-none max-desktop:hidden">
           <span>
             {locale === "zh-CN" && <>{t("done")} </>}
-            <strong>{lane.completed.toLocaleString(locale)}</strong>
+            <strong className="text-ink font-semibold">{lane.completed.toLocaleString(locale)}</strong>
             {locale === "en-US" && <> {t("done")}</>}
           </span>
           {lane.pending !== null && (
             <>
-              <i aria-hidden="true" />
+              <i className="size-[3px] rounded-full bg-line-strong" aria-hidden="true" />
               <span>
                 {locale === "zh-CN" && <>{t("pending")} </>}
-                <strong>{lane.pending.toLocaleString(locale)}</strong>
+                <strong className="text-ink font-semibold">{lane.pending.toLocaleString(locale)}</strong>
                 {locale === "en-US" && <> {t("pending")}</>}
               </span>
             </>
           )}
-          <em>{lane.percent === null ? "∞" : `${lane.percent}%`}</em>
+          <em className="py-0.5 px-[7px] bg-accent-soft rounded-full text-accent font-semibold">{lane.percent === null ? "∞" : `${lane.percent}%`}</em>
         </span>
       )}
 
@@ -136,7 +136,7 @@ export function StatusBar({
           <ListTodo size={15} aria-hidden="true" />
           <span>{t("Queue")}</span>
           {active > 0 && (
-            <span className="status__badge">
+            <span className="status__badge grid place-items-center min-w-[19px] h-[19px] py-0 px-1.5 rounded-full text-accent-contrast font-mono text-2xs font-semibold">
               <span aria-hidden="true">{active}</span>
               <span className="sr-only">
                 {t("{count} active jobs", { count: active })}

@@ -41,22 +41,22 @@ export function EditSessionSidebar({
     <>
       {open && (
         <div
-          className="edit-sidebar__backdrop"
+          className="edit-sidebar__backdrop fixed top-[var(--topbar-h)] right-0 bottom-0 left-[var(--rail-w)] max-tablet:bottom-[60px] max-tablet:left-0 z-[calc(var(--z-drawer)-1)] bg-[color-mix(in_srgb,var(--ink)_12%,transparent)]"
           aria-hidden="true"
           onClick={onClose}
         />
       )}
       <aside
-        className="surface-panel edit-sidebar"
+        className="surface-panel edit-sidebar hidden [&:not([hidden])]:flex top-[calc(var(--topbar-h)_+_var(--main-pad)_+_46px)] left-[calc(var(--rail-w)_+_var(--gutter)_+_10px)] max-tablet:top-[calc(var(--topbar-h)_+_52px)] max-tablet:left-2.5 max-tablet:right-2.5 fixed z-[var(--z-drawer)] flex-col gap-2.5 w-[min(308px,_calc(100vw_-_var(--rail-w)_-_var(--gutter)_*_2_-_20px))] max-h-[min(520px,_calc(100dvh_-_var(--topbar-h)_-_var(--main-pad)_*_2_-_76px))] min-h-0 p-3 border-line-strong bg-surface shadow-xl max-tablet:w-[min(320px,_calc(100vw_-_20px))] max-tablet:max-h-[calc(100dvh_-_var(--topbar-h)_-_60px_-_68px)]"
         aria-label={t("Edit sessions")}
         hidden={!open}
       >
         <div className="surface-row surface-row--between edit-sidebar__head">
-          <div className="surface-row edit-sidebar__title-wrap">
+          <div className="surface-row edit-sidebar__title-wrap gap-[7px] min-w-0">
             <MessagesSquare size={16} aria-hidden="true" />
-            <h2 className="u-truncate">{t("Sessions")}</h2>
+            <h2 className="u-truncate m-0 text-sm font-semibold">{t("Sessions")}</h2>
           </div>
-          <div className="surface-row edit-sidebar__head-actions">
+          <div className="surface-row gap-1 flex-none">
             <button
               type="button"
               className="button button--primary button--small"
@@ -89,33 +89,37 @@ export function EditSessionSidebar({
             )}
           />
         ) : (
-          <ul className="edit-session-list">
+          <ul className="flex flex-auto flex-col gap-1.5 m-0 p-0 list-none overflow-y-auto">
             {sessions.map((item) => {
               const selected = !creatingNew && item.id === selectedSessionId;
               const thumb =
                 item.latest_image?.urls.thumbnail ??
                 referenceThumbnailUrl(item.source_reference_id);
               return (
-                <li key={item.id} className="edit-session-list__row">
+                <li key={item.id} className="relative flex items-center gap-1">
                   <button
                     type="button"
-                    className={`surface-item edit-session-card ${selected ? "is-selected" : ""}`}
+                    className={`surface-item flex-auto min-w-0 items-center gap-2.5 py-[7px] px-2 ${
+                      selected
+                        ? "is-selected bg-surface border-line-strong shadow-none"
+                        : "border-transparent bg-transparent hover:bg-control hover:border-transparent"
+                    }`}
                     onClick={() => onSelectSession(item.id)}
                   >
                     <img
-                      className="media-cover edit-session-card__thumb"
+                      className="media-cover size-[42px] shrink-0 rounded-sm bg-control"
                       src={thumb}
                       alt={item.title}
                     />
-                    <div className="edit-session-card__body">
-                      <strong className="u-truncate edit-session-card__title">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <strong className="u-truncate text-2xs font-semibold">
                         {item.title}
                       </strong>
-                      <span className="edit-session-card__meta">
+                      <span className="text-muted text-2xs">
                         {t("{count} turn(s)", { count: item.turn_count })}
                         {item.active_count > 0 ? ` · ${t("Running")}` : ""}
                       </span>
-                      <span className="edit-session-card__time">
+                      <span className="text-muted text-2xs">
                         {formatDate(item.updated_at, {}, locale)}
                       </span>
                     </div>
@@ -123,7 +127,7 @@ export function EditSessionSidebar({
                   {confirmDeleteId === item.id ? (
                     <button
                       type="button"
-                      className="button button--danger button--small edit-session-card__confirm"
+                      className="button button--danger button--small shrink-0"
                       onClick={() => onConfirmDeleteSession(item.id)}
                     >
                       {t("Delete")}
@@ -132,7 +136,7 @@ export function EditSessionSidebar({
                     <Tooltip label={t("Delete session")} placement="left">
                       <button
                         type="button"
-                        className="icon-button edit-session-card__delete"
+                        className="icon-button shrink-0"
                         aria-label={t("Delete session")}
                         onClick={() => onRequestDeleteSession(item.id)}
                       >

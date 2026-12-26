@@ -3,7 +3,7 @@ import { Settings2 } from "lucide-react";
 import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Select } from "../../../components/Select";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
-import { HelpTip } from "./HelpTip";
+import { HelpTip, Switch } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";
 
 interface ComparisonAdvancedSettingsProps {
@@ -41,12 +41,12 @@ export function ComparisonAdvancedSettings({
   const modelSampling = options?.model_sampling[baseModel];
   const presets = modelSampling?.presets ?? [];
   return (
-    <details className="comparison-advanced">
-      <summary>
+    <details className="comparison-advanced border-t border-t-line">
+      <summary className="flex items-center font-semibold text-ink-soft cursor-pointer list-none gap-[7px] pt-2 text-xs">
         <Settings2 size={15} aria-hidden="true" />
         {t("Evaluation settings")}
       </summary>
-      <div className="comparison-advanced__body">
+      <div className="grid gap-2 pt-2">
         {kind === "suite" && (
           <div className="field">
             <div className="field__label-row">
@@ -78,28 +78,26 @@ export function ComparisonAdvancedSettings({
           </div>
         )}
         {samplingProfile === "canonical" && (
-          <div className="comparison-switch-with-help">
-            <label className="field__switch">
-              <input
-                type="checkbox"
-                checked={overrideSampling}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  setOverrideSampling(checked);
-                  // Start from what the base model renders with.
-                  if (checked && modelSampling) {
-                    setSampler(modelSampling.default.sampler);
-                    setScheduler(modelSampling.default.scheduler);
-                    setSteps(modelSampling.default.steps);
-                  }
-                }}
-              />
-              <span>{t("Override profile sampling")}</span>
-            </label>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-[5px]">
+            <Switch
+              className="min-h-8 py-[5px] px-[7px]"
+              checked={overrideSampling}
+              onChange={(checked) => {
+                setOverrideSampling(checked);
+                // Start from what the base model renders with.
+                if (checked && modelSampling) {
+                  setSampler(modelSampling.default.sampler);
+                  setScheduler(modelSampling.default.scheduler);
+                  setSteps(modelSampling.default.steps);
+                }
+              }}
+              label={t("Override profile sampling")}
+            />
             <HelpTip
               label={t(
                 "Use custom sampler, scheduler, and steps instead of each model's preset.",
               )}
+              placement="right"
             />
           </div>
         )}
@@ -162,7 +160,7 @@ export function ComparisonAdvancedSettings({
                 ) : null;
               })()}
             </div>}
-            <div className="comparison-advanced__pair">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-[7px] max-mobile:grid-cols-1">
               <div className="field">
                 <div className="field__label-row">
                   <label htmlFor="comparison-sampler">{t("Sampler")}</label>

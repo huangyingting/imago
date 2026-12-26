@@ -52,12 +52,12 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
   // The selected model's published step range; a distilled model fixes it.
   const steps = stepPolicy(selectedBackend);
   return (
-    <section className="workflow-review">
-      <div className="surface-stack workflow-review__main">
-        <div className="surface-row surface-row--between surface-row--wrap workflow-stage__head">
+    <section className="grid grid-cols-[minmax(0,1fr)_330px] gap-4.5 items-start max-desktop:grid-cols-1">
+      <div className="surface-stack gap-3.5">
+        <div className="surface-row surface-row--between surface-row--wrap workflow-stage__head items-start gap-3">
           <div>
-            <h2>{t("Review shots & compiled prompts")}</h2>
-            <p>
+            <h2 className="m-0 text-lg text-ink">{t("Review shots & compiled prompts")}</h2>
+            <p className="mt-1 mx-0 mb-0 text-sm text-muted">
               {selectedTemplate.execution_mode === "fanout"
                 ? t(
                     "Toggle individual shots or customize any prompt before queuing.",
@@ -84,16 +84,16 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         {selectedTemplate.execution_mode === "fanout" ? (
-          <div className="surface-stack workflow-shot-list">
+          <div className="surface-stack gap-2.5">
             {shots.length > 1 && (
-              <div className="workflow-shot-head-tools">
+              <div className="flex items-center justify-between gap-3 pt-1.5 px-0.5 pb-2.5 text-xs text-muted">
                 <span>
                   {t("{enabled} of {total} shots enabled", {
                     enabled: shots.filter((shot) => shot.enabled).length,
                     total: shots.length,
                   })}
                 </span>
-                <div className="workflow-shot-head-tools__actions">
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
                     className="text-button"
@@ -136,10 +136,10 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               return (
                 <div
                   key={shot.id}
-                  className={`surface-card workflow-shot-row ${shot.enabled ? "" : "is-disabled"}`}
+                  className={`surface-card workflow-shot-row py-3 px-3.5 ${shot.enabled ? "" : "opacity-55"}`}
                 >
                   <div className="surface-row surface-row--between workflow-shot-row__head">
-                    <label className="workflow-check">
+                    <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
                       <input
                         type="checkbox"
                         checked={shot.enabled}
@@ -197,7 +197,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     </div>
                   </div>
                   <textarea
-                    className="field-control"
+                    className="field-control text-sm"
                     rows={2}
                     disabled={!shot.enabled}
                     value={shot.prompt}
@@ -212,8 +212,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     }
                   />
                   {shot.enabled && compiled && (
-                    <p className="workflow-shot-row__compiled">
-                      <span>{t("Compiled:")}</span> {compiled.prompt}
+                    <p className="workflow-shot-row__compiled m-0 text-xs text-muted leading-[1.4]">
+                      <span className="font-medium text-ink-soft">{t("Compiled:")}</span> {compiled.prompt}
                     </p>
                   )}
                 </div>
@@ -221,9 +221,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
             })}
           </div>
         ) : (
-          <div className="surface-stack workflow-preview-list">
+          <div className="surface-stack gap-2.5">
             {previewLoading && !preview && (
-              <p className="workflow-muted">{t("Building job preview…")}</p>
+              <p className="text-muted text-sm">{t("Building job preview…")}</p>
             )}
             {(preview?.items ?? []).map((item) => {
               const dimsText = item.use_source_size
@@ -232,15 +232,15 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   ? `${item.width}×${item.height}`
                   : null;
               return (
-                <div key={item.index} className="surface-card workflow-preview-row">
+                <div key={item.index} className="surface-card flex-row items-start gap-3 py-3 px-3.5">
                   {item.source_reference_id && (
                     <img
-                      className="media-cover workflow-preview-row__thumb"
+                      className="media-cover size-14 rounded-xs border border-line shrink-0"
                       src={referenceThumbnailUrl(item.source_reference_id)}
                       alt={item.label}
                     />
                   )}
-                  <div className="workflow-preview-row__body">
+                  <div className="flex-1 min-w-0">
                     <div className="surface-row surface-row--between workflow-preview-row__head">
                       <strong>
                         #{item.index + 1} · {item.label}
@@ -256,7 +256,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                         </span>
                       </div>
                     </div>
-                    <p className="workflow-preview-row__prompt">
+                    <p className="mt-1 mx-0 mb-0 text-sm text-ink-soft leading-[1.45]">
                       {item.prompt || t("(Automatic background removal)")}
                     </p>
                   </div>
@@ -267,10 +267,10 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
       </div>
 
-      <aside className="surface-card workflow-review__rail">
-        <h3>{t("Run settings")}</h3>
+      <aside className="surface-card workflow-review__rail gap-3 p-4 sticky top-[calc(var(--topbar-h)_+_16px)] max-desktop:static">
+        <h3 className="m-0 text-lg text-ink">{t("Run settings")}</h3>
 
-        <label className="field workflow-field">
+        <label className="field gap-1 text-xs text-ink-soft">
           <span>{t("Run name")}</span>
           <input
             type="text"
@@ -279,7 +279,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           />
         </label>
 
-        <div className="field workflow-field">
+        <div className="field gap-1 text-xs text-ink-soft">
           <span>{t("Model")}</span>
           <Select
             compact
@@ -296,9 +296,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         {activeRefMode &&
           ((activeRefMode.variants?.length ?? 0) > 0 ||
             activeRefMode.strength != null) && (
-            <div className="workflow-editor__grid">
+            <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
               {(activeRefMode.variants?.length ?? 0) > 0 && (
-                <div className="field workflow-field">
+                <div className="field gap-1 text-xs text-ink-soft">
                   <span>{t("Reference variant")}</span>
                   <Select
                     compact
@@ -317,7 +317,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 </div>
               )}
               {activeRefMode.strength != null && (
-                <label className="field workflow-field">
+                <label className="field gap-1 text-xs text-ink-soft">
                   <span>{t("Reference strength")}</span>
                   <input
                     type="number"
@@ -335,7 +335,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           )}
 
         {!activeRefMode?.alpha_output && (
-          <div className="field workflow-field">
+          <div className="field gap-1 text-xs text-ink-soft">
             <span>{t("Output quality mode")}</span>
             <Select
               compact
@@ -362,7 +362,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         {!activeRefMode?.alpha_output &&
           !run.draft &&
           enhancementPresets.length > 0 && (
-            <div className="field workflow-field">
+            <div className="field gap-1 text-xs text-ink-soft">
               <span>{t("Refinish pipeline")}</span>
               <Select
                 compact
@@ -381,7 +381,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           )}
 
         {activeRefMode?.source_canvas && (
-          <div className="field workflow-field">
+          <div className="field gap-1 text-xs text-ink-soft">
             <span>{t("Edit working resolution")}</span>
             <Select
               compact
@@ -399,7 +399,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         {activeRefMode?.source_canvas && (
-          <label className="workflow-check">
+          <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
             <input
               type="checkbox"
               checked={run.useSourceSize}
@@ -410,9 +410,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         )}
 
         {(!activeRefMode?.source_canvas || !run.useSourceSize) && (
-          <div className="workflow-size-group">
+          <div className="flex flex-col gap-2">
             {sizes.length > 0 && (
-              <div className="field workflow-field">
+              <div className="field gap-1 text-xs text-ink-soft">
                 <span>{t("Canvas preset")}</span>
                 <Select
                   compact
@@ -435,8 +435,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                 />
               </div>
             )}
-            <div className="workflow-editor__grid">
-              <label className="field workflow-field">
+            <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
+              <label className="field gap-1 text-xs text-ink-soft">
                 <span>{t("Width")}</span>
                 <input
                   type="number"
@@ -447,7 +447,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   onChange={(event) => updateRun("width", event.target.value)}
                 />
               </label>
-              <label className="field workflow-field">
+              <label className="field gap-1 text-xs text-ink-soft">
                 <span>{t("Height")}</span>
                 <input
                   type="number"
@@ -462,8 +462,8 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           </div>
         )}
 
-        <div className="workflow-editor__grid">
-          <div className="field workflow-field">
+        <div className="grid grid-cols-2 max-desktop:grid-cols-1 gap-2.5">
+          <div className="field gap-1 text-xs text-ink-soft">
             <span>{t("Seed strategy")}</span>
             <Select
               compact
@@ -479,7 +479,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               }
             />
           </div>
-          <label className="field workflow-field">
+          <label className="field gap-1 text-xs text-ink-soft">
             <span>{t("Base seed")}</span>
             <input
               type="number"
@@ -491,7 +491,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           </label>
         </div>
 
-        <label className="field workflow-field">
+        <label className="field gap-1 text-xs text-ink-soft">
           <span>{t("Sampling steps")}</span>
           <input
             type="number"
@@ -505,9 +505,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
         </label>
 
         {(selectedBackend?.backend_params ?? []).length > 0 && (
-          <div className="workflow-toggles">
+          <div className="flex flex-col gap-2 pt-2 border-t border-t-line">
             {(selectedBackend?.backend_params ?? []).map((paramId) => (
-              <label key={paramId} className="workflow-check">
+              <label key={paramId} className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
                 <input
                   type="checkbox"
                   checked={Boolean(run.toggles[paramId])}
@@ -526,9 +526,9 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
           </div>
         )}
 
-        <div className="workflow-toggles">
+        <div className="flex flex-col gap-2 pt-2 border-t border-t-line">
           {!run.draft && !activeRefMode?.alpha_output && (
-            <label className="workflow-check">
+            <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
               <input
                 type="checkbox"
                 checked={run.seedvr2}
@@ -537,7 +537,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
               <span>{t("SeedVR2 4K upscale")}</span>
             </label>
           )}
-          <label className="workflow-check">
+          <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer">
             <input
               type="checkbox"
               checked={run.tonalBalance}
@@ -557,7 +557,7 @@ export function ReviewStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
         <button
           type="button"
-          className="button button--primary workflow-launch-btn"
+          className="button button--primary w-full mt-1 justify-center"
           disabled={
             submitting ||
             previewLoading ||

@@ -87,7 +87,7 @@ export function WorkflowRunOutputGrid({
 }: WorkflowRunOutputGridProps) {
   const { t } = useI18n();
   return (
-            <div className="workflow-output-grid">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3.5">
               {items.map((item) => {
                 const latestPromoted =
                   item.promoted_jobs && item.promoted_jobs.length > 0
@@ -118,16 +118,17 @@ export function WorkflowRunOutputGrid({
                 return (
                   <article
                     key={item.index}
-                    className={`surface-card workflow-output-card ${isSelected ? "is-selected" : ""}`}
+                    className={`surface-card gap-0 p-0 overflow-hidden ${isSelected ? "is-selected border-accent shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_28%,transparent)]" : ""}`}
                   >
-                    <div className="workflow-output-card__media">
+                    <div className="relative aspect-[4/5] bg-media">
                       {canSelect && (
                         <label
-                          className="workflow-output-card__select"
+                          className="workflow-output-card__select top-2 left-2 size-[26px] absolute z-2 inline-flex items-center justify-center rounded-xs border border-line-strong bg-[color-mix(in_srgb,var(--surface)_88%,transparent)] cursor-pointer shadow-md"
                           onClick={(event) => event.stopPropagation()}
                         >
                           <input
                             type="checkbox"
+                            className="size-[15px] m-0 accent-accent-fill cursor-pointer"
                             checked={isSelected}
                             aria-label={t("Select {label}", {
                               label: item.label,
@@ -139,14 +140,14 @@ export function WorkflowRunOutputGrid({
                       {imageUrl ? (
                         <button
                           type="button"
-                          className="workflow-output-card__preview-btn"
+                          className="workflow-output-card__preview-btn size-full p-0 border-0 bg-transparent cursor-zoom-in block"
                           onClick={() => onOpenLightbox(item)}
                           aria-label={t("Preview {label}", { label: item.label })}
                         >
                           <img className="media-cover" src={imageUrl} alt={item.label} />
                         </button>
                       ) : (
-                        <div className="workflow-output-card__placeholder">
+                        <div className="size-full flex items-center justify-center bg-surface-2">
                           <Badge tone={statusTone(item.state)} live={item.state === "running"}>
                             {t(
                               statusLabelKey(item.state) as Parameters<
@@ -159,7 +160,7 @@ export function WorkflowRunOutputGrid({
                       {item.source_reference_id && (
                         <Tooltip label={t("Source photo")} placement="top">
                           <img
-                            className="media-cover workflow-output-card__source-pip"
+                            className="media-cover left-2 bottom-2 size-11 absolute rounded-xs border-2 border-media-line-strong shadow-media"
                             src={referenceThumbnailUrl(item.source_reference_id)}
                             alt={t("Source photo")}
                           />
@@ -167,9 +168,9 @@ export function WorkflowRunOutputGrid({
                       )}
                     </div>
 
-                    <div className="workflow-output-card__body">
+                    <div className="flex flex-col gap-2 p-3 flex-1">
                       <div className="surface-row surface-row--between workflow-output-card__head">
-                        <strong className="u-truncate workflow-output-card__label">
+                        <strong className="u-truncate text-sm text-ink">
                           {item.label}
                         </strong>
                         <Badge tone={statusTone(item.state)} live={item.state === "running"}>
@@ -179,7 +180,7 @@ export function WorkflowRunOutputGrid({
                         </Badge>
                       </div>
 
-                      <div className="workflow-output-card__meta">
+                      <div className="flex gap-2.5 font-mono text-2xs text-muted">
                         <span>
                           {t("Seed")} {item.seed}
                         </span>
@@ -222,7 +223,7 @@ export function WorkflowRunOutputGrid({
                       )}
 
                       {isEditing ? (
-                        <div className="surface-stack workflow-retry-editor">
+                        <div className="surface-stack gap-1.5">
                           <textarea
                             className="field-control field-control--compact"
                             rows={3}
@@ -231,7 +232,7 @@ export function WorkflowRunOutputGrid({
                               onChangeEditingPrompt(event.target.value)
                             }
                           />
-                          <div className="workflow-retry-editor__actions">
+                          <div className="flex justify-end gap-1.5">
                             <button
                               type="button"
                               className="button button--secondary button--small"
@@ -252,12 +253,12 @@ export function WorkflowRunOutputGrid({
                           </div>
                         </div>
                       ) : (
-                        <p className="workflow-output-card__prompt">
+                        <p className="line-clamp-3 m-0 text-xs text-ink-soft leading-[1.4] overflow-hidden flex-1">
                           {item.prompt || t("(Automatic background removal)")}
                         </p>
                       )}
 
-                      <div className="workflow-output-card__actions">
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-t-line">
                         {canPromoteItem && !promotedOutput && (
                           <button
                             type="button"

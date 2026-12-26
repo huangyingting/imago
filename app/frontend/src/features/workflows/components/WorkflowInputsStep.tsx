@@ -66,11 +66,11 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
     handleLaunch,
   } = wizard;
   return (
-    <section className="workflow-stage">
-      <div className="surface-row surface-row--between surface-row--wrap workflow-stage__head">
+    <section className="flex flex-col gap-4.5">
+      <div className="surface-row surface-row--between surface-row--wrap workflow-stage__head items-start gap-3">
         <div>
-          <h2>{templateTitle(selectedTemplate, locale)}</h2>
-          <p>{templateDescription(selectedTemplate, locale)}</p>
+          <h2 className="m-0 text-lg text-ink">{templateTitle(selectedTemplate, locale)}</h2>
+          <p className="mt-1 mx-0 mb-0 text-sm text-muted">{templateDescription(selectedTemplate, locale)}</p>
         </div>
         <button
           type="button"
@@ -88,7 +88,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
         </Notice>
       )}
 
-      <div className="workflow-slots-grid">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] gap-3.5">
         {selectedTemplate.slots.map((slot) => {
           const boundIds = slotBindings[slot.key] ?? [];
           const canAddMore = slot.multiple
@@ -98,43 +98,43 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
           const displaySlotLabel = slotLabel(slot, locale);
           const displaySlotDesc = slotDescription(slot, locale);
           return (
-            <div key={slot.key} className="surface-card workflow-slot-card">
-              <div className="workflow-slot-card__head">
+            <div key={slot.key} className="surface-card gap-3 p-4">
+              <div className="workflow-slot-card__head flex items-start justify-between gap-2.5">
                 <div>
-                  <h3>
+                  <h3 className="m-0 text-base text-ink flex items-center gap-2">
                     {displaySlotLabel}
                     <span
-                      className={`badge workflow-slot-req ${slot.required ? "badge--accent is-required" : "badge--neutral"}`}
+                      className={`badge min-h-0 py-px px-[7px] border-transparent ${slot.required ? "badge--accent is-required" : "badge--neutral"}`}
                     >
                       {slot.required ? t("Required") : t("Optional")}
                     </span>
                   </h3>
                   {displaySlotDesc && (
-                    <p className="workflow-slot-card__desc">
+                    <p className="mt-1 mx-0 mb-0 text-xs text-muted">
                       {displaySlotDesc}
                     </p>
                   )}
                 </div>
-                <span className="u-mono-meta workflow-slot-count">
+                <span className="u-mono-meta whitespace-nowrap">
                   {boundIds.length} / {slot.max_items}
                 </span>
               </div>
 
               {boundIds.length > 0 && (
-                <div className="workflow-thumb-grid">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-2">
                   {boundIds.map((refId, index) => (
-                    <div key={`${refId}-${index}`} className="workflow-thumb">
+                    <div key={`${refId}-${index}`} className="workflow-thumb relative aspect-square rounded-sm overflow-hidden border border-line bg-surface-2">
                       <img
                         className="media-cover"
                         src={referenceThumbnailUrl(refId)}
                         alt={`${displaySlotLabel} ${index + 1}`}
                       />
-                      <span className="media-pill workflow-thumb__index">
+                      <span className="media-pill left-1 top-1 absolute py-px px-[5px] rounded-xs border-0 font-mono">
                         {index + 1}
                       </span>
                       <button
                         type="button"
-                        className="media-btn media-btn--sm workflow-thumb__remove"
+                        className="media-btn media-btn--sm border-0 right-1 top-1 absolute"
                         aria-label={t("Remove photo")}
                         onClick={() => handleRemoveRef(slot.key, index)}
                       >
@@ -160,7 +160,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
               <Dropzone
                 compact
-                className={`workflow-dropzone ${!canAddMore ? "is-full" : ""}`}
+                className={`bg-surface-2 border justify-between gap-2.5 flex-wrap py-3 px-3.5 cursor-default ${!canAddMore ? "is-full" : ""}`}
                 onDragOver={(event) => {
                   event.preventDefault();
                 }}
@@ -171,9 +171,10 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   }
                 }}
               >
-                <label className="workflow-dropzone__trigger">
+                <label className="inline-flex items-center gap-2 text-sm text-ink cursor-pointer flex-1">
                   <input
                     type="file"
+                    className="hidden"
                     accept="image/*"
                     multiple={slot.multiple}
                     disabled={isUploading}
@@ -232,12 +233,12 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               </Dropzone>
 
               {pickerSlot === slot.key && recentReferences.length > 0 && (
-                <div className="workflow-recent-picker">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(56px,1fr))] gap-1.5 pt-2 border-t border-t-line">
                   {recentReferences.slice(0, 12).map((ref) => (
                     <Tooltip key={ref.id} label={ref.id} placement="top">
                       <button
                         type="button"
-                        className="workflow-recent-picker__item"
+                        className="workflow-recent-picker__item p-0 border border-line rounded-xs overflow-hidden aspect-square bg-surface-2 cursor-pointer"
                         onClick={() => handleAttachExisting(slot, ref.id)}
                       >
                         <img
@@ -256,18 +257,18 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       </div>
 
       {(selectedTemplate.variables?.length ?? 0) > 0 && (
-        <div className="surface-card workflow-prompt-panel workflow-variables-panel">
-          <div className="surface-row surface-row--between surface-row--wrap workflow-prompt-panel__head">
+        <div className="surface-card p-4 gap-2.5 workflow-variables-panel border-accent-line">
+          <div className="surface-row surface-row--between surface-row--wrap items-start gap-3">
             <div>
-              <h3>{t("Template options")}</h3>
-              <p>
+              <h3 className="m-0 text-base text-ink">{t("Template options")}</h3>
+              <p className="mt-1 mx-0 mb-0 text-xs text-muted">
                 {t(
                   "Customize the prompt variables applied across every generated shot.",
                 )}
               </p>
             </div>
           </div>
-          <div className="workflow-variables-grid">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
             {(selectedTemplate.variables ?? []).map((variable) => {
               const currentValue =
                 variableValues[variable.key] ?? variable.default ?? "";
@@ -280,12 +281,12 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               return (
                 <div
                   key={variable.key}
-                  className="field workflow-field workflow-variable-field"
+                  className="field gap-1 text-xs text-ink-soft workflow-variable-field"
                 >
                   <span className="surface-row surface-row--between workflow-variable-field__label">
                     <span>{varLabel}</span>
                     <span
-                      className={`badge workflow-slot-req ${variable.required ? "badge--accent is-required" : "badge--neutral"}`}
+                      className={`badge min-h-0 py-px px-[7px] border-transparent ${variable.required ? "badge--accent is-required" : "badge--neutral"}`}
                     >
                       {variable.required ? t("Required") : t("Optional")}
                     </span>
@@ -321,7 +322,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                     />
                   )}
                   {varDesc && (
-                    <small className="workflow-variable-field__desc">
+                    <small className="text-2xs text-muted leading-[1.4] [&_code]:font-mono [&_code]:text-step-0">
                       {varDesc}
                     </small>
                   )}
@@ -333,21 +334,22 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
       )}
 
       {selectedTemplate.execution_mode === "prompt_file" && (
-        <div className="surface-card workflow-prompt-panel">
-          <div className="surface-row surface-row--between surface-row--wrap workflow-prompt-panel__head">
+        <div className="surface-card p-4 gap-2.5">
+          <div className="surface-row surface-row--between surface-row--wrap items-start gap-3">
             <div>
-              <h3>{t("Prompt file")}</h3>
-              <p>
+              <h3 className="m-0 text-base text-ink">{t("Prompt file")}</h3>
+              <p className="mt-1 mx-0 mb-0 text-xs text-muted">
                 {t(
                   "One prompt per line. Lines starting with # are ignored. Click a reference chip to insert it.",
                 )}
               </p>
             </div>
-            <label className="button button--secondary button--small workflow-file-button">
+            <label className="button button--secondary button--small">
               <FileText size={14} aria-hidden="true" />
               <span>{t("Import .txt file")}</span>
               <input
                 type="file"
+                className="hidden"
                 accept=".txt,.prompt,text/plain"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -363,7 +365,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
           {(totalUploadedRefs > 0 ||
             (selectedTemplate.variables?.length ?? 0) > 0) && (
             <div className="surface-row surface-row--wrap surface-row--tight workflow-token-bar">
-              <span className="workflow-token-bar__label">
+              <span className="text-xs text-muted">
                 {t("Insert token:")}
               </span>
               {Array.from({ length: totalUploadedRefs }, (_, idx) => {
@@ -372,7 +374,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   <button
                     key={token}
                     type="button"
-                    className="chip chip--sm chip--accent chip--mono workflow-token-chip"
+                    className="chip chip--sm chip--accent chip--mono min-h-0 py-[3px] px-2 rounded-xs"
                     onClick={() => insertTokenIntoPrompt(token)}
                   >
                     {token}
@@ -385,7 +387,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   <button
                     key={token}
                     type="button"
-                    className="chip chip--sm chip--accent chip--mono workflow-token-chip"
+                    className="chip chip--sm chip--accent chip--mono min-h-0 py-[3px] px-2 rounded-xs"
                     onClick={() => insertTokenIntoPrompt(token)}
                   >
                     {token}
@@ -397,7 +399,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
           <textarea
             ref={promptTextareaRef}
-            className="field-control workflow-prompt-textarea"
+            className="field-control workflow-prompt-textarea text-sm leading-[1.5]"
             rows={7}
             value={promptText}
             onChange={(event) => setPromptText(event.target.value)}
@@ -405,7 +407,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
               "# One scene per line\nEditorial portrait of the person in {{ref1}}, golden hour park...\nStudio headshot of {{ref1}} wearing tailored jacket...",
             )}
           />
-          <p className="workflow-prompt-panel__count">
+          <p className="mt-1 mx-0 mb-0 text-xs text-muted">
             {t("{count} prompt lines ready", { count: promptLineCount })}
           </p>
         </div>
@@ -413,16 +415,16 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
 
       {selectedTemplate.execution_mode === "per_image" && (
         <details
-          className="surface-card workflow-prompt-panel workflow-prompt-details"
+          className="surface-card gap-2.5 py-3 px-3.5"
           open={
             !selectedTemplate.default_prompt && !activeRefMode?.default_prompt
           }
         >
-          <summary className="workflow-prompt-details__summary">
+          <summary className="cursor-pointer text-sm font-medium text-ink-soft select-none">
             <span>{t("Advanced: customize batch edit prompt")}</span>
           </summary>
-          <div className="workflow-prompt-details__body">
-            <p className="workflow-muted">
+          <div className="flex flex-col gap-2 mt-2.5">
+            <p className="text-muted text-sm">
               {activeRefMode?.default_prompt
                 ? t(
                     "Optional note — this edit runs on each uploaded photo without one.",
@@ -432,7 +434,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
                   )}
             </p>
             <textarea
-              className="field-control workflow-prompt-textarea"
+              className="field-control workflow-prompt-textarea text-sm leading-[1.5]"
               rows={3}
               value={perImagePrompt}
               onChange={(event) => setPerImagePrompt(event.target.value)}
@@ -448,7 +450,7 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
         </Notice>
       )}
 
-      <footer className="workflow-stage__foot">
+      <footer className="flex items-center justify-between flex-wrap gap-2.5 pt-3 border-t border-t-line">
         <button
           type="button"
           className="button button--secondary"
@@ -457,9 +459,9 @@ export function InputsStep({ wizard, template: selectedTemplate }: { wizard: Wor
           <ArrowLeft size={15} aria-hidden="true" />
           <span>{t("Previous step")}</span>
         </button>
-        <div className="workflow-stage__next">
+        <div className="flex items-center flex-wrap gap-2.5 ml-auto">
           {validationIssues.length > 0 && (
-            <span className="workflow-stage__hint">
+            <span className="text-xs text-hot">
               {t("Missing: {items}", {
                 items: validationIssues.join(", "),
               })}

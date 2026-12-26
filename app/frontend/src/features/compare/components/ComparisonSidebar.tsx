@@ -159,7 +159,7 @@ export function ComparisonSidebar({
             aria-selected={sidebarTab === "new"}
             aria-controls="comparison-panel-new"
             tabIndex={sidebarTab === "new" ? 0 : -1}
-            className={sidebarTab === "new" ? "is-active" : ""}
+            className={[sidebarTab === "new" ? "is-active" : "", "truncate flex items-center justify-center gap-[7px] min-w-0 min-h-[34px] py-1.5 px-2 text-muted font-[inherit] text-xs font-semibold bg-transparent border border-transparent rounded-sm cursor-pointer hover:text-ink hover:bg-surface-2 focus-visible:text-ink focus-visible:bg-surface-2 [&.is-active]:text-ink [&.is-active]:bg-surface-2 [&.is-active]:border-line"].filter(Boolean).join(" ")}
             onClick={() => setSidebarTab("new")}
             onKeyDown={handleSidebarTabKeyDown}
           >
@@ -172,17 +172,17 @@ export function ComparisonSidebar({
             aria-selected={sidebarTab === "recent"}
             aria-controls="comparison-panel-recent"
             tabIndex={sidebarTab === "recent" ? 0 : -1}
-            className={sidebarTab === "recent" ? "is-active" : ""}
+            className={[sidebarTab === "recent" ? "is-active" : "", "truncate flex items-center justify-center gap-[7px] min-w-0 min-h-[34px] py-1.5 px-2 text-muted font-[inherit] text-xs font-semibold bg-transparent border border-transparent rounded-sm cursor-pointer hover:text-ink hover:bg-surface-2 focus-visible:text-ink focus-visible:bg-surface-2 [&.is-active]:text-ink [&.is-active]:bg-surface-2 [&.is-active]:border-line"].filter(Boolean).join(" ")}
             onClick={() => setSidebarTab("recent")}
             onKeyDown={handleSidebarTabKeyDown}
           >
             {t("Comparison history")}
-            {runs.length ? <span>{runs.length}</span> : null}
+            {runs.length ? <span className="grid min-w-4.5 h-4.5 place-items-center px-[5px] text-accent bg-accent-soft rounded-full font-mono text-2xs">{runs.length}</span> : null}
           </button>
         </div>
         <button
           type="button"
-          className="icon-button comparison-sidebar__close"
+          className="icon-button hidden max-tablet:grid max-tablet:self-center max-tablet:mr-[7px]"
           aria-label={t("Close comparison sidebar")}
           aria-expanded="true"
           aria-controls="comparison-sidebar"
@@ -194,39 +194,39 @@ export function ComparisonSidebar({
       {sidebarTab === "new" ? (
         <section
           id="comparison-panel-new"
-          className="comparison-planner"
+          className="comparison-planner min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
           data-scroll-region="sidebar-panel"
           role="tabpanel"
           aria-labelledby="comparison-tab-new"
         >
-          <div className="comparison-planner__body">
+          <div className="comparison-planner__body grid content-start gap-2 min-w-0 [&>*]:min-w-0 pt-[9px] px-[11px] pb-[11px]">
             <div
-              className="comparison-workflow-picker"
+              className="comparison-workflow-picker grid grid-cols-2 gap-1.5"
               role="group"
               aria-label={t("Comparison workflow")}
             >
               <button
                 type="button"
-                className={`surface-item ${kind === "suite" ? "is-active" : ""}`.trim()}
+                className={[`surface-item ${kind === "suite" ? "is-active" : ""}`.trim(), "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[7px] min-h-[52px] p-2 text-muted bg-surface-2 rounded-sm hover:text-ink hover:border-accent-line focus-visible:text-ink focus-visible:border-accent-line [&.is-active]:text-accent"].filter(Boolean).join(" ")}
                 aria-pressed={kind === "suite"}
                 onClick={() => selectKind("suite")}
               >
                 <LayoutTemplate size={17} aria-hidden="true" />
-                <span>
-                  <strong>{t("Template matrix")}</strong>
-                  <small>{t("Compare one to N complete configurations")}</small>
+                <span className="grid gap-0.5 min-w-0">
+                  <strong className="text-ink text-2xs leading-[1.2]">{t("Template matrix")}</strong>
+                  <small className="text-muted text-2xs leading-[1.25]">{t("Compare one to N complete configurations")}</small>
                 </span>
               </button>
               <button
                 type="button"
-                className={`surface-item ${kind === "sweep" ? "is-active" : ""}`.trim()}
+                className={[`surface-item ${kind === "sweep" ? "is-active" : ""}`.trim(), "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-[7px] min-h-[52px] p-2 text-muted bg-surface-2 rounded-sm hover:text-ink hover:border-accent-line focus-visible:text-ink focus-visible:border-accent-line [&.is-active]:text-accent"].filter(Boolean).join(" ")}
                 aria-pressed={kind === "sweep"}
                 onClick={() => selectKind("sweep")}
               >
                 <SlidersHorizontal size={17} aria-hidden="true" />
-                <span>
-                  <strong>{t("Strength sweep")}</strong>
-                  <small>{t("Find a LoRA's useful range")}</small>
+                <span className="grid gap-0.5 min-w-0">
+                  <strong className="text-ink text-2xs leading-[1.2]">{t("Strength sweep")}</strong>
+                  <small className="text-muted text-2xs leading-[1.25]">{t("Find a LoRA's useful range")}</small>
                 </span>
               </button>
             </div>
@@ -281,15 +281,15 @@ export function ComparisonSidebar({
             )}
 
             {sensitiveRequired && (
-              <label className="comparison-consent">
-                <input
+              <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 min-w-0 p-2 text-ink bg-[color-mix(in_srgb,var(--hot)_7%,var(--surface))] border border-[color-mix(in_srgb,var(--hot)_35%,var(--line))] rounded-sm cursor-pointer">
+                <input className="mt-0.5"
                   type="checkbox"
                   checked={sensitiveOptIn}
                   onChange={(event) => setSensitiveOptIn(event.target.checked)}
                 />
-                <span>
-                  <strong>{t("Adult-content confirmation required")}</strong>
-                  <small>
+                <span className="grid gap-0.5 min-w-0">
+                  <strong className="text-2xs">{t("Adult-content confirmation required")}</strong>
+                  <small className="text-muted text-2xs leading-[1.35]">
                     {t(
                       "I confirm that every depicted person is an adult and consent to queue this evaluation.",
                     )}
@@ -322,8 +322,8 @@ export function ComparisonSidebar({
             />
           </div>
 
-          <footer className="comparison-planner__footer">
-            <p>
+          <footer className="comparison-planner__footer grid gap-2 pt-[9px] px-[11px] pb-[11px] bg-surface-2 border-t border-t-line">
+            <p className="m-0 text-muted text-2xs">
               {t(
                 kind === "sweep"
                   ? "Only swept LoRA strength changes within each matched batch."
@@ -332,7 +332,7 @@ export function ComparisonSidebar({
             </p>
             <button
               type="button"
-              className="button button--primary"
+              className="button button--primary w-full"
               disabled={!canSubmit || submitting}
               aria-busy={submitting}
               onClick={onSubmit}

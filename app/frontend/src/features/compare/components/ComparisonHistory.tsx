@@ -1,8 +1,7 @@
 import type { Locale, Translate } from "../../../i18n";
 import type { Dispatch, SetStateAction } from "react";
-import { RefreshCw, Search, X } from "lucide-react";
-import { Tooltip } from "../../../components/Tooltip";
-import { EmptyState } from "../../../components/ui";
+import { RefreshCw, Search } from "lucide-react";
+import { EmptyState, IconButton, SearchInput } from "../../../components/ui";
 import { fileName } from "../../../lib/format";
 import type { ComparisonOptions, ComparisonRunSummary } from "../../../types/api";
 import { categoryLabel, configurationLabel, formatRunDate, protocolLabel, runConfigurations, stateLabel } from "../domain";
@@ -42,52 +41,39 @@ export function ComparisonHistory({
   return (
     <section
       id="comparison-panel-recent"
-      className="comparison-history"
+      className="comparison-history grid grid-rows-[auto_auto_auto_minmax(0,1fr)] h-full min-h-0 p-[11px] overflow-hidden"
       role="tabpanel"
       aria-labelledby="comparison-tab-recent"
     >
-      <header>
-        <h2 id="comparison-history-title">{t("Comparison history")}</h2>
-        <Tooltip label={t("Refresh comparisons")} placement="left">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("Refresh comparisons")}
-            disabled={refreshing}
-            aria-busy={refreshing}
-            onClick={() => void refreshIndex()}
-          >
-            <RefreshCw
-              className={refreshing ? "spin" : undefined}
-              size={15}
-              aria-hidden="true"
-            />
-          </button>
-        </Tooltip>
+      <header className="flex items-center justify-between pt-0 px-[3px] pb-2">
+        <h2 id="comparison-history-title" className="m-0 text-sm">{t("Comparison history")}</h2>
+        <IconButton
+          label={t("Refresh comparisons")}
+          tooltipPlacement="left"
+          variant="quiet"
+          className="size-[30px]"
+          disabled={refreshing}
+          aria-busy={refreshing}
+          onClick={() => void refreshIndex()}
+        >
+          <RefreshCw
+            className={refreshing ? "spin" : undefined}
+            size={15}
+            aria-hidden="true"
+          />
+        </IconButton>
       </header>
-      <label className="search-input search-input--compact comparison-history__search">
-        <Search size={14} aria-hidden="true" />
-        <span className="sr-only">{t("Search comparisons")}</span>
-        <input
-          type="search"
-          value={historyQuery}
-          onChange={(event) => setHistoryQuery(event.target.value)}
-          placeholder={t("Search comparisons")}
-        />
-        {historyQuery ? (
-          <Tooltip label={t("Clear comparison search")} placement="left">
-            <button
-              type="button"
-              className="search-input__clear"
-              aria-label={t("Clear comparison search")}
-              onClick={() => setHistoryQuery("")}
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          </Tooltip>
-        ) : null}
-      </label>
-      <p className="comparison-history__count" aria-live="polite">
+      <SearchInput
+        compact
+        className="min-w-0"
+        value={historyQuery}
+        onChange={setHistoryQuery}
+        placeholder={t("Search comparisons")}
+        ariaLabel={t("Search comparisons")}
+        clearLabel={t("Clear comparison search")}
+        clearTooltip
+      />
+      <p className="mt-1 mx-[3px] mb-1.5 text-muted text-2xs leading-[1.2]" aria-live="polite">
         {t("{visible} of {total} comparisons", {
           visible: filteredRuns.length,
           total: runs.length,
@@ -102,7 +88,7 @@ export function ComparisonHistory({
             {filteredRuns.map((item) => (
               <button
                 type="button"
-                className={`surface-item ${item.id === selectedRunId ? "is-active" : ""}`.trim()}
+                className={[`surface-item ${item.id === selectedRunId ? "is-active" : ""}`.trim(), "items-center justify-between gap-2.5 w-full py-[9px] px-2 bg-transparent border-transparent rounded-sm overflow-hidden hover:bg-surface-2 hover:border-transparent [&.is-active]:shadow-none"].filter(Boolean).join(" ")}
                 aria-current={
                   item.id === selectedRunId ? "true" : undefined
                 }
@@ -112,8 +98,8 @@ export function ComparisonHistory({
                 }}
                 key={item.id}
               >
-                <span>
-                  <strong className="u-truncate">{item.name}</strong>
+                <span className="grid gap-px min-w-0">
+                  <strong className="u-truncate text-xs font-semibold">{item.name}</strong>
                   <small className="u-truncate u-mono-meta">
                     {categoryLabel(item.kind, t)} ·{" "}
                     {protocolLabel(item.protocol, protocols, locale, t)} ·{" "}
@@ -137,9 +123,10 @@ export function ComparisonHistory({
                   <ReviewSummaryLine
                     summary={item.review_summary}
                     compact
+                    className="overflow-hidden text-ellipsis"
                   />
                 </span>
-                <i data-state={item.progress.state}>
+                <i className="flex-none text-muted text-2xs font-semibold not-italic data-[state=succeeded]:text-teal data-[state=failed]:text-hot data-[state=missing]:text-hot" data-state={item.progress.state}>
                   {stateLabel(item.progress.state, t)}
                 </i>
               </button>

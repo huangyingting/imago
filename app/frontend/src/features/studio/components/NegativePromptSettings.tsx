@@ -1,5 +1,6 @@
 import type { ClipboardEvent } from "react";
 import { SettingsSection } from "../../../components/SettingsSection";
+import { Switch } from "../../../components/ui";
 import type { GenerationField, GenerationFormValues } from "../../../lib/generation";
 import type { ComposerLimits, ModelBackend } from "../../../types/api";
 import { NEGATIVE_PROMPT_SUGGESTION } from "../domain/presentation";
@@ -83,7 +84,7 @@ export function NegativePromptSettings({
     open={openSettings.has("negative")}
     onToggle={() => toggleSettings("negative")}
   >
-      <div className="advanced-grid">
+      <div className="advanced-grid grid pt-0">
         {defaultNegGuard && (
           <Field
             id="default-negative-guard"
@@ -94,15 +95,12 @@ export function NegativePromptSettings({
               "Applies the model's tested anti-distortion negative terms automatically on CFG runs (zero extra render time).",
             )}
           >
-            <label className="field__switch" htmlFor="default-negative-guard">
-              <input
-                id="default-negative-guard"
-                type="checkbox"
-                checked={guardEnabled}
-                onChange={(event) => toggleNegGuard(event.target.checked)}
-              />
-              <span>{c(guardEnabled ? "On" : "Off")}</span>
-            </label>
+            <Switch
+              id="default-negative-guard"
+              checked={guardEnabled}
+              onChange={toggleNegGuard}
+              label={c(guardEnabled ? "On" : "Off")}
+            />
           </Field>
         )}
         <Field

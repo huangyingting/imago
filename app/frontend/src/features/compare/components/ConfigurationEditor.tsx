@@ -35,12 +35,12 @@ export function ConfigurationEditor({
   return (
     <section
       id={id}
-      className="surface-card surface-card--compact comparison-config-card"
+      className="surface-card surface-card--compact comparison-config-card grid gap-[7px] min-w-0 p-[7px]"
       aria-labelledby={`${id}-title`}
     >
-      <header>
-        <b aria-hidden="true">{badge}</b>
-        <strong id={`${id}-title`}>{title}</strong>
+      <header className="flex items-center gap-1.5">
+        <b className="grid size-5 place-items-center text-paper bg-ink rounded-full font-mono text-2xs" aria-hidden="true">{badge}</b>
+        <strong id={`${id}-title`} className="flex-1 min-w-0 text-2xs">{title}</strong>
         {onRemove && (
           <Tooltip
             label={t("Remove configuration {label}", { label: badge })}
@@ -48,7 +48,7 @@ export function ConfigurationEditor({
           >
             <button
               type="button"
-              className="icon-button comparison-config-card__remove"
+              className="icon-button icon-button--xs text-muted flex-none ml-auto"
               aria-label={t("Remove configuration {label}", { label: badge })}
               onClick={onRemove}
             >

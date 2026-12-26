@@ -606,16 +606,16 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
             (fullRequested && !fullLoaded)
           }
         >
-          <div className="viewer__frame">
+          <div className="viewer__frame relative w-full h-full overflow-clip">
             <div
-              className={`viewer__canvas ${animatedZoom ? "is-animated" : ""}`.trim()}
+              className={`viewer__canvas origin-center will-change-transform size-full absolute inset-0 ${animatedZoom ? "is-animated" : ""}`.trim()}
               style={{
                 transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${scale})`,
               }}
             >
               <img
                 key={`placeholder-${imageRevision}`}
-                className="viewer__layer viewer__layer--placeholder"
+                className="viewer__layer size-full absolute inset-0 pointer-events-none viewer__layer--placeholder"
                 src={placeholder.src}
                 alt=""
                 aria-hidden="true"
@@ -624,7 +624,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
               />
               <img
                 key={`preview-${imageRevision}`}
-                className={`viewer__layer viewer__layer--preview ${
+                className={`viewer__layer size-full absolute inset-0 pointer-events-none viewer__layer--preview z-1 ${
                   previewLoaded ? "is-loaded" : ""
                 }`}
                 src={preview.src}
@@ -639,7 +639,7 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
               {fullRequested && (
                 <img
                   key={`full-${imageRevision}`}
-                  className={`viewer__layer viewer__layer--full ${
+                  className={`viewer__layer size-full absolute inset-0 pointer-events-none viewer__layer--full z-2 ${
                     fullLoaded ? "is-loaded" : ""
                   }`}
                   src={image.urls.image}
@@ -654,9 +654,9 @@ export const LightboxStage = forwardRef<LightboxStageHandle, LightboxStageProps>
             </div>
 
             {previewFailed && !fullLoaded && (
-              <div className="viewer__error" role="alert" data-lightbox-hud="true">
+              <div className="viewer__error -translate-x-1/2 -translate-y-1/2 absolute z-3 grid justify-items-center gap-2.5 min-w-[min(280px,_calc(100%_-_32px))] p-4 text-ink text-center border border-line rounded-md shadow-lg" role="alert" data-lightbox-hud="true">
                 <CircleAlert size={22} aria-hidden="true" />
-                <p>{t("Could not load image preview")}</p>
+                <p className="m-0">{t("Could not load image preview")}</p>
                 <button
                   type="button"
                   className="button button--secondary button--small"

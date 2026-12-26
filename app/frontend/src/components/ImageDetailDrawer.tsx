@@ -1,6 +1,5 @@
 import {
   CircleAlert,
-  LoaderCircle,
   Trash2,
 } from "lucide-react";
 import {
@@ -54,7 +53,7 @@ import {
 } from "../features/lightbox/metadata";
 import { RedrawEditorModal } from "../features/redraw/LazyRedrawEditorModal";
 import { LightboxStage, type LightboxStageHandle } from "./LightboxStage";
-import { Modal } from "./Modal";
+import { ConfirmDialog } from "./ui";
 
 export { describeNegativeUse } from "../features/lightbox/metadata";
 
@@ -691,7 +690,7 @@ export function ImageDetailDrawer({
 
   const draftPromoteControl =
     metadata?.draft === true && typeof metadata.job_id === "string" ? (
-      <div className="media-panel image-detail__stage-promote">
+      <div className="media-panel image-detail__stage-promote pointer-events-auto inline-flex items-center gap-1.5 max-w-[min(100%,_460px)] pt-1 pr-[5px] pb-1 pl-2.5 rounded-full">
         <Select
           id="promote-pipeline"
           compact
@@ -700,11 +699,11 @@ export function ImageDetailDrawer({
           disabled={promoting}
           options={promoteOptions}
           onChange={setPromoteMode}
-          className="image-detail__promote-select"
+          className="image-detail__promote-select max-w-[240px]"
         />
         <button
           type="button"
-          className="media-btn media-btn--pill image-detail__stage-action image-detail__stage-action--accent"
+          className="media-btn media-btn--pill image-detail__stage-action image-detail__stage-action--accent py-0 px-2.5"
           disabled={promoting}
           onClick={async () => {
             setPromoting(true);
@@ -791,54 +790,27 @@ export function ImageDetailDrawer({
           {fileName(image.path)}
         </h2>
         {confirmingDelete && (
-          <Modal
+          <ConfirmDialog
             title={t("Delete this image permanently?")}
             onClose={cancelDelete}
-            closeLabel={t("Cancel")}
-            closeDisabled={deleting}
-            size="sm"
+            onConfirm={() => void deleteImage()}
+            cancelLabel={t("Cancel")}
+            confirmLabel={t("Delete permanently")}
+            confirmIcon={<Trash2 size={16} aria-hidden="true" />}
+            busy={deleting}
+            error={deleteError}
             className="image-delete-modal"
-            initialFocusRef={cancelDeleteRef}
+            bodyClassName="image-delete-dialog p-[18px] gap-4"
+            actionsClassName="modal__footer modal__footer--stack image-delete-dialog__actions"
+            cancelButtonRef={cancelDeleteRef}
           >
-            <div className="modal__body image-delete-dialog">
-              <div className="image-delete-dialog__message">
-                <span className="image-delete-dialog__icon" aria-hidden="true">
-                  <CircleAlert size={20} />
-                </span>
-                <p>{t("This removes the local file and cannot be undone.")}</p>
-              </div>
-              {deleteError && <p className="field__error">{deleteError}</p>}
-              <div className="modal__footer modal__footer--stack image-delete-dialog__actions">
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  onClick={cancelDelete}
-                  disabled={deleting}
-                  ref={cancelDeleteRef}
-                >
-                  {t("Cancel")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--danger"
-                  onClick={() => void deleteImage()}
-                  disabled={deleting}
-                  aria-busy={deleting}
-                >
-                  {deleting ? (
-                    <LoaderCircle
-                      size={16}
-                      className="spin"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Trash2 size={16} aria-hidden="true" />
-                  )}
-                  {t("Delete permanently")}
-                </button>
-              </div>
+            <div className="image-delete-dialog__message grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
+              <span className="size-[38px] grid place-items-center rounded-full bg-hot-soft text-hot" aria-hidden="true">
+                <CircleAlert size={20} />
+              </span>
+              <p className="text-ink-soft text-sm leading-[1.55]">{t("This removes the local file and cannot be undone.")}</p>
             </div>
-          </Modal>
+          </ConfirmDialog>
         )}
 
         <LightboxStage

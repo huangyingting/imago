@@ -241,12 +241,12 @@ export function StudioInspectorRail({
       aria-label={c("Generation settings")}
       aria-hidden={!inspectorOpen || promptExpanded || undefined}
     >
-      <div className="inspector-heading">
-        <h2>{c("Parameters")}</h2>
-        <div className="inspector-heading__actions">
+      <div className="inspector-heading flex items-center justify-between gap-y-2 gap-x-2.5 py-2 px-3 border-b border-b-line flex-none max-desktop:px-3">
+        <h2 className="text-sm font-semibold">{c("Parameters")}</h2>
+        <div className="inline-flex items-center gap-1.5 ml-auto">
           <button
             type="button"
-            className="advanced__toggle"
+            className="advanced__toggle py-1 px-0 bg-transparent border-0 text-accent text-2xs font-medium cursor-pointer"
             onClick={onToggleExpandAll}
             aria-expanded={allParamsExpanded}
             aria-controls="advanced-controls"
@@ -255,7 +255,7 @@ export function StudioInspectorRail({
           </button>
           <button
             type="button"
-            className="icon-button icon-button--quiet inspector-heading__close"
+            className="icon-button icon-button--quiet inspector-heading__close size-7"
             aria-label={c("Close")}
             onClick={onCloseInspector}
           >
@@ -264,8 +264,8 @@ export function StudioInspectorRail({
         </div>
       </div>
 
-      <div className="composer__core-bar">
-        <div className="composer__core-models">
+      <div className="composer__core-bar flex-none border-b border-b-line">
+        <div className="composer__core-models grid grid-cols-1 items-start max-tablet:grid-cols-1">
           <Field
             id="model"
             label={c("Model")}
@@ -363,9 +363,9 @@ export function StudioInspectorRail({
       </div>
 
       {visibleParamTabs.length > 1 && (
-        <div className="inspector-tabs-bar">
+        <div className="inspector-tabs-bar flex-none py-2 px-2.5 border-b border-b-line bg-panel">
           <div
-            className="inspector-tabs"
+            className="inspector-tabs grid-flow-col auto-cols-fr grid items-center w-full gap-[3px] p-[3px] bg-surface border border-line rounded-sm"
             role="tablist"
             aria-label={c("Parameter groups")}
           >
@@ -556,7 +556,7 @@ export function StudioInspectorRail({
               open={openSettings.has("delivery")}
               onToggle={() => toggleSettings("delivery")}
             >
-              <div className="advanced-grid">
+              <div className="advanced-grid grid pt-0">
                 <Field
                   id="output-format"
                   label={c("Storage format")}

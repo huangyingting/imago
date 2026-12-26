@@ -67,7 +67,7 @@ export function StudioSettingsOrder({
 
   if (!showAll && activeTab) {
     return (
-      <div className="param-tab-panel" data-active-tab={activeTab}>
+      <div className="grid gap-2" data-active-tab={activeTab}>
         {sorted.map((item, index) => {
           if (isValidElement<{ id?: string }>(item)) {
             const id = item.props.id ?? "";
@@ -76,7 +76,7 @@ export function StudioSettingsOrder({
             return (
               <div
                 key={id || index}
-                className="param-tab-panel__item"
+                className="param-tab-panel__item min-w-0 border border-line rounded-md bg-surface overflow-hidden"
                 data-section={id}
                 data-param-tab={tab}
                 hidden={!isVisible}
@@ -119,15 +119,15 @@ export function StudioSettingsOrder({
         className="settings-phase-card"
         data-phase={group.phase.id}
       >
-        <div className="settings-phase-card__header">
-          <span className="settings-phase-card__num" aria-hidden="true">
+        <div className="settings-phase-card__header flex items-center gap-[7px] py-1.5 px-2.5">
+          <span className="inline-flex items-center justify-center py-px px-[5px] rounded-xs bg-accent-soft text-accent-ink font-mono text-2xs font-semibold leading-[1.3]" aria-hidden="true">
             {group.phase.num}
           </span>
           <span className="settings-phase-card__title">
             {text ? text(group.phase.label) : group.phase.label}
           </span>
         </div>
-        <div className="settings-phase-card__body">{group.items}</div>
+        <div className="grid">{group.items}</div>
       </div>
     ) : (
       <Fragment key={`ungrouped-${idx}`}>{group.items}</Fragment>

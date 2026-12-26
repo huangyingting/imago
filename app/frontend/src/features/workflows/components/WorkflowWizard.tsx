@@ -91,10 +91,10 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
   }, [step, onStepChange]);
 
   return (
-    <div className="surface-stack workflow-wizard">
+    <div className="surface-stack gap-3.5">
       {step > 1 && selectedTemplate && (
-        <div className="surface-row surface-row--between surface-row--wrap workflow-subbar">
-          <div className="workflow-subbar__crumb">
+        <div className="surface-row surface-row--between surface-row--wrap workflow-subbar gap-2.5 pb-2.5 border-b border-b-line">
+          <div className="workflow-subbar__crumb inline-flex items-center gap-1.5 min-w-0 flex-wrap">
             <button
               type="button"
               className="button button--secondary button--small"
@@ -103,13 +103,13 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
               <ArrowLeft size={14} aria-hidden="true" />
               <span>{t("Templates wizard")}</span>
             </button>
-            <span className="workflow-subbar__sep" aria-hidden="true">/</span>
-            <strong className="u-truncate workflow-subbar__title">
+            <span className="text-muted text-xs" aria-hidden="true">/</span>
+            <strong className="u-truncate text-base font-semibold text-ink">
               {templateTitle(selectedTemplate, locale)}
             </strong>
           </div>
           <nav
-            className="workflow-steps"
+            className="flex gap-1.5 flex-wrap"
             aria-label={t("Workflow wizard steps")}
           >
             {steps.map((item) => {
@@ -125,12 +125,12 @@ export function WorkflowWizard(props: WorkflowWizardProps) {
                 <button
                   key={item.id}
                   type="button"
-                  className={`chip chip--surface workflow-step ${active ? "is-active" : ""} ${completed ? "is-done" : ""}`}
+                  className={`chip chip--surface gap-1.5 py-[5px] px-2.5 disabled:opacity-55 disabled:cursor-not-allowed ${active ? "is-active" : ""} ${completed ? "text-ink" : "text-muted"}`}
                   disabled={!clickable}
                   aria-current={active ? "step" : undefined}
                   onClick={() => clickable && setStep(item.id)}
                 >
-                  <span className="workflow-step__dot">
+                  <span className={`size-4.5 rounded-full inline-flex items-center justify-center text-2xs font-mono ${active || completed ? "bg-accent-fill text-accent-contrast" : "bg-surface-2 text-ink-soft"}`}>
                     {completed ? <Check size={12} aria-hidden="true" /> : item.id}
                   </span>
                   <span>{item.label}</span>

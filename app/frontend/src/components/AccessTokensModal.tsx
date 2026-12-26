@@ -108,7 +108,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
       initialFocusRef={nameRef}
     >
       <div className="modal__body">
-        <form className="access-tokens__form" onSubmit={(event) => void create(event)}>
+        <form className="access-tokens__form grid gap-2.5" onSubmit={(event) => void create(event)}>
           <div className="field field--inline">
             <div className="field__label-row">
               <span className="field__label">
@@ -176,19 +176,19 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
             icon={<KeyRound size={16} aria-hidden="true" />}
             className="access-tokens__created"
           >
-            <p>
+            <p className="m-0">
               <strong>{created.name}</strong>
               {" · "}
               {t("Copy this token now. It will not be shown again.")}
             </p>
             <div className="surface-row access-tokens__secret">
-              <code>{created.secret}</code>
+              <code className="flex-1 min-w-0 py-1.5 px-2 bg-control border border-line rounded-xs font-mono text-xs wrap-anywhere select-all">{created.secret}</code>
               <Button variant="secondary" size="small" onClick={() => void copy()}>
                 {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
                 {copied ? t("Copied") : t("Copy")}
               </Button>
             </div>
-            <small>{t("Send it in the request header: Authorization: Bearer <token>")}</small>
+            <small className="m-0 text-muted">{t("Send it in the request header: Authorization: Bearer <token>")}</small>
           </Notice>
         )}
 
@@ -209,12 +209,12 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
         ) : tokens.length === 0 ? (
           <EmptyState as="div" compact description={t("No access tokens yet.")} />
         ) : (
-          <ul className="access-tokens__list" aria-label={t("Access tokens")}>
+          <ul className="grid gap-1.5 m-0 p-0 list-none" aria-label={t("Access tokens")}>
             {tokens.map((token) => (
-              <li key={token.id} className="surface-card surface-card--compact surface-row surface-row--between access-tokens__item">
-                <div className="access-tokens__item-text">
-                  <strong className="u-truncate">{token.name}</strong>
-                  <span>
+              <li key={token.id} className="surface-card surface-card--compact surface-row surface-row--between flex-row gap-2.5">
+                <div className="access-tokens__item-text grid gap-0.5 min-w-0">
+                  <strong className="u-truncate text-sm">{token.name}</strong>
+                  <span className="text-muted text-2xs">
                     {token.scope === "write" ? t("Read and write") : t("Read only")}
                     {" · "}
                     {token.expires_at

@@ -55,9 +55,9 @@ export function ComposerFooter({
   const promptOptional = activeWorkflow?.prompt_optional === true;
   return (
     <>
-      <footer className="composer__footer">
-        <div className="composer__submit">
-          <div className="composer__quick-pills">
+      <footer className="composer__footer flex-none">
+        <div className="composer__submit flex items-center flex-wrap gap-y-2 gap-x-2.5 justify-between max-tablet:items-stretch max-tablet:flex-wrap">
+          <div className="composer__quick-pills flex items-center flex-wrap gap-2">
             {!promptOptional && (
               <button
                 type="button"
@@ -83,7 +83,7 @@ export function ComposerFooter({
             {!queueEachLine && !promptOptional && (
               <SegmentedControl
                 id="generation-repeat"
-                className="segmented--tight generation-repeat"
+                className="segmented--tight generation-repeat inline-flex items-center h-9 p-[3px]"
                 ariaLabel={c("Repeat count")}
                 options={([1, 2, 4, 8] as const).map((count) => ({ id: count, label: `×${count}` }))}
                 value={repeatCount}
