@@ -14,6 +14,7 @@ from .limits import MAX_PROMPT_LENGTH
 from .model_layout import SEEDVR2_DIR
 from . import dlss5, final_cleanup, loaders, resolution, restoration, tonal_balance
 from .defaults import PIPELINE_DEFAULTS
+from .image_output import DEFAULT_OUTPUT_FORMAT
 from .profiles import CONFIG_SCHEMA, DEFAULT_ENHANCEMENT_PRESET, DEFAULT_PROFILE, DEFAULT_PROFILE_REVISION
 from .seedvr2 import SeedVR2Config
 from .bundles import backend_for_model, default_bundle
@@ -270,7 +271,7 @@ class WorkflowConfig:
     job_output_dir: str = "media/jobs"
     filename: str = "%time"
     subdir: str = "%hostname"
-    extension: str = "jpg"
+    extension: str = DEFAULT_OUTPUT_FORMAT
     quality: int = 100
     time_format: str = "%Y-%m-%d-%H%M%S"
     save_intermediates: bool = False

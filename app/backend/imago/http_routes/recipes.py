@@ -41,10 +41,10 @@ class RecipeRoutes:
             if is_defaults:
                 self._json(
                     HTTPStatus.OK,
-                    self.api._select_default_recipe(payload),
+                    self.api.defaults_service.select_default_recipe(payload),
                 )
                 return
-            recipe = self.api._update_generation_recipe(
+            recipe = self.api.defaults_service.update_recipe(
                 parts[2],
                 payload,
             )

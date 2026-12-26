@@ -120,8 +120,8 @@ class WorkflowRoutes:
         installed_models: list[str] = []
         model_backends: dict[str, Any] = {}
         if self.job_config is not None:
-            snapshot = self.api.config_snapshot()
-            options = self.api._composer_options_for(snapshot)
+            snapshot = self.api.defaults_service.config_snapshot()
+            options = self.api.defaults_service.composer_options(snapshot)
             installed_models = list(options.get("models") or ())
             model_backends = expand_model_backends(options)
         self._json(
@@ -301,7 +301,7 @@ class WorkflowRoutes:
             HTTPStatus.OK,
             {
                 "runs": [
-                    self.api._workflow_run_payload(run, include_items=False)
+                    self.api.run_service.workflow_run_payload(run, include_items=False)
                     for run in runs
                 ]
             },
@@ -315,28 +315,28 @@ class WorkflowRoutes:
         run = self.workflow_runs.get(parts[2])
         self._json(
             HTTPStatus.OK,
-            {"run": self.api._workflow_run_payload(run, include_items=True)},
+            {"run": self.api.run_service.workflow_run_payload(run, include_items=True)},
         )
 
     def _post_workflow_run_preview(self, payload: Any) -> None:
-        base_config = self.api.config_snapshot()
+        base_config = self.api.defaults_service.config_snapshot()
         preview = preview_workflow_run(
             payload,
             self.workflow_templates,
             base_config,
-            expand_model_backends(self.api._composer_options_for(base_config)),
+            expand_model_backends(self.api.defaults_service.composer_options(base_config)),
         )
         self._json(HTTPStatus.OK, {"preview": preview})
 
     def _post_workflow_runs(self, payload: Any) -> None:
         guard, resolver = self._submission_context()
-        base_config = self.api.config_snapshot()
+        base_config = self.api.defaults_service.config_snapshot()
         with guard:
             plan, requests = compile_workflow_run(
                 payload,
                 self.workflow_templates,
                 base_config,
-                expand_model_backends(self.api._composer_options_for(base_config)),
+                expand_model_backends(self.api.defaults_service.composer_options(base_config)),
             )
             run, _jobs = self.workflow_runs.submit(
                 self.submitted_jobs, requests, base_config,
@@ -344,10 +344,10 @@ class WorkflowRoutes:
                 mutate=lambda _run, staged: attach_workflow_job_ids(plan, [job.job_id for job in staged]),
                 identity_resolver=resolver,
             )
-        self.api._prune_workflow_runs()
+        self.api.run_service.prune_workflow_runs()
         self._json(
             HTTPStatus.ACCEPTED,
-            {"run": self.api._workflow_run_payload(run, include_items=True)},
+            {"run": self.api.run_service.workflow_run_payload(run, include_items=True)},
         )
 
     def _post_workflow_run_item_retry(
@@ -367,12 +367,12 @@ class WorkflowRoutes:
                 payload,
                 runs=self.workflow_runs,
                 submitted_jobs=self.submitted_jobs,
-                base_config=self.api.config_snapshot(),
+                base_config=self.api.defaults_service.config_snapshot(),
                 identity_resolver=resolver,
             )
         self._json(
             HTTPStatus.ACCEPTED,
-            {"run": self.api._workflow_run_payload(updated, include_items=True)},
+            {"run": self.api.run_service.workflow_run_payload(updated, include_items=True)},
         )
 
     def _post_workflow_run_cancel(self, parts: list[str]) -> None:
@@ -380,7 +380,7 @@ class WorkflowRoutes:
         self._json(
             HTTPStatus.OK,
             {
-                "run": self.api._workflow_run_payload(updated, include_items=True),
+                "run": self.api.run_service.workflow_run_payload(updated, include_items=True),
                 "cancelled_job_ids": cancelled,
             },
         )
@@ -395,12 +395,12 @@ class WorkflowRoutes:
             payload,
             runs=self.workflow_runs,
             submitted_jobs=self.submitted_jobs,
-            base_config=self.api.config_snapshot(),
+            base_config=self.api.defaults_service.config_snapshot(),
         )
         self._json(
             HTTPStatus.ACCEPTED,
             {
-                "run": self.api._workflow_run_payload(updated, include_items=True),
+                "run": self.api.run_service.workflow_run_payload(updated, include_items=True),
                 "promoted_job_ids": promoted_job_ids,
             },
         )
@@ -412,13 +412,13 @@ class WorkflowRoutes:
                 parts[2],
                 runs=self.workflow_runs,
                 submitted_jobs=self.submitted_jobs,
-                base_config=self.api.config_snapshot(),
+                base_config=self.api.defaults_service.config_snapshot(),
                 identity_resolver=resolver,
             )
         self._json(
             HTTPStatus.ACCEPTED,
             {
-                "run": self.api._workflow_run_payload(updated, include_items=True),
+                "run": self.api.run_service.workflow_run_payload(updated, include_items=True),
                 "retried_indices": retried_indices,
             },
         )
@@ -589,7 +589,7 @@ class WorkflowRoutes:
                 "workflow run deletion does not accept query parameters",
             )
             return
-        self.api._delete_run(self.workflow_runs, parts[2], cancel_queued=True)
+        self.api.run_service.delete_run(self.workflow_runs, parts[2], cancel_queued=True)
         self._headers(
             HTTPStatus.NO_CONTENT,
             "application/json",

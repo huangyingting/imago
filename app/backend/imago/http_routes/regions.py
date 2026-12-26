@@ -106,10 +106,10 @@ class RegionRoutes:
     def _region_config_snapshot(self):
         if self.job_config is None:
             raise InvalidRedrawRequest("region endpoints require a configured generation service")
-        return self.api.config_snapshot()
+        return self.api.defaults_service.config_snapshot()
 
     def _installed_models_for_regions(self, snapshot: Any) -> list[str]:
-        options = self.api._composer_options_for(snapshot)
+        options = self.api.defaults_service.composer_options(snapshot)
         return list(options.get("models") or ())
 
     def _resolve_region_source(
@@ -127,7 +127,7 @@ class RegionRoutes:
         preview_id = payload.get("preview_id")
         if isinstance(preview_id, str) and preview_id.strip():
             pid = preview_id.strip()
-            cached = self.api._region_previews.get(pid)
+            cached = self.api.control_plane.region_previews.get(pid)
             if cached is None:
                 raise ImageNotFoundError(f"redraw preview not found or expired: {pid}")
             img = _open_rgb(cached.png_bytes)
@@ -207,15 +207,15 @@ class RegionRoutes:
         source_image_id: str | None,
         source_prompt: str,
         rounds: RedrawRounds,
-        extension: str = "jpg",
+        extension: str | None = None,
         quality: int = 95,
     ) -> dict[str, Any]:
         snapshot = self._region_config_snapshot()
-        ext = str(extension or "jpg").strip().lower()
-        if ext == "jpeg":
-            ext = "jpg"
-        if ext not in ("png", "jpg", "webp"):
-            raise InvalidRedrawRequest("format must be png, jpg, or webp")
+        ext = image_output.resolve_output_format(
+            extension,
+            error_type=InvalidRedrawRequest,
+            label="format",
+        )
         qual = max(1, min(100, int(quality)))
 
         manifest = metadata.region_redraw_manifest(source_image_id, source_prompt, rounds)
@@ -272,7 +272,7 @@ class RegionRoutes:
         preview_id = parts[3]
         if not PREVIEW_ID_PATTERN.fullmatch(preview_id):
             raise ImageNotFoundError(f"invalid redraw preview id: {preview_id}")
-        cached = self.api._region_previews.get(preview_id)
+        cached = self.api.control_plane.region_previews.get(preview_id)
         if cached is None:
             raise ImageNotFoundError(f"redraw preview not found: {preview_id}")
         self._headers(
@@ -300,7 +300,7 @@ class RegionRoutes:
 
         t0 = time.perf_counter()
         try:
-            with self.api._region_analysis_lock:
+            with self.api.control_plane.region_analysis_lock:
                 regions = detect_regions(
                     img,
                     snapshot.model_root,
@@ -360,7 +360,7 @@ class RegionRoutes:
 
         t0 = time.perf_counter()
         try:
-            with self.api._region_analysis_lock:
+            with self.api.control_plane.region_analysis_lock:
                 seg = segment_region(
                     img,
                     snapshot.model_root,
@@ -409,14 +409,18 @@ class RegionRoutes:
                 for item in raw_regions
             ]
             save_to_gallery = bool(payload.get("save_to_gallery", False))
-            save_format = str(payload.get("format") or "jpg")
+            save_format = image_output.resolve_output_format(
+                payload.get("format"),
+                error_type=InvalidRedrawRequest,
+                label="format",
+            )
             save_quality = int(payload.get("quality", 95))
             installed = self._installed_models_for_regions(snapshot)
         except (InvalidRegionRequest, InvalidIdentityReference, ValueError, TypeError) as exc:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_redraw_request", str(exc))
             return
 
-        if not self.api._region_redraw_gate.acquire(blocking=False):
+        if not self.api.control_plane.region_redraw_gate.acquire(blocking=False):
             self._error(
                 HTTPStatus.CONFLICT,
                 "redraw_busy",
@@ -424,7 +428,7 @@ class RegionRoutes:
             )
             return
         try:
-            runner = self.api.region_redrawer
+            runner = self.api.control_plane.region_redrawer
             if runner is not None:
                 result = runner(
                     snapshot,
@@ -448,7 +452,7 @@ class RegionRoutes:
             png_bytes = buf.getvalue()
             applied_json = tuple(item.as_json() for item in result.regions_applied)
             rounds = (*earlier_rounds, applied_json)
-            cached = self.api._region_previews.put(
+            cached = self.api.control_plane.region_previews.put(
                 png_bytes,
                 width=result.width,
                 height=result.height,
@@ -480,7 +484,7 @@ class RegionRoutes:
             )
             return
         finally:
-            self.api._region_redraw_gate.release()
+            self.api.control_plane.region_redraw_gate.release()
 
         body: dict[str, Any] = {
             "preview_id": cached.preview_id,
@@ -499,10 +503,14 @@ class RegionRoutes:
             if not isinstance(payload, dict):
                 raise InvalidRedrawRequest("request body must be a JSON object")
             preview_id = payload.get("preview_id")
-            extension = str(payload.get("format") or "jpg")
+            extension = image_output.resolve_output_format(
+                payload.get("format"),
+                error_type=InvalidRedrawRequest,
+                label="format",
+            )
             quality = int(payload.get("quality", 95))
             if isinstance(preview_id, str) and preview_id.strip():
-                cached = self.api._region_previews.get(preview_id.strip())
+                cached = self.api.control_plane.region_previews.get(preview_id.strip())
                 if cached is None:
                     raise ImageNotFoundError(f"redraw preview not found or expired: {preview_id}")
                 image = image_ops.pil_to_tensor(_open_rgb(cached.png_bytes))

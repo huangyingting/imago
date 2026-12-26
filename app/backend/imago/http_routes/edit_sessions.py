@@ -20,8 +20,8 @@ class EditSessionRoutes:
     """Conversational multi-turn image editing endpoints."""
 
     def _installed_models_snapshot(self) -> tuple[Any, list[str]]:
-        snapshot = self.api.config_snapshot()
-        options = self.api._composer_options_for(snapshot)
+        snapshot = self.api.defaults_service.config_snapshot()
+        options = self.api.defaults_service.composer_options(snapshot)
         return snapshot, list(options.get("models") or ())
 
     def _references_unavailable(self) -> bool:
@@ -43,7 +43,7 @@ class EditSessionRoutes:
             HTTPStatus.OK,
             {
                 "sessions": [
-                    self.api._edit_session_payload(session, include_turns=False)
+                    self.api.run_service.edit_session_payload(session, include_turns=False)
                     for session in sessions
                 ]
             },
@@ -57,7 +57,7 @@ class EditSessionRoutes:
         session = self.edit_sessions.get(parts[2])
         self._json(
             HTTPStatus.OK,
-            {"session": self.api._edit_session_payload(session, include_turns=True)},
+            {"session": self.api.run_service.edit_session_payload(session, include_turns=True)},
         )
 
     def _patch_edit_session(self, parts: list[str], payload: Any) -> None:
@@ -68,7 +68,7 @@ class EditSessionRoutes:
         )
         self._json(
             HTTPStatus.OK,
-            {"session": self.api._edit_session_payload(session, include_turns=True)},
+            {"session": self.api.run_service.edit_session_payload(session, include_turns=True)},
         )
 
     def _post_edit_sessions(self, payload: Any) -> None:
@@ -85,10 +85,10 @@ class EditSessionRoutes:
                 base_config=snapshot,
                 installed_models=installed_models,
             )
-        self.api._prune_edit_sessions()
+        self.api.run_service.prune_edit_sessions()
         self._json(
             HTTPStatus.CREATED,
-            {"session": self.api._edit_session_payload(session, include_turns=True)},
+            {"session": self.api.run_service.edit_session_payload(session, include_turns=True)},
         )
 
     def _post_edit_session_turn(self, parts: list[str], payload: Any) -> None:
@@ -108,7 +108,7 @@ class EditSessionRoutes:
         self._turn_accepted(session, turn)
 
     def _turn_accepted(self, session: dict[str, Any], turn: dict[str, Any]) -> None:
-        hydrated = self.api._edit_session_payload(session, include_turns=True)
+        hydrated = self.api.run_service.edit_session_payload(session, include_turns=True)
         hydrated_turn = next(
             (t for t in hydrated.get("turns", ()) if t["id"] == turn["id"]),
             None,
@@ -129,12 +129,12 @@ class EditSessionRoutes:
             payload,
             sessions=self.edit_sessions,
             submitted_jobs=self.submitted_jobs,
-            base_config=self.api.config_snapshot(),
+            base_config=self.api.defaults_service.config_snapshot(),
         )
         self._json(
             HTTPStatus.ACCEPTED,
             {
-                "session": self.api._edit_session_payload(session, include_turns=True),
+                "session": self.api.run_service.edit_session_payload(session, include_turns=True),
                 "job": promoted_job.as_json(),
             },
         )
@@ -163,7 +163,7 @@ class EditSessionRoutes:
     def _delete_edit_session(self, parts: list[str]) -> None:
         # Like a workflow run: its queued turns are cancelled first, so none
         # renders into a session that is gone.
-        self.api._delete_run(self.edit_sessions, parts[2], cancel_queued=True)
+        self.api.run_service.delete_run(self.edit_sessions, parts[2], cancel_queued=True)
         self._headers(
             HTTPStatus.NO_CONTENT,
             "application/json",
@@ -179,5 +179,5 @@ class EditSessionRoutes:
         )
         self._json(
             HTTPStatus.OK,
-            {"session": self.api._edit_session_payload(session, include_turns=True)},
+            {"session": self.api.run_service.edit_session_payload(session, include_turns=True)},
         )

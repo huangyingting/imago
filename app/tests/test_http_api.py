@@ -2313,7 +2313,7 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
             lambda _active: [run_id],
         )
 
-        server._prune_comparison_runs()
+        server.run_service.prune_comparison_runs()
 
         assert server.comparisons.get(run_id)["id"] == run_id
         assert run_directory.is_dir()
@@ -2813,10 +2813,10 @@ def test_composer_cache_invalidates_for_model_sidecars(tmp_path, monkeypatch):
     config = WorkflowConfig(model_root=str(root), loras=[])
     api = HttpApiServer("127.0.0.1", 0, ImageCatalog(tmp_path / "output", tmp_path / "state"),
                         RuntimeStatus("source"), job_config=config, backfill_thumbnails=False)
-    assert api._composer_options_for(config) == {"call": 1}
-    assert api._composer_options_for(config) == {"call": 1}
+    assert api.defaults_service.composer_options(config) == {"call": 1}
+    assert api.defaults_service.composer_options(config) == {"call": 1}
     manifest.write_text('{"changed": true}')
-    assert api._composer_options_for(config) == {"call": 2}
+    assert api.defaults_service.composer_options(config) == {"call": 2}
 
 
 def _recipe_payload(name: str = "Portrait") -> dict:

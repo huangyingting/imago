@@ -73,7 +73,7 @@ class JobRoutes:
         guard, resolver = self._submission_context(payload.get("references") is not None)
         # Default selection/updates and submitted-job snapshots
         # share one lock, so a job sees one complete recipe.
-        with self.api._defaults_lock, guard:
+        with self.api.defaults_service.lock, guard:
             default_output = (
                 self.recipes.default_output()
                 if self.job_config is not None
@@ -157,7 +157,7 @@ class JobRoutes:
             for item in requests
         )
         guard, resolver = self._submission_context(references_used)
-        with self.api._defaults_lock, guard:
+        with self.api.defaults_service.lock, guard:
             default_output = (
                 self.recipes.default_output()
                 if self.job_config is not None
@@ -206,7 +206,7 @@ class JobRoutes:
         if not isinstance(payload, dict) or set(payload) - {"enhancement"}:
             raise InvalidJobRequest("promotion accepts only enhancement")
         request = promotion_request(self.submitted_jobs.get(parts[2]), enhancement=payload.get("enhancement"))
-        with self.api._defaults_lock:
+        with self.api.defaults_service.lock:
             output = self.recipes.default_output()
             job = self.submitted_jobs.submit(
                 request,
@@ -221,7 +221,7 @@ class JobRoutes:
     def _post_generation_preview(self, is_program_preview: Any, payload: Any) -> None:
         if not isinstance(payload, dict):
             raise InvalidJobRequest("request body must be a JSON object")
-        with self.api._defaults_lock:
+        with self.api.defaults_service.lock:
             output = self.recipes.default_output()
             if is_program_preview and not payload.get("prompt"):
                 payload = {**payload, "prompt": "program preview"}
@@ -318,7 +318,7 @@ class JobRoutes:
                     "edit_session_ids": edit_session_ids,
                 },
             )
-            self.api._prune_comparison_runs()
+            self.api.run_service.prune_comparison_runs()
         self._json(
             HTTPStatus.OK,
             {"cleared": cleared, "counts": counts},

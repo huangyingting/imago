@@ -15,7 +15,7 @@ from safetensors import SafetensorError
 from . import loaders, restoration, visual_relay
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, features_off
 from .identity_references import InvalidIdentityReference
-from .image_output import ALPHA_OUTPUT_FORMAT, OUTPUT_EXTENSIONS
+from .image_output import ALPHA_OUTPUT_FORMAT, normalize_output_format
 from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
 from .planning import ACCELERATION_MODES, ExecutionPlan, resolve_execution_plan
 from .defaults import PIPELINE_DEFAULTS
@@ -258,13 +258,14 @@ def normalize_job_output(
     raw_format = value.get("format")
     if raw_format is None:
         return normalized_subdir, None
-    output_format = _text(raw_format, "output.format").lower()
-    if output_format not in OUTPUT_EXTENSIONS:
-        raise InvalidJobRequest(
-            f"output.format must be one of: {', '.join(OUTPUT_EXTENSIONS)}"
+    try:
+        output_format = normalize_output_format(
+            _text(raw_format, "output.format"),
+            error_type=InvalidJobRequest,
+            label="output.format",
         )
-    if output_format == "jpeg":
-        output_format = "jpg"
+    except ValueError as exc:
+        raise InvalidJobRequest(str(exc)) from exc
     return normalized_subdir, output_format
 
 

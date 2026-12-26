@@ -338,10 +338,10 @@ def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path
         "enhancement": original["enhancement"],
         "output": {"subdir": "", "format": "webp"},
     })
-    server._select_default_recipe({"recipe_id": created.recipe_id})
+    server.defaults_service.select_default_recipe({"recipe_id": created.recipe_id})
     assert cfg.workflow == "fast"
     assert cfg.extension == "webp"
-    server._update_generation_recipe(created.recipe_id, {
+    server.defaults_service.update_recipe(created.recipe_id, {
         "name": "Fast WebP",
         "description": "",
         "params": {**created.settings["params"], "workflow": "explore", "steps": 8},

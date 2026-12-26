@@ -28,7 +28,7 @@ class ComparisonRoutes:
             raise InvalidImageRequest(
                 "comparison options does not accept query parameters"
             )
-        options = self.api._comparison_options_for(self.api.config_snapshot())
+        options = self.api.defaults_service.comparison_options()
         self._json(HTTPStatus.OK, {"options": options}, revalidate=True)
 
     def _get_comparisons(self, target: Any, parts: list[str]) -> None:
@@ -39,7 +39,7 @@ class ComparisonRoutes:
             HTTPStatus.OK,
             {
                 "runs": [
-                    self.api._comparison_run_payload(
+                    self.api.run_service.comparison_run_payload(
                         run,
                         include_cases=False,
                         review=reviews[run["id"]],
@@ -58,7 +58,7 @@ class ComparisonRoutes:
                 "markdown"
             )
         run = self.comparisons.get(parts[2])
-        payload = self.api._comparison_run_payload(
+        payload = self.api.run_service.comparison_run_payload(
             run,
             include_cases=True,
         )
@@ -100,7 +100,7 @@ class ComparisonRoutes:
         self._json(
             HTTPStatus.OK,
             {
-                "run": self.api._comparison_run_payload(
+                "run": self.api.run_service.comparison_run_payload(
                     run,
                     include_cases=True,
                 )
@@ -108,7 +108,7 @@ class ComparisonRoutes:
         )
 
     def _post_comparisons(self, payload: Any) -> None:
-        base_config = self.api.config_snapshot()
+        base_config = self.api.defaults_service.config_snapshot()
         plan, requests = plan_comparison(payload, base_config)
         run, _jobs = self.comparisons.submit(
             self.submitted_jobs, requests, base_config,
@@ -117,11 +117,11 @@ class ComparisonRoutes:
             allow_reserved_output=True,
             allow_comparison_trigger_omissions=True,
         )
-        self.api._prune_comparison_runs()
+        self.api.run_service.prune_comparison_runs()
         self._json(
             HTTPStatus.ACCEPTED,
             {
-                "run": self.api._comparison_run_payload(
+                "run": self.api.run_service.comparison_run_payload(
                     run,
                     include_cases=True,
                 )
@@ -129,7 +129,7 @@ class ComparisonRoutes:
         )
 
     def _post_comparison_preview(self, payload: Any) -> None:
-        preview = preview_comparison(payload, self.api.config_snapshot())
+        preview = preview_comparison(payload, self.api.defaults_service.config_snapshot())
         self._json(
             HTTPStatus.OK,
             {"preview": preview},
@@ -164,7 +164,7 @@ class ComparisonRoutes:
         self._json(
             HTTPStatus.OK,
             {
-                "run": self.api._comparison_run_payload(
+                "run": self.api.run_service.comparison_run_payload(
                     run,
                     include_cases=True,
                 )
@@ -179,9 +179,9 @@ class ComparisonRoutes:
                 "comparison deletion does not accept query parameters",
             )
             return
-        if not self.api._delete_run(
+        if not self.api.run_service.delete_run(
             self.comparisons, parts[2], cancel_queued=False,
-            after_delete=self.api._delete_comparison_output,
+            after_delete=self.api.run_service.delete_comparison_output,
         ):
             self._error(
                 HTTPStatus.CONFLICT,

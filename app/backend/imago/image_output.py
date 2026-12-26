@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 #: The image formats imago writes, by file extension.
 OUTPUT_FORMATS = ("png", "jpg", "webp")
+#: The default format for opaque renders when no format is explicitly requested.
+DEFAULT_OUTPUT_FORMAT = "jpg"
 #: The format images with an alpha channel are written in.
 ALPHA_OUTPUT_FORMAT = "png"
 #: The extensions a request or the configuration may name: the formats, and
@@ -28,6 +30,43 @@ ALPHA_OUTPUT_FORMAT = "png"
 OUTPUT_EXTENSIONS = (*OUTPUT_FORMATS, "jpeg")
 #: JPEG/WebP encoder quality; PNG ignores it.
 QUALITY_RANGE = (1, 100)
+
+
+def normalize_output_format(
+    raw: str | None,
+    *,
+    error_type: type[Exception] = ValueError,
+    label: str = "format",
+) -> str | None:
+    """Normalize an output extension (``jpeg`` -> ``jpg``) or return ``None``."""
+    if raw is None:
+        return None
+    normalized = str(raw).strip().lower()
+    if not normalized:
+        return None
+    if normalized == "jpeg":
+        normalized = "jpg"
+    if normalized not in OUTPUT_FORMATS:
+        raise error_type(f"{label} must be one of: {', '.join(OUTPUT_EXTENSIONS)}")
+    return normalized
+
+
+def resolve_output_format(
+    requested: str | None = None,
+    *,
+    default: str = DEFAULT_OUTPUT_FORMAT,
+    alpha_output: bool = False,
+    error_type: type[Exception] = ValueError,
+    label: str = "format",
+) -> str:
+    """Resolve the effective image format under Imago's single output policy."""
+    if alpha_output:
+        return ALPHA_OUTPUT_FORMAT
+    normalized = normalize_output_format(requested, error_type=error_type, label=label)
+    if normalized is not None:
+        return normalized
+    fallback = normalize_output_format(default, error_type=error_type, label=label)
+    return fallback or DEFAULT_OUTPUT_FORMAT
 
 _JPEG_MAX_EXIF_BYTES = 65_531
 _JPEG_PROMPT_TRUNCATION_SUFFIX = "... [truncated for JPEG EXIF]"

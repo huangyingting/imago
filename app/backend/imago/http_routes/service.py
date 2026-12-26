@@ -57,7 +57,7 @@ class ServiceRoutes:
                 "status does not accept query parameters"
             )
         snapshot = self.runtime.snapshot()
-        snapshot["storage"] = self.api._storage_status_cached(force=True)
+        snapshot["storage"] = self.api.storage_service.snapshot(force=True)
         self._json(HTTPStatus.OK, snapshot)
         return
 
@@ -79,11 +79,11 @@ class ServiceRoutes:
             raise InvalidImageRequest(
                 "defaults does not accept query parameters"
             )
-        with self.api._defaults_lock:
-            payload = self.api._generation_defaults_payload(include_options=False)
-            snapshot = self.job_config.snapshot()
-        payload["options"] = self.api._composer_options_for(snapshot)
-        self._json(HTTPStatus.OK, payload, revalidate=True)
+        self._json(
+            HTTPStatus.OK,
+            self.api.defaults_service.get_defaults(),
+            revalidate=True,
+        )
         return
 
     def _get_loras(self, target: Any, parts: list[str]) -> None:
@@ -91,8 +91,11 @@ class ServiceRoutes:
             raise InvalidImageRequest(
                 "loras does not accept query parameters"
             )
-        snapshot = self.api.config_snapshot()
-        self._json(HTTPStatus.OK, self.api._loras_for(snapshot), revalidate=True)
+        self._json(
+            HTTPStatus.OK,
+            self.api.defaults_service.loras(),
+            revalidate=True,
+        )
         return
 
     def _get_models(self, target: Any, parts: list[str]) -> None:
@@ -100,9 +103,9 @@ class ServiceRoutes:
             self._error(HTTPStatus.BAD_REQUEST, "invalid_request", "model catalog unavailable")
             return
         # A snapshot, as a recipe update may replace the live settings meanwhile.
-        cfg = self.api.config_snapshot()
+        cfg = self.api.defaults_service.config_snapshot()
         # The composer options' list, cached per model library.
-        installed = set(self.api._composer_options_for(cfg)["models"])
+        installed = set(self.api.defaults_service.composer_options(cfg)["models"])
         bundles = {bundle.model: bundle for bundle in declared_bundles()}
         for model in installed - bundles.keys():
             backend = backend_for_model(cfg.model_root, model)
@@ -120,7 +123,7 @@ class ServiceRoutes:
             return
         # Build from a snapshot, as /v1/defaults does: a rebuild after a
         # model-library change must not hold up jobs.
-        options = self.api._composer_options_for(self.api.config_snapshot())
+        options = self.api.defaults_service.composer_options()
         self._json(HTTPStatus.OK, {"schema": 1, "models": expand_model_backends(options),
             "stages": {key: {"id": spec.stage_id, "revision": spec.revision,
                 "inputs": [{"name": p.name, "kind": p.kind, "required": p.required} for p in spec.inputs],
@@ -165,7 +168,7 @@ class ServiceRoutes:
             self.end_headers()
 
             status_snapshot = self.runtime.snapshot()
-            status_snapshot["storage"] = self.api._storage_status_cached()
+            status_snapshot["storage"] = self.api.storage_service.snapshot()
             hello: dict[str, Any] = {
                 "status": status_snapshot,
                 "last_event_id": subscription.cursor,

@@ -12,8 +12,6 @@ import socket
 import sqlite3
 import sys
 import threading
-import time
-from collections.abc import Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from hashlib import blake2b
@@ -25,12 +23,11 @@ from urllib.parse import parse_qs, urlsplit
 
 
 from .comparisons import (
-    comparison_options,
     ComparisonNotFoundError,
     ComparisonReviewConflictError,
     InvalidComparisonRequest,
 )
-from .comparison_runs import ComparisonStore, summarize_comparison_run
+from .comparison_runs import ComparisonStore
 from .workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
@@ -39,26 +36,14 @@ from .workflow_templates import (
     WorkflowTemplateNotFoundError,
     WorkflowTemplateStore,
 )
-from .run_store import RunStore
-from .workflow_runs import WorkflowRunStore, summarize_workflow_run
+from .workflow_runs import WorkflowRunStore
 from .edit_sessions import (
     EditSessionNotFoundError,
     EditSessionStore,
     InvalidEditSessionRequest,
-    summarize_edit_session,
 )
-from .deployment import (
-    DEPLOYMENT_JOURNAL_ENV,
-    DEPLOYMENT_MARKER_ENV,
-    deployment_active,
-)
-from .backup import storage_status
-from .output_paths import (
-    COMPARISON_OUTPUT_DIRECTORY,
-    comparison_run_id_from_subdir,
-    job_scope_from_subdir,
-)
-from .events import DEFAULT_MAX_SUBSCRIBERS, EventHub, SubscriberLimitError
+from .deployment import deployment_active
+from .events import DEFAULT_MAX_SUBSCRIBERS, SubscriberLimitError
 from .favorites import FavoriteStore
 from .image_description import (
     ImageDescription,
@@ -70,12 +55,11 @@ from .identity_references import (
     IdentityReferenceStore,
     InvalidIdentityReference,
 )
-from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJob, SubmittedJobQueue
+from .jobs import JobNotCancellableError, JobNotFoundError, SubmittedJobQueue
 from .job_requests import InvalidJobRequest, SubmittedJobSchemaError
 from .recipes import (
     InvalidRecipeRequest,
     ProtectedRecipeError,
-    Recipe,
     RecipeNotFoundError,
     RecipeStore,
 )
@@ -92,21 +76,17 @@ from .image_catalog import (
     InvalidGenerationDataError,
     InvalidImageRequest,
 )
-from . import composer_options
-from .backends.base import FEATURE_SETTINGS
-from .composer_options import (
-    _ModelLibraryCache,
-    generation_defaults,
-)
-from .runtime_status import (
-    RuntimeStatus,
+from .runtime_status import RuntimeStatus
+from .services import (
+    ControlPlane,
+    STORAGE_STATUS_CACHE_SECONDS,
 )
 from .http_routes.comparisons import ComparisonRoutes
 from .http_routes.images import ImageRoutes
 from .http_routes.jobs import JobRoutes
 from .http_routes.recipes import RecipeRoutes
 from .http_routes.references import ReferenceRoutes
-from .http_routes.regions import RedrawPreviewStore, RegionRoutes
+from .http_routes.regions import RegionRoutes
 from .http_routes.service import ServiceRoutes
 from .http_routes.edit_sessions import EditSessionRoutes
 from .http_routes.workflows import WorkflowRoutes
@@ -128,8 +108,6 @@ MAX_REGION_REQUEST_BYTES = 40 * 1024 * 1024
 MAX_COMPARISON_REVIEW_REQUEST_BYTES = 512 * 1024
 MAX_EVENT_STREAMS = DEFAULT_MAX_SUBSCRIBERS
 HTTP_SOCKET_TIMEOUT_SECONDS = 120.0
-STORAGE_STATUS_CACHE_SECONDS = 30.0
-_ORIGINAL_BUILD_COMPOSER_OPTIONS = composer_options.build_composer_options
 
 
 UI_ROOT = Path(__file__).with_name("web").resolve()
@@ -321,7 +299,7 @@ class HandlerCore(BaseHTTPRequestHandler):
 
     @property
     def description_gate(self) -> Any:
-        return self.api._description_gate
+        return self.api.control_plane.description_gate
 
     server_version = "imago"
     sys_version = ""
@@ -1396,7 +1374,7 @@ class HandlerCore(BaseHTTPRequestHandler):
 
 
 class HttpApiServer:
-    """Context-managed loopback HTTP server running in a daemon thread."""
+    """Context-managed loopback HTTP server wrapping a :class:`ControlPlane`."""
 
     def __init__(
         self,
@@ -1421,123 +1399,52 @@ class HttpApiServer:
         edit_session_store: EditSessionStore | None = None,
         region_redrawer: Callable[..., Any] | None = None,
     ):
-        self.backfill_thumbnails = backfill_thumbnails
         self.host = host
         self.port = port
-        self.catalog = catalog
-        self.status = status
-        # Favourites are cheap and always available: the store is a small JSON
-        # document beside the thumbnail cache, so the gallery filter never has
-        # to degrade because a dependency was not injected.
-        self.favorites = favorites or FavoriteStore(
-            catalog.thumbnail_root.parent
+        self.control_plane = ControlPlane(
+            catalog=catalog,
+            status=status,
+            submitted_jobs=submitted_jobs,
+            job_config=job_config,
+            deployment_marker=deployment_marker,
+            max_event_streams=max_event_streams,
+            favorites=favorites,
+            image_describer=image_describer,
+            backfill_thumbnails=backfill_thumbnails,
+            recipes=recipes,
+            config_path=config_path,
+            config_valid=config_valid,
+            identity_references=identity_references,
+            comparison_store=comparison_store,
+            workflow_templates=workflow_templates,
+            workflow_run_store=workflow_run_store,
+            edit_session_store=edit_session_store,
+            region_redrawer=region_redrawer,
         )
-        self.image_describer = image_describer
-        self.submitted_jobs = submitted_jobs
-        self.job_config = job_config
-        self.workflow_templates = workflow_templates or WorkflowTemplateStore(
-            catalog.thumbnail_root.parent
-        )
-        self.workflow_runs = self._run_store(workflow_run_store, WorkflowRunStore, "workflow run")
-        self.edit_sessions = self._run_store(edit_session_store, EditSessionStore, "edit session")
-        self.identity_references = (
-            identity_references
-            if identity_references is not None
-            else (
-                IdentityReferenceStore(
-                    catalog.thumbnail_root.parent,
-                    lambda: (
-                        set(submitted_jobs.active_reference_ids())
-                        | self.workflow_runs.protected_reference_ids()
-                        | self.edit_sessions.protected_reference_ids()
-                    ),
-                )
-                if submitted_jobs is not None and job_config is not None
-                else None
-            )
-        )
-        self.recipes = recipes or RecipeStore(
-            catalog.thumbnail_root.parent,
-            default_recipe_id=(
-                job_config.default_recipe_id
-                if job_config is not None
-                else "default"
-            ),
-            initial_config=job_config,
-        )
-        self.comparisons = self._run_store(comparison_store, ComparisonStore, "comparison")
-        self.config_path = (
-            Path(config_path).expanduser()
-            if config_path is not None
-            else None
-        )
-        self.config_valid = dict(config_valid or {})
-        self._defaults_lock = threading.RLock()
-        self._storage_lock = threading.Lock()
-        self._storage_cache: tuple[float, list[dict[str, Any]]] | None = None
-        # Late-bound lambdas keep the module-level builders patchable.
-        self._loras_cache = _ModelLibraryCache(
-            lambda cfg: composer_options.build_lora_collections(cfg),
-        )
-        self._composer_cache = _ModelLibraryCache(self._build_composer_options)
-        # Comparison targets validate every checkpoint and LoRA header.
-        self._comparison_options_cache = _ModelLibraryCache(
-            lambda cfg: comparison_options(cfg),
-        )
-        # Serializes deleting a run with deleting its output folder.
-        self._run_delete_lock = threading.Lock()
-        if self.job_config is not None:
-            self.job_config._generation_defaults_lock = self._defaults_lock
-            self.recipes.initialize(
-                self.job_config,
-                self.job_config.default_recipe_id,
-            )
-            resolved = self.recipes.resolve_default(
-                self.job_config,
-                prompt=self.job_config.prompt,
-            )
-            self._replace_live_generation_config(resolved)
-        configured_marker = (
-            os.environ.get(DEPLOYMENT_MARKER_ENV)
-            if deployment_marker is None
-            else os.fspath(deployment_marker)
-        )
-        self.deployment_marker = (
-            Path(configured_marker).expanduser()
-            if configured_marker
-            else None
-        )
-        configured_journal = os.environ.get(DEPLOYMENT_JOURNAL_ENV)
-        self.deployment_journal = (
-            Path(configured_journal).expanduser()
-            if configured_journal
-            else None
-        )
+        self.defaults_service = self.control_plane.defaults_service
+        self.run_service = self.control_plane.run_service
+        self.storage_service = self.control_plane.storage_service
+
+        # Store and runtime handles exposed for route handlers and callers.
+        self.backfill_thumbnails = self.control_plane.backfill_thumbnails
+        self.catalog = self.control_plane.catalog
+        self.status = self.control_plane.status
+        self.favorites = self.control_plane.favorites
+        self.image_describer = self.control_plane.image_describer
+        self.submitted_jobs = self.control_plane.submitted_jobs
+        self.job_config = self.control_plane.job_config
+        self.workflow_templates = self.control_plane.workflow_templates
+        self.workflow_runs = self.control_plane.workflow_runs
+        self.edit_sessions = self.control_plane.edit_sessions
+        self.comparisons = self.control_plane.comparisons
+        self.identity_references = self.control_plane.identity_references
+        self.recipes = self.control_plane.recipes
+        self.deployment_marker = self.control_plane.deployment_marker
+        self.deployment_journal = self.control_plane.deployment_journal
+        self.events = self.control_plane.events
+
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
-        self._description_gate = threading.Lock()
-        self.region_redrawer = region_redrawer
-        self._region_analysis_lock = threading.Lock()
-        self._region_redraw_gate = threading.Lock()
-        self._region_previews = RedrawPreviewStore()
-        # A process-specific microsecond epoch makes a cursor from an older
-        # service instance fall outside this replay window after a restart.
-        self.events = EventHub(
-            max_subscribers=max_event_streams,
-            initial_sequence=time.time_ns() // 1_000,
-        )
-
-    def _run_store(self, store: RunStore | None, kind: type[RunStore], label: str) -> RunStore:
-        """``store``, which must share the submitted jobs' database so a run
-        and its jobs commit together, or a new ``kind`` store there."""
-        if store is None:
-            return kind(
-                self.catalog.thumbnail_root.parent,
-                database_path=self.submitted_jobs.path if self.submitted_jobs is not None else None,
-            )
-        if self.submitted_jobs is not None and store.path != self.submitted_jobs.path.resolve():
-            raise ValueError(f"{label} store and submitted jobs must share a database")
-        return store
 
     @property
     def address(self) -> tuple[str, int]:
@@ -1562,9 +1469,7 @@ class HttpApiServer:
         )
         try:
             if self.submitted_jobs is not None:
-                self._prune_comparison_runs()
-                self._prune_workflow_runs()
-                self._prune_edit_sessions()
+                self.run_service.prune_all()
             handler = self._handler_type()
             self._server = server_type((self.host, self.port), handler)
             self._server.daemon_threads = True
@@ -1573,23 +1478,18 @@ class HttpApiServer:
                 name="imago-http-api",
                 daemon=True,
             )
-            self.status.set_observer(self._publish_status)
-            if self.submitted_jobs is not None:
-                self.submitted_jobs.set_change_callback(self._publish_job)
+            self.control_plane.attach_observers()
             self._thread.start()
             if self.backfill_thumbnails:
-                # Off the startup path: the walk and the encoding both take
-                # longer than a client waits for the first page.
                 threading.Thread(
-                    target=self._backfill_thumbnails,
+                    target=self.control_plane._backfill_thumbnails,
                     name="thumbnail-backfill",
                     daemon=True,
                 ).start()
                 if self.job_config is not None:
-                    # The first Studio load would otherwise pay for scanning
-                    # and validating the whole model library.
                     threading.Thread(
-                        target=self._warm_composer_options,
+                        target=self.defaults_service.warm_caches,
+                        kwargs={"include_comparisons": self.submitted_jobs is not None},
                         name="composer-options-warm",
                         daemon=True,
                     ).start()
@@ -1601,409 +1501,6 @@ class HttpApiServer:
         logger.info("HTTP API listening on http://%s:%d", display_host, port)
         return self
 
-    def _storage_status_cached(
-        self,
-        *,
-        max_age: float = STORAGE_STATUS_CACHE_SECONDS,
-        force: bool = False,
-    ) -> list[dict[str, Any]]:
-        now = time.monotonic()
-        with self._storage_lock:
-            if (
-                not force
-                and self._storage_cache is not None
-                and now - self._storage_cache[0] < max_age
-            ):
-                return self._storage_cache[1]
-        fresh = storage_status(
-            [str(root) for root in self.catalog.output_roots.values()]
-        )
-        with self._storage_lock:
-            self._storage_cache = (time.monotonic(), fresh)
-        return fresh
-
-    def _publish_status(self, reason: str, payload: dict[str, Any]) -> None:
-        snapshot = dict(payload)
-        outputs = snapshot.pop("outputs", None)
-        if reason in {"completed", "outputs"}:
-            registered = bool(outputs) and self.catalog.register_output_paths(
-                outputs
-            )
-            if not registered:
-                # Unexpected or externally moved output: force the regular
-                # safe scan instead of publishing a success-shaped cache hit.
-                self.catalog.invalidate()
-                if outputs:
-                    logger.warning(
-                        "completed outputs could not be registered directly"
-                    )
-        snapshot["storage"] = self._storage_status_cached(
-            force=reason in {"completed", "outputs"}
-        )
-        self.events.publish("status", snapshot)
-        if reason in {"completed", "outputs"} and outputs:
-            self.events.publish(
-                "images",
-                {"outputs": list(outputs), "count": len(outputs)},
-            )
-
-    def _publish_job(self, event: str, job: Any) -> None:
-        payload: dict[str, Any] = {"event": event, "job": job.as_json()}
-        scope = job_scope_from_subdir(job.output_subdir)
-        if scope is not None:
-            payload["scope"] = scope
-        if self.submitted_jobs is not None:
-            try:
-                payload["counts"] = self.submitted_jobs.counts()
-            except Exception:  # pragma: no cover - counts are advisory
-                logger.debug("job counts unavailable for event", exc_info=True)
-        if event == "cancelled":
-            # A run reads a job the queue dropped as cancelled, not missing.
-            for store in (self.workflow_runs, self.edit_sessions):
-                if store is not None and store.mark_cancelled(job.job_id, job.output_subdir):
-                    break
-        self.events.publish("jobs", payload)
-
-    def _select_default_recipe(
-        self,
-        value: object,
-    ) -> dict[str, Any]:
-        if self.job_config is None:
-            raise InvalidRecipeRequest(
-                "generation defaults require a configured service"
-            )
-        if not isinstance(value, dict):
-            raise InvalidRecipeRequest("request body must be a JSON object")
-        unknown = set(value) - {"recipe_id"}
-        if unknown:
-            raise InvalidRecipeRequest(
-                f"unknown defaults field: {sorted(unknown)[0]}"
-            )
-        if "recipe_id" not in value:
-            raise InvalidRecipeRequest("default selection is missing recipe_id")
-        with self._defaults_lock:
-            self.recipes.select_default(
-                value["recipe_id"],
-                self.job_config,
-            )
-            resolved = self.recipes.resolve_default(self.job_config)
-            self._replace_live_generation_config(resolved)
-            payload = self._generation_defaults_payload(include_options=False)
-            snapshot = self.job_config.snapshot()
-        payload["options"] = self._composer_options_for(snapshot)
-        return payload
-
-    def _update_generation_recipe(
-        self,
-        recipe_id: str,
-        value: object,
-    ) -> Recipe:
-        if (
-            recipe_id == self.recipes.default_recipe_id
-            and self.job_config is None
-        ):
-            raise InvalidRecipeRequest(
-                "generation defaults require a configured service"
-            )
-        with self._defaults_lock:
-            recipe = self.recipes.update(recipe_id, value)
-            if recipe_id == self.recipes.default_recipe_id:
-                resolved = self.recipes.resolve_default(
-                    self.job_config,
-                    validate_resources=True,
-                )
-                self._replace_live_generation_config(resolved)
-            return recipe
-
-    def _replace_live_generation_config(
-        self,
-        resolved: WorkflowConfig,
-    ) -> None:
-        if self.job_config is None:
-            raise InvalidRecipeRequest(
-                "generation defaults require a configured service"
-            )
-        for name in (
-            "prompt",
-            "seed",
-            "acceleration_mode",
-            "width",
-            "height",
-            "steps",
-            "workflow",
-            "dit_model_name",
-            "decode_vae_name",
-            "extension",
-            "negative_prompt",
-            "prompt_style",
-            "prompt_prefix",
-            "negative_guidance_strength",
-            "negative_guidance_steps",
-            "prompt_adherence_strength",
-            "cfg",
-            "sampler_name",
-            "scheduler",
-            "visual_relay_mode",
-            "visual_relay_source_prefix",
-            "visual_relay_target_prefix",
-            "run_final_cleanup",
-            "final_cleanup_strength",
-            "restoration_mode",
-            "restoration_strength",
-            "run_tonal_balance",
-            "vae_degrid",
-            "magic_prompt",
-            "snapback",
-            "loras",
-            "lora_trigger_buckets",
-            "enhancement_preset",
-            "enhancement_revision",
-            "upscale_model_name",
-            "tiled_redraw_upscale_by",
-            "tiled_redraw_steps",
-            "tiled_redraw_sampler_name",
-            "tiled_redraw_scheduler",
-            "tiled_redraw_denoise",
-            "tiled_redraw_traversal",
-            "tiled_redraw_seed",
-            "tiled_redraw_model_name",
-            "tiled_redraw_loras",
-            "run_tiled_redraw",
-            "run_color_match",
-            "color_match_method",
-            "color_match_strength",
-            "run_seedvr2",
-            "run_blend",
-            "blend_upscale_model_name",
-            "blend_refiner_model_name",
-            "blend_factor",
-            "blend_mode",
-            "run_model_upscale",
-            "model_upscale_name",
-            "model_upscale_resolution",
-            "run_dlss5",
-            "dlss5_position",
-            "dlss5_intensity",
-            "dlss5_style",
-            "dlss5_tone",
-            "dlss5_structure",
-            "dlss5_skin",
-            "dlss5_auto_mask",
-            "dlss5_seed",
-            # Everything a model's features own, which switching models resets.
-            *dict.fromkeys(name for settings in FEATURE_SETTINGS.values() for name in settings.off),
-        ):
-            setattr(self.job_config, name, getattr(resolved, name))
-        self.job_config.seedvr2 = resolved.seedvr2
-        revision = getattr(resolved, "_generation_recipe_revision", None)
-        if revision is not None:
-            self.job_config._generation_recipe_revision = revision
-
-    def _comparison_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        return self._comparison_options_cache.get(cfg)
-
-    def config_snapshot(self) -> WorkflowConfig:
-        """A copy of the live generation configuration; the copy is taken
-        under the defaults lock, so a recipe update never tears it."""
-        return self.job_config.snapshot()
-
-    def _build_composer_options(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        builder = composer_options.build_composer_options
-        if builder is _ORIGINAL_BUILD_COMPOSER_OPTIONS:
-            return builder(
-                cfg,
-                lora_collections=self._loras_for(cfg)["lora_collections"],
-            )
-        return builder(cfg)
-
-    def _loras_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        return self._loras_cache.get(cfg)
-
-    def _warm_composer_options(self) -> None:
-        """Build the Studio's and the comparison view's options before the
-        first request asks for them."""
-        try:
-            snapshot = self.config_snapshot()
-            self._loras_for(snapshot)
-            self._composer_options_for(snapshot)
-            if self.submitted_jobs is not None:
-                self._comparison_options_for(snapshot)
-        except Exception:
-            logger.warning("could not pre-build composer options", exc_info=True)
-
-    def _composer_options_for(self, cfg: WorkflowConfig) -> dict[str, Any]:
-        return self._composer_cache.get(cfg)
-
-    def _generation_defaults_payload(self, *, include_options: bool = True) -> dict[str, Any]:
-        if self.job_config is None:
-            raise InvalidRecipeRequest(
-                "generation defaults require a configured service"
-            )
-        payload = generation_defaults(self.job_config, self.recipes)
-        if include_options:
-            payload["options"] = self._composer_options_for(self.job_config)
-        return payload
-
-    def _jobs_by_id(self, job_ids: Iterable[Any]) -> dict[str, SubmittedJob]:
-        """The submitted jobs among ``job_ids`` that still exist."""
-        if self.submitted_jobs is None:
-            return {}
-        return self.submitted_jobs.get_many(job_ids)
-
-    def _catalog_image(self, output_path: str) -> dict[str, Any] | None:
-        """A job output's catalog record, or None when it is not in the catalog."""
-        try:
-            record = self.catalog.resolve_output_path(output_path)
-        except (ImageNotFoundError, InvalidImageRequest, OSError):
-            return None
-        return record.as_json(favorite=self.favorites.contains(record.image_id))
-
-    def _comparison_run_payload(
-        self,
-        run: dict[str, Any],
-        *,
-        include_cases: bool,
-        review: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """``run`` summarized; with ``include_cases``, its variants with
-        their jobs. A listing passes each run's ``review``, read at once."""
-        job_ids = self.comparisons.job_ids(run)
-        return summarize_comparison_run(
-            run,
-            self._jobs_by_id(job_ids),
-            image_lookup=self._catalog_image,
-            review=review if review is not None else self.comparisons.reviews([run["id"]])[run["id"]],
-            jobs_json=self.submitted_jobs.get_many_json(job_ids) if include_cases else None,
-        )
-
-    def _workflow_run_payload(
-        self,
-        run: dict[str, Any],
-        *,
-        include_items: bool,
-    ) -> dict[str, Any]:
-        return summarize_workflow_run(
-            run,
-            self._jobs_by_id(self.workflow_runs.job_ids(run)),
-            include_items=include_items,
-            image_lookup=self._catalog_image if include_items else None,
-        )
-
-    def _edit_session_payload(
-        self,
-        session: dict[str, Any],
-        *,
-        include_turns: bool,
-    ) -> dict[str, Any]:
-        return summarize_edit_session(
-            session,
-            self._jobs_by_id(self.edit_sessions.job_ids(session)),
-            include_turns=include_turns,
-            image_lookup=self._catalog_image,
-        )
-
-    def _delete_comparison_output(self, run_id: str) -> bool:
-        if self.job_config is None:
-            raise OSError("comparison generation is not enabled")
-        if (
-            comparison_run_id_from_subdir(
-                f"{COMPARISON_OUTPUT_DIRECTORY}/{run_id}"
-            )
-            != run_id
-        ):
-            raise OSError("invalid comparison run ID")
-        comparison_root = (
-            Path(self.job_config.job_output_dir).expanduser().resolve()
-            / COMPARISON_OUTPUT_DIRECTORY
-        )
-        if comparison_root.is_symlink():
-            raise OSError(
-                "comparison output directory must not be a symlink"
-            )
-        run_directory = comparison_root / run_id
-        if run_directory.is_symlink():
-            raise OSError(
-                "comparison run directory must not be a symlink"
-            )
-        if run_directory.resolve().parent != comparison_root.resolve():
-            raise OSError("comparison output directory is outside its root")
-        if not run_directory.exists():
-            return False
-        if not run_directory.is_dir():
-            raise OSError("comparison output path is not a directory")
-        shutil.rmtree(run_directory)
-        return True
-
-    def _delete_run(
-        self,
-        store: RunStore,
-        run_id: str,
-        *,
-        cancel_queued: bool,
-        after_delete: Callable[[str], bool] | None = None,
-    ) -> bool:
-        """Delete ``run_id`` from ``store``, then ``after_delete`` its output
-        (True when that changed the catalog). With ``cancel_queued`` its
-        queued jobs are cancelled first, so none renders into a run that is
-        gone; otherwise a run with queued or running jobs stays, and this
-        returns False."""
-        with self._run_delete_lock:
-            if cancel_queued:
-                store.cancel_queued(run_id, self.submitted_jobs)
-                store.delete(run_id)
-            else:
-                store.get(run_id)
-                if store.delete_idle(run_id) is None:
-                    return False
-            if after_delete is not None and after_delete(run_id):
-                self.catalog.invalidate()
-        return True
-
-    def _prune_runs(self, store: RunStore, after_delete: Callable[[str], bool] | None = None) -> None:
-        """Drop the oldest runs of ``store`` beyond its retained count once
-        their jobs have left the queue, then ``after_delete`` each one's
-        output (True when that changed the catalog)."""
-        if self.submitted_jobs is None:
-            return
-        try:
-            candidates = store.retention_candidates(self.submitted_jobs.active_job_ids())
-        except (OSError, sqlite3.DatabaseError):
-            logger.exception("%s retention scan failed", store.label)
-            return
-        catalog_changed = False
-        for run_id in candidates:
-            try:
-                with self._run_delete_lock:
-                    if store.delete_idle(run_id) is None:
-                        continue
-                    if after_delete is not None:
-                        catalog_changed = after_delete(run_id) or catalog_changed
-            except (OSError, sqlite3.DatabaseError):
-                logger.exception("%s retention cleanup failed for %s", store.label, run_id)
-        if catalog_changed:
-            self.catalog.invalidate()
-
-    def _prune_workflow_runs(self) -> None:
-        """Workflow runs beyond the retained count go; their images stay in
-        the gallery."""
-        self._prune_runs(self.workflow_runs)
-
-    def _prune_edit_sessions(self) -> None:
-        self._prune_runs(self.edit_sessions)
-
-    def _prune_comparison_runs(self) -> None:
-        """Comparison runs beyond the retained count go with their images.
-        Pruned when a comparison is created, the queue is cleared and at
-        startup."""
-        if self.job_config is not None:
-            self._prune_runs(self.comparisons, self._delete_comparison_output)
-
-    def _backfill_thumbnails(self) -> None:
-        try:
-            self.catalog.warm_missing_thumbnails()
-        except Exception:  # pragma: no cover - advisory background work
-            logger.exception("thumbnail backfill failed")
-
     def __exit__(self, *_exc: object) -> None:
         self.catalog.close()
         self.status.stopping()
@@ -2011,10 +1508,7 @@ class HttpApiServer:
 
     def _shutdown(self) -> None:
         """Stop serving and publishing, whether or not serving started."""
-        self.status.set_observer(None)
-        if self.submitted_jobs is not None:
-            self.submitted_jobs.set_change_callback(None)
-        self.events.close()
+        self.control_plane.close()
         if self._server is not None:
             if self._thread is not None and self._thread.is_alive():
                 self._server.shutdown()
