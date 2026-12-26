@@ -261,7 +261,9 @@ function NotificationCenterComponent({
         onClick={act ?? undefined}
       >
         <span
-          className="notification__icon size-[22px] grid place-items-center flex-none rounded-full"
+          className={`notification__icon size-[18px] grid place-items-center flex-none ${
+            inTray ? "mt-0.5" : ""
+          }`.trim()}
           aria-hidden="true"
         >
           <Icon
@@ -301,7 +303,7 @@ function NotificationCenterComponent({
         {timed && (
           <IconButton
             variant="quiet"
-            className="notification__close size-[22px] flex-none"
+            className="notification__close size-[20px] flex-none"
             onClick={(event) => {
               event.stopPropagation();
               onDismiss(timed.id);
@@ -315,7 +317,7 @@ function NotificationCenterComponent({
         {timed && !inTray && (
           <span
             key={timed.revision}
-            className="notification__timer origin-left absolute left-0 bottom-0 h-0.5 w-full opacity-50"
+            className="notification__timer origin-left absolute left-0 bottom-0 h-[1.5px] w-full opacity-40"
             aria-hidden="true"
           />
         )}

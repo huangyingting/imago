@@ -1,14 +1,37 @@
-import { Check } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Heart, LoaderCircle, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Modal } from "../../../components/Modal";
+import { SegmentedControl } from "../../../components/SegmentedControl";
 import { Tooltip } from "../../../components/Tooltip";
-import { Badge, Button, EmptyState, Notice, SearchInput } from "../../../components/ui";
-import { useI18n } from "../../../i18n";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  IconButton,
+  Notice,
+  SearchInput,
+} from "../../../components/ui";
+import { type MessageKey, useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { fileName } from "../../../lib/format";
 import { thumbnailUrl } from "../../../lib/images";
-import type { IdentityReference, ImageRecord } from "../../../types/api";
+import type {
+  IdentityReference,
+  ImageOrigin,
+  ImageRecord,
+} from "../../../types/api";
+
+type PickerOrigin = "all" | ImageOrigin;
+
+const PICKER_ORIGINS: ReadonlyArray<{ id: PickerOrigin; label: MessageKey }> = [
+  { id: "all", label: "All" },
+  { id: "job", label: "Studio" },
+  { id: "idle", label: "Idle" },
+  { id: "source", label: "Source" },
+];
+
+const MAX_PICKED_PREVIEW = 5;
 
 interface GalleryPickerModalProps {
   open: boolean;
@@ -34,17 +57,26 @@ export function GalleryPickerModal({
   const { locale, t } = useI18n();
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [origin, setOrigin] = useState<PickerOrigin>("all");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [images, setImages] = useState<ImageRecord[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedItems, setSelectedItems] = useState<ImageRecord[]>([]);
+
+  const effectiveMax = multiple ? Math.max(1, maxSelect) : 1;
 
   useEffect(() => {
     if (!open) return;
-    setSelectedIds([]);
+    setQuery("");
+    setDebouncedQuery("");
+    setOrigin("all");
+    setFavoritesOnly(false);
+    setSelectedItems([]);
     setError(null);
   }, [open, slotTitle]);
 
@@ -64,9 +96,12 @@ export function GalleryPickerModal({
       try {
         const res = await api.images(36, cursor, signal, {
           query: debouncedQuery || undefined,
+          origin: origin === "all" ? undefined : origin,
+          favorite: favoritesOnly || undefined,
         });
         if (signal?.aborted) return;
         setImages((prev) => (replace ? res.images : [...prev, ...res.images]));
+        setTotal(typeof res.total === "number" ? res.total : null);
         setNextCursor(res.next_cursor);
       } catch (err) {
         if (signal?.aborted) return;
@@ -78,11 +113,11 @@ export function GalleryPickerModal({
         }
       }
     },
-    [debouncedQuery],
+    [debouncedQuery, favoritesOnly, locale, origin],
   );
 
   // The current search's controller: "Load more" pages share it, so a new
-  // search aborts them instead of appending the old search's results.
+  // search or filter change aborts them instead of appending stale results.
   const searchController = useRef<AbortController | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -92,31 +127,43 @@ export function GalleryPickerModal({
     return () => controller.abort();
   }, [open, fetchImages]);
 
+  const selectedIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    selectedItems.forEach((item, index) => map.set(item.id, index));
+    return map;
+  }, [selectedItems]);
+
   if (!open) return null;
 
-  const toggleSelect = (imageId: string) => {
-    setSelectedIds((prev) => {
-      if (prev.includes(imageId)) {
-        return prev.filter((id) => id !== imageId);
+  const hasActiveFilters =
+    query.trim().length > 0 || origin !== "all" || favoritesOnly;
+  const atSelectionCap = multiple && selectedItems.length >= effectiveMax;
+
+  const clearFilters = () => {
+    setQuery("");
+    setDebouncedQuery("");
+    setOrigin("all");
+    setFavoritesOnly(false);
+  };
+
+  const toggleSelect = (image: ImageRecord) => {
+    setSelectedItems((prev) => {
+      if (prev.some((item) => item.id === image.id)) {
+        return prev.filter((item) => item.id !== image.id);
       }
-      if (!multiple || maxSelect <= 1) {
-        return [imageId];
+      if (!multiple || effectiveMax <= 1) {
+        return [image];
       }
-      if (prev.length >= maxSelect) {
+      if (prev.length >= effectiveMax) {
         return prev;
       }
-      return [...prev, imageId];
+      return [...prev, image];
     });
   };
 
-  const handleConfirm = async () => {
-    if (selectedIds.length === 0) return;
+  const confirmSelection = async (chosen: ImageRecord[]) => {
+    if (chosen.length === 0 || importing) return;
     if (onSelectImages) {
-      const byId = new Map(images.map((item) => [item.id, item]));
-      const chosen = selectedIds
-        .map((id) => byId.get(id))
-        .filter((item): item is ImageRecord => Boolean(item));
-      if (chosen.length === 0) return;
       onSelectImages(chosen);
       onClose();
       return;
@@ -125,7 +172,7 @@ export function GalleryPickerModal({
     setError(null);
     try {
       const response = await api.importCatalogImagesAsReferences({
-        image_ids: selectedIds,
+        image_ids: chosen.map((item) => item.id),
         kind,
       });
       if (response.references.length === 0) {
@@ -141,114 +188,265 @@ export function GalleryPickerModal({
     }
   };
 
+  const handleConfirm = () => confirmSelection(selectedItems);
+
+  const previewItems = selectedItems.slice(0, MAX_PICKED_PREVIEW);
+  const hiddenPickedCount = selectedItems.length - previewItems.length;
+
   return (
     <Modal
       title={`${t("Pick from Gallery")} · ${slotTitle}`}
-      description={multiple
-        ? t("Select up to {max} images directly from your gallery.", {
-            max: maxSelect,
-          })
-        : t("Select a gallery image to bind to this slot.")}
+      description={
+        multiple
+          ? t("Select up to {max} images directly from your gallery.", {
+              max: effectiveMax,
+            })
+          : t("Select a gallery image to bind to this slot.")
+      }
       onClose={onClose}
       closeLabel={t("Close")}
       closeDisabled={importing}
       size="xl"
       className="workflow-gallery-picker"
     >
-
-        <div className="surface-row surface-row--wrap gap-2.5">
-          <SearchInput
-            className="flex-[1_1_240px]"
-            iconSize={15}
-            value={query}
-            onChange={setQuery}
-            placeholder={t("Search gallery images…")}
-            ariaLabel={t("Search gallery images…")}
-            clearLabel={t("Clear")}
+      <div className="gallery-picker__toolbar">
+        <SearchInput
+          className="gallery-picker__search"
+          iconSize={15}
+          value={query}
+          onChange={setQuery}
+          placeholder={t("Search gallery images…")}
+          ariaLabel={t("Search gallery images…")}
+          clearLabel={t("Clear")}
+        />
+        <div className="gallery-picker__filters">
+          <SegmentedControl
+            className="segmented--tight"
+            options={PICKER_ORIGINS.map((item) => ({
+              id: item.id,
+              label: t(item.label),
+            }))}
+            value={origin}
+            onChange={setOrigin}
+            ariaLabel={t("Filter gallery by origin")}
           />
-          <span className="u-mono-meta whitespace-nowrap">
-            {selectedIds.length} / {multiple ? maxSelect : 1}
-          </span>
+          <IconButton
+            size="sm"
+            label={t("Show saved images only")}
+            tooltip={
+              favoritesOnly
+                ? t("Show the whole library")
+                : t("Show saved images")
+            }
+            active={favoritesOnly}
+            aria-pressed={favoritesOnly}
+            onClick={() => setFavoritesOnly((prev) => !prev)}
+          >
+            <Heart size={15} aria-hidden="true" />
+          </IconButton>
+          {total !== null && (
+            <Badge tone="neutral" mono>
+              {total.toLocaleString(locale)}
+            </Badge>
+          )}
         </div>
+      </div>
 
+      <div className="gallery-picker__stage">
         {error && (
           <Notice tone="danger" compact role="alert">
             {error}
           </Notice>
         )}
 
-        <div className="min-h-[220px] max-h-[52vh] overflow-y-auto flex flex-col gap-3">
-          {loading && images.length === 0 ? (
-            <EmptyState as="div" compact description={t("Loading gallery images…")} />
-          ) : images.length === 0 ? (
-            <EmptyState as="div" compact description={t("No gallery images found.")} />
-          ) : (
+        {loading && images.length === 0 ? (
+          <EmptyState
+            as="div"
+            compact
+            description={t("Loading gallery images…")}
+          >
+            <LoaderCircle className="spin" size={18} aria-hidden="true" />
+          </EmptyState>
+        ) : images.length === 0 ? (
+          <EmptyState as="div" compact description={t("No gallery images found.")}>
+            {hasActiveFilters && (
+              <Button variant="secondary" size="small" onClick={clearFilters}>
+                {t("Clear filters")}
+              </Button>
+            )}
+          </EmptyState>
+        ) : (
+          <>
+            <div
+              className={`gallery-picker__grid ${loading ? "is-loading" : ""}`.trim()}
+            >
+              {images.map((image) => {
+                const selectedIdx = selectedIndexById.get(image.id) ?? -1;
+                const isSelected = selectedIdx !== -1;
+                const isCapped = atSelectionCap && !isSelected;
+                const name = fileName(image.path);
+                const dims = `${image.width}×${image.height}`;
+                return (
+                  <Tooltip
+                    key={image.id}
+                    label={`${name} · ${dims}`}
+                    placement="top"
+                  >
+                    <button
+                      type="button"
+                      className={`media-thumb-btn workflow-gallery-picker__card ${
+                        isSelected ? "is-selected" : ""
+                      } ${isCapped ? "is-capped" : ""}`.trim()}
+                      onClick={() => toggleSelect(image)}
+                      onDoubleClick={
+                        !multiple
+                          ? () => {
+                              setSelectedItems([image]);
+                              void confirmSelection([image]);
+                            }
+                          : undefined
+                      }
+                      aria-pressed={isSelected}
+                    >
+                      <img
+                        className="media-cover workflow-gallery-picker__img"
+                        src={thumbnailUrl(image, 256)}
+                        alt={name}
+                        loading="lazy"
+                      />
+                      {image.favorite && (
+                        <span
+                          className="workflow-gallery-picker__fav"
+                          aria-hidden="true"
+                        >
+                          <Heart size={11} />
+                        </span>
+                      )}
+                      {isSelected && (
+                        <Badge className="workflow-gallery-picker__check">
+                          {multiple ? selectedIdx + 1 : <Check size={12} />}
+                        </Badge>
+                      )}
+                      <span
+                        className="media-card__overlay workflow-gallery-picker__meta"
+                        aria-hidden="true"
+                      >
+                        <span className="u-truncate">{name}</span>
+                        <span className="workflow-gallery-picker__dims">
+                          {dims}
+                        </span>
+                      </span>
+                    </button>
+                  </Tooltip>
+                );
+              })}
+            </div>
+            {nextCursor && (
+              <div className="gallery-picker__more">
+                {total !== null && (
+                  <span className="u-mono-meta">
+                    {images.length.toLocaleString(locale)} /{" "}
+                    {total.toLocaleString(locale)}
+                  </span>
+                )}
+                <Button
+                  variant="secondary"
+                  size="small"
+                  busy={loadingMore}
+                  disabled={loadingMore}
+                  onClick={() =>
+                    void fetchImages(
+                      nextCursor,
+                      false,
+                      searchController.current?.signal,
+                    )
+                  }
+                >
+                  {loadingMore ? t("Loading…") : t("Load more")}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <footer className="gallery-picker__footer">
+        <div className="gallery-picker__selection">
+          <Badge
+            tone={selectedItems.length > 0 ? "accent" : "neutral"}
+            mono
+          >
+            {selectedItems.length} / {effectiveMax}
+          </Badge>
+          {selectedItems.length > 0 && (
             <>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-2.5">
-                {images.map((image) => {
-                  const selectedIdx = selectedIds.indexOf(image.id);
-                  const isSelected = selectedIdx !== -1;
+              <div className="gallery-picker__picked">
+                {previewItems.map((item) => {
+                  const name = fileName(item.path);
                   return (
-                    <Tooltip key={image.id} label={fileName(image.path)} placement="top">
+                    <Tooltip
+                      key={item.id}
+                      label={t("Deselect {path}", { path: name })}
+                      placement="top"
+                    >
                       <button
                         type="button"
-                        className={`media-thumb-btn workflow-gallery-picker__card relative aspect-square border-2 bg-surface-2 ${isSelected ? "is-selected" : "border-transparent"}`}
-                        onClick={() => toggleSelect(image.id)}
-                        aria-pressed={isSelected}
+                        className="media-thumb-btn gallery-picker__picked-item"
+                        onClick={() => toggleSelect(item)}
+                        disabled={importing}
+                        aria-label={t("Deselect {path}", { path: name })}
                       >
                         <img
                           className="media-cover"
-                          src={thumbnailUrl(image, 256)}
-                          alt={fileName(image.path)}
-                          loading="lazy"
+                          src={thumbnailUrl(item, 128)}
+                          alt=""
                         />
-                        {isSelected && (
-                          <Badge className="top-1.5 right-1.5 absolute gap-[3px] min-h-0 py-0.5 px-1.5 border-transparent bg-accent-fill text-accent-contrast">
-                            {multiple ? selectedIdx + 1 : <Check size={12} />}
-                          </Badge>
-                        )}
+                        <span
+                          className="gallery-picker__picked-remove"
+                          aria-hidden="true"
+                        >
+                          <X size={12} />
+                        </span>
                       </button>
                     </Tooltip>
                   );
                 })}
+                {hiddenPickedCount > 0 && (
+                  <Badge tone="neutral" mono>
+                    +{hiddenPickedCount}
+                  </Badge>
+                )}
               </div>
-              {nextCursor && (
-                <div className="flex justify-center pt-1 px-0 pb-2">
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    disabled={loadingMore}
-                    onClick={() => void fetchImages(nextCursor, false, searchController.current?.signal)}
-                  >
-                    {loadingMore ? t("Loading…") : t("Load more")}
-                  </Button>
-                </div>
-              )}
+              <Button
+                variant="text"
+                size="small"
+                disabled={importing}
+                onClick={() => setSelectedItems([])}
+              >
+                {t("Clear selection")}
+              </Button>
             </>
           )}
         </div>
 
-        <footer className="modal__footer modal__footer--divided">
-          <Button
-            variant="secondary"
-            onClick={onClose}
-            disabled={importing}
-          >
+        <div className="gallery-picker__actions">
+          <Button variant="secondary" onClick={onClose} disabled={importing}>
             {t("Cancel")}
           </Button>
           <Button
             variant="primary"
             busy={importing}
-            disabled={selectedIds.length === 0}
+            disabled={selectedItems.length === 0}
             onClick={() => void handleConfirm()}
           >
             <span>
               {importing
                 ? t("Importing…")
-                : t("Use {count} selected", { count: selectedIds.length })}
+                : t("Use {count} selected", { count: selectedItems.length })}
             </span>
           </Button>
-        </footer>
+        </div>
+      </footer>
     </Modal>
   );
 }

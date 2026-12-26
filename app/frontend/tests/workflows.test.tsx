@@ -27,6 +27,7 @@ import type {
   WorkflowRunPreview,
   WorkflowTemplate,
 } from "../src/types/api";
+import { GalleryPickerModal } from "../src/features/workflows/components/GalleryPickerModal";
 import { WorkflowsView } from "../src/views/WorkflowsView";
 import {
   backendFor,
@@ -1857,5 +1858,169 @@ describe("primaryPhotoSlot", () => {
     expect(primaryPhotoSlot(template([slot("a", {}), slot("b", { required: true }), slot("c", { required: true, multiple: true })]))?.key).toBe("c");
     expect(primaryPhotoSlot(template([slot("a", {}), slot("b", { required: true })]))?.key).toBe("b");
     expect(primaryPhotoSlot(template([slot("m", { mask: true, required: true }), slot("a", {})]))?.key).toBe("a");
+  });
+});
+
+describe("GalleryPickerModal", () => {
+  const makeImage = (id: string, overrides: Partial<import("../src/types/api").ImageRecord> = {}) => ({
+    id,
+    revision: `rev-${id}`,
+    origin: "job" as const,
+    path: `job/${id}.png`,
+    width: 1024,
+    height: 1536,
+    format: "png",
+    size: 4096,
+    modified_at: "2026-05-01T10:00:00Z",
+    urls: {
+      image: `/v1/images/${id}/file`,
+      thumbnail: `/v1/images/${id}/thumbnail`,
+      generation_data: `/v1/images/${id}/generation-data`,
+    },
+    ...overrides,
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("filters by origin and favorites while retaining selections across filter switches", async () => {
+    const imgA = makeImage("gal-a", { origin: "job", favorite: true });
+    const imgB = makeImage("gal-b", { origin: "idle", path: "idle/gal-b.png" });
+    const imagesSpy = vi.spyOn(api, "images").mockImplementation(async (_limit, _cursor, _signal, filters) => {
+      const list = [imgA, imgB].filter((item) => {
+        if (filters?.origin && item.origin !== filters.origin) return false;
+        if (filters?.favorite && !item.favorite) return false;
+        return true;
+      });
+      return {
+        images: list,
+        next_cursor: null,
+        total: list.length,
+        favorites: 1,
+        max_bulk_ids: 500,
+      };
+    });
+    const onSelectImages = vi.fn();
+    const onClose = vi.fn();
+
+    const harness = render(
+      <GalleryPickerModal
+        open={true}
+        kind="source"
+        multiple={true}
+        maxSelect={3}
+        slotTitle="Reference image"
+        onClose={onClose}
+        onImported={() => {}}
+        onSelectImages={onSelectImages}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    // Select second image (idle origin)
+    const cards = [...document.querySelectorAll<HTMLButtonElement>(".workflow-gallery-picker__card")];
+    expect(cards).toHaveLength(2);
+    await harness.act(() => {
+      cards[1].click();
+    });
+    expect(document.querySelectorAll(".gallery-picker__picked-item")).toHaveLength(1);
+
+    // Filter to favorites only -> gal-b is no longer in the grid, yet stays selected!
+    const favButton = document.querySelector<HTMLButtonElement>(
+      '.gallery-picker__filters button[aria-label="Show saved images only"]',
+    );
+    expect(favButton).not.toBeNull();
+    await harness.act(async () => {
+      favButton!.click();
+      await Promise.resolve();
+    });
+    expect(imagesSpy).toHaveBeenLastCalledWith(
+      36,
+      null,
+      expect.any(AbortSignal),
+      { query: undefined, origin: undefined, favorite: true },
+    );
+    const filteredCards = [...document.querySelectorAll<HTMLButtonElement>(".workflow-gallery-picker__card")];
+    expect(filteredCards).toHaveLength(1);
+
+    // Select gal-a too, then confirm -> both gal-b and gal-a are returned
+    await harness.act(() => {
+      filteredCards[0].click();
+    });
+    expect(document.querySelectorAll(".gallery-picker__picked-item")).toHaveLength(2);
+
+    // Filter by Studio origin to verify origin SegmentedControl wiring
+    const studioRadio = [...document.querySelectorAll<HTMLButtonElement>('.gallery-picker__filters [role="radio"]')].find(
+      (btn) => btn.textContent?.trim() === "Studio",
+    );
+    expect(studioRadio).toBeDefined();
+    await harness.act(async () => {
+      studioRadio!.click();
+      await Promise.resolve();
+    });
+    expect(imagesSpy).toHaveBeenLastCalledWith(
+      36,
+      null,
+      expect.any(AbortSignal),
+      { query: undefined, origin: "job", favorite: true },
+    );
+
+    const confirmBtn = [...document.querySelectorAll<HTMLButtonElement>(".gallery-picker__actions button")].find(
+      (btn) => btn.textContent?.includes("Use 2 selected"),
+    );
+    expect(confirmBtn).toBeDefined();
+    await harness.act(async () => {
+      confirmBtn!.click();
+      await Promise.resolve();
+    });
+    expect(onSelectImages).toHaveBeenCalledWith([imgB, imgA]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    harness.unmount();
+  });
+
+  it("supports double-click quick pick in single-select mode", async () => {
+    const img = makeImage("gal-quick");
+    vi.spyOn(api, "images").mockResolvedValue({
+      images: [img],
+      next_cursor: null,
+      total: 1,
+      favorites: 0,
+      max_bulk_ids: 500,
+    });
+    const onSelectImages = vi.fn();
+    const onClose = vi.fn();
+
+    const harness = render(
+      <GalleryPickerModal
+        open={true}
+        kind="source"
+        multiple={false}
+        maxSelect={1}
+        slotTitle="Source photo"
+        onClose={onClose}
+        onImported={() => {}}
+        onSelectImages={onSelectImages}
+      />,
+    );
+
+    await harness.act(async () => {
+      await Promise.resolve();
+    });
+
+    const card = document.querySelector<HTMLButtonElement>(".workflow-gallery-picker__card");
+    expect(card).not.toBeNull();
+    await harness.act(async () => {
+      card!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(onSelectImages).toHaveBeenCalledWith([img]);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    harness.unmount();
   });
 });

@@ -282,7 +282,7 @@ describe("shared theme styles", () => {
     expect(mediaRule).toContain("background: var(--media-canvas)");
   });
 
-  it("anchors notifications in the fixed left slot of the top bar with modal float fallback", () => {
+  it("embeds notifications flat inside the fixed left topbar slot with modal float fallback", () => {
     expect(styles).toMatch(
       /\.notification-stack\s*\{[^}]*position:\s*relative;[^}]*max-width:\s*min\(560px,\s*100%\)/s,
     );
@@ -296,8 +296,13 @@ describe("shared theme styles", () => {
     expect(stack).not.toMatch(/\bbottom:/);
     expect(stack).not.toMatch(/\bright:/);
     expect(styles).not.toMatch(/\.app-shell--studio \.notification-stack/);
+    const inlineCard = styles.match(/\n\.notification\s*\{([^}]+)\}/)?.[1];
+    expect(inlineCard).toContain("background: transparent");
+    expect(inlineCard).toContain("border: 0");
+    expect(inlineCard).toContain("box-shadow: none");
+    expect(inlineCard).toContain("animation: notification-in");
     expect(styles).toMatch(
-      /\.notification\s*\{[^}]*border-radius:\s*var\(--radius-pill\);[^}]*animation:\s*notification-pop/s,
+      /\.notification-stack--floating \.notification\s*\{[^}]*background:\s*var\(--surface\);[^}]*box-shadow:\s*var\(--shadow-pop\)/s,
     );
     expect(styles).toMatch(/\.notification--warning\s*\{/);
     expect(styles).toMatch(/\.notification-stack__tray\s*\{/);
@@ -307,13 +312,21 @@ describe("shared theme styles", () => {
     expect(styles).toMatch(
       /\.notification--tray \.notification__message\s*\{[^}]*white-space:\s*normal/s,
     );
-    expect(styles).toMatch(
-      /@keyframes notification-pop\s*\{\s*0%\s*\{[^}]*translate3d\(0,\s*-16px,\s*0\)[^}]*scale\(0\.78\)[\s\S]*?52%\s*\{[^}]*translate3d\(0,\s*5px,\s*0\)[^}]*scale\(1\.04\)/,
-    );
-    expect(styles).toMatch(
-      /@keyframes notification-collapse\s*\{[\s\S]*?--notification-dot-size/,
-    );
+    expect(styles).toMatch(/@keyframes notification-in\s*\{/);
+    expect(styles).toMatch(/@keyframes notification-out\s*\{/);
     expect(styles).not.toContain(".toast-region");
+  });
+
+  it("lays out the gallery picker dialog with a recessed scroll stage and pinned chrome", () => {
+    expect(styles).toMatch(
+      /\.workflow-gallery-picker \.modal__content\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden/s,
+    );
+    expect(styles).toMatch(
+      /\.gallery-picker__stage\s*\{[^}]*overflow-y:\s*auto;[^}]*background:\s*var\(--workspace-canvas\)/s,
+    );
+    expect(styles).toMatch(
+      /\.gallery-picker__footer\s*\{[^}]*border-top:\s*1px solid var\(--line\)/s,
+    );
   });
 
   it("uses one width for every desktop right-side panel and anchors the queue popover", () => {

@@ -1,9 +1,8 @@
 /* --------------------------------------------------------- notifications */
 
-/* Fixed left message slot inside the top bar; concurrent messages collapse
-   behind a +N overflow toggle that opens a readable tray directly beneath. */
+/* Fixed left message slot embedded flat inside the top bar; concurrent
+   messages collapse behind a +N toggle that opens a readable tray beneath. */
 .notification-stack {
-  --notification-dot-size: 32px;
   position: relative;
   display: flex;
   align-items: center;
@@ -27,71 +26,91 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   width: max-content;
-  min-width: var(--notification-dot-size);
+  min-width: 0;
   max-width: 100%;
-  min-height: var(--notification-dot-size);
-  padding: 4px 8px 4px 5px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-sm);
+  min-height: 30px;
+  padding: 3px 6px 3px 4px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-xs);
+  box-shadow: none;
   overflow: hidden;
   pointer-events: auto;
-  transform-origin: left center;
-  animation: notification-pop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: clip-path, opacity, transform;
+  animation: notification-in var(--dur-fast) var(--ease-out-expo) both;
 }
 
 .notification.is-collapsing {
-  animation: notification-collapse 0.65s var(--ease) forwards;
+  animation: notification-out 0.35s var(--ease) forwards;
 }
 
-/* An actionable message is its own button, so it reads as one. */
+/* An actionable message reads as an inline bar control on hover. */
 .notification.is-actionable {
   cursor: pointer;
-  transition:
-    border-color 0.18s var(--ease),
-    box-shadow 0.18s var(--ease);
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .notification.is-actionable:hover {
-  border-color: var(--accent-line);
-  box-shadow: var(--glow), var(--shadow-sm);
+  background: var(--surface-2);
 }
 
 .notification--warning {
-  border-color: color-mix(in srgb, var(--amber) 38%, var(--line));
+  padding-inline: 6px 8px;
+  background: var(--amber-soft);
 }
 
 .notification--error {
+  padding-inline: 6px 8px;
+  background: var(--hot-soft);
+}
+
+.notification--warning.is-actionable:hover {
+  background: color-mix(in srgb, var(--amber) 18%, transparent);
+}
+
+.notification--error.is-actionable:hover {
+  background: color-mix(in srgb, var(--hot) 18%, transparent);
+}
+
+.notification-stack--floating .notification {
+  min-height: 32px;
+  padding: 5px 8px 5px 7px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-pop);
+}
+
+.notification-stack--floating .notification--warning {
+  background: color-mix(in srgb, var(--amber) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--amber) 38%, var(--line));
+}
+
+.notification-stack--floating .notification--error {
+  background: color-mix(in srgb, var(--hot) 10%, var(--surface));
   border-color: color-mix(in srgb, var(--hot) 40%, var(--line));
 }
 
 .notification__icon {
-  background: var(--surface-2);
+  background: transparent;
   color: var(--muted);
 }
 
 .notification--success .notification__icon {
-  background: var(--teal-soft, var(--surface-2));
   color: var(--teal);
 }
 
 .notification--warning .notification__icon {
-  background: var(--amber-soft);
   color: var(--amber);
 }
 
 .notification--error .notification__icon {
-  background: var(--hot-soft, var(--surface-2));
   color: var(--hot);
 }
 
 .notification--progress .notification__icon,
 .notification--info .notification__icon {
-  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -105,11 +124,6 @@
 
 .notification__action {
   font: inherit;
-}
-
-.notification.is-collapsing .notification__body,
-.notification.is-collapsing .notification__close {
-  animation: notification-content-out 0.18s var(--ease) forwards;
 }
 
 .notification__timer {
@@ -139,11 +153,11 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  height: 26px;
-  padding: 0 7px;
+  height: 24px;
+  padding: 0 6px;
   background: var(--surface-2);
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-xs);
   color: var(--ink-soft);
   font-family: var(--font-mono);
   font-size: var(--step-0);
@@ -207,9 +221,21 @@
   width: 100%;
   align-items: start;
   padding: 7px 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   box-shadow: none;
   animation: none;
+}
+
+.notification--tray.notification--warning {
+  background: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber) 34%, var(--line));
+}
+
+.notification--tray.notification--error {
+  background: var(--hot-soft);
+  border-color: color-mix(in srgb, var(--hot) 36%, var(--line));
 }
 
 .notification--tray .notification__body {
