@@ -6,15 +6,27 @@ resource ownership, guest configuration, data safety, supply-chain behavior,
 and day-two operations without reconstructing the process from a long
 playbook.
 
+## Architecture & provisioning
+
 | Document | Primary question | Recommended audience |
 | --- | --- | --- |
 | [Design](design.md) | Why is provisioning split and constrained this way? | Maintainers, platform engineers, and reviewers |
 | [Architecture](architecture.md) | What are the components, boundaries, and resulting worker layout? | Maintainers and platform engineers |
 | [Provisioning flow](provisioning-flow.md) | What happens from deployment request to running services? | Maintainers and operators |
+
+## Assets & security
+
+| Document | Primary question | Recommended audience |
+| --- | --- | --- |
 | [Manifests](manifests.md) | How are model assets declared and verified? | Maintainers and asset curators |
 | [Security](security.md) | What are the trust boundaries, secret paths, and exposed surfaces? | Security reviewers and operators |
-| [Operations](operations.md) | How is a worker deployed, verified, maintained, and recovered? | Operators and incident responders |
 | [MCP reverse proxy](mcp-reverse-proxy.md) | How is unattended MCP access authenticated, rotated, and revoked? | Operators and security reviewers |
+
+## Operations
+
+| Document | Primary question | Recommended audience |
+| --- | --- | --- |
+| [Operations](operations.md) | How is a worker deployed, verified, maintained, and recovered? | Operators and incident responders |
 
 The root [worker provisioning guide](../README.md) remains the quick deployment
 reference. Application behavior belongs to the

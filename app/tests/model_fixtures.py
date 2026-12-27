@@ -83,7 +83,7 @@ def krea2_models(root="/models", *, loras=(), runtime_loras=(), **settings):
     import torch
 
     from imago.backends.krea2_contract import bundled_asset
-    from imago.backends.krea2_pipeline import Krea2Models
+    from imago.backends.krea2.pipeline import Krea2Models
 
     root = Path(root)
     vae = root / "vae" / bundled_asset("vae")

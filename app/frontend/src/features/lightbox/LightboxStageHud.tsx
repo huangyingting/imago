@@ -28,7 +28,7 @@ import type {
   RefObject,
 } from "react";
 
-import { LightboxFilmstrip } from "../../components/LightboxFilmstrip";
+import { LightboxFilmstrip } from "./LightboxFilmstrip";
 import {
   HudButton,
   HudChip,

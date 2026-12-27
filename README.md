@@ -42,7 +42,7 @@ production artifacts.
 - Application setup and tests: see `app/README.md`.
 - LoKR training automation: see `app/training/README.md`.
 - Monitor setup, tests, and Azure deployment: see `monitor/README.md` and
-  `monitor/AZURE_FUNCTION_DEPLOYMENT.md`.
+  `monitor/docs/guides/azure-function-deployment.md`.
 - Worker setup: see `infra/README.md`.
 
 Pull requests run CPU application and training tests, Studio tests and build
@@ -60,12 +60,12 @@ only the index and coordinated rollout guide.
 | Worker VM infrastructure | `infra/azure/deploy.ps1` | `infra/README.md` |
 | Worker guest configuration | `infra/ansible/worker.yml` | `infra/README.md` |
 | Imago guest service | `app/deploy/install-imago-service.sh` | `app/README.md` |
-| Monitor Azure Function (PowerShell) | `monitor/infra/deploy.ps1` | `monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
-| Monitor Azure Function (Bash) | `monitor/infra/deploy.sh` | `monitor/AZURE_FUNCTION_DEPLOYMENT.md` |
+| Monitor Azure Function (PowerShell) | `monitor/infra/deploy.ps1` | `monitor/docs/guides/azure-function-deployment.md` |
+| Monitor Azure Function (Bash) | `monitor/infra/deploy.sh` | `monitor/docs/guides/azure-function-deployment.md` |
 
 The worker playbook configures the GPU stack, the RAID volume, and developer
-tooling, and provisions the verified, pinned model and LoRA assets Imago
-workers render with into `/data/ComfyUI/models`. `infra/README.md` lists what
+tooling, and provisions the verified, pinned model and LoRA assets for Imago
+workers into `/data/ComfyUI/models`. `infra/README.md` lists what
 it installs and the pinned versions. The playbook then updates a persistent
 monorepo clone for imago and invokes the application-owned service installer
 as its final step. It uses cloud-init only for first-boot SSH port setup and

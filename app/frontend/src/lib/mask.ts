@@ -6,7 +6,7 @@
 import { type CanvasRect, copyCanvas, newCanvas, strokeRect } from "./canvas";
 
 /** Channel value above which a mask pixel counts as painted. */
-export const MASK_THRESHOLD = 16;
+const MASK_THRESHOLD = 16;
 
 function context(mask: HTMLCanvasElement): CanvasRenderingContext2D | null {
   return mask.getContext("2d", { willReadFrequently: true });

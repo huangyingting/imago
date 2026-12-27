@@ -10,7 +10,7 @@ import type {
 import {
   ImageDescriptionPanel,
   type ImageDescriptionSession,
-} from "../../../components/ImageDescriptionPanel";
+} from "./ImageDescriptionPanel";
 import { Chip, Notice } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import { fileName } from "../../../lib/format";

@@ -56,6 +56,7 @@ sources = ["backend"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 
 [tool.uv]
 # The one uv pin: uv refuses other versions, the installer bootstraps this

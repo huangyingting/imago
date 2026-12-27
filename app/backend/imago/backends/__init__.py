@@ -9,5 +9,5 @@ runtime) and its runtime module implements :class:`ModelBackend`;
 finishing and persistence read only the descriptor (through ``registry``) and
 talk to the runtime through :class:`ModelBackend`. They never import a
 family's own modules (``<id>``, ``<id>_*``) or its model classes in
-``imago.models``; ``tests/test_backends.py`` enforces this for orchestration.
+``imago.models``; ``tests/backends/test_backends.py`` enforces this for orchestration.
 """

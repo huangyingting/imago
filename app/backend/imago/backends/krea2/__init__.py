@@ -1,0 +1,291 @@
+"""Krea 2 backend: Qwen3-VL conditioning, single-stream DiT, Wan/Qwen VAE."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable
+
+from ... import depth_estimation, loaders
+from . import assets as krea2_assets, loading as krea2_loading, relay as krea2_relay
+from .pipeline import Krea2Models, Krea2Pipeline
+from ..base import MultipassRender, RenderRequest, StageTimer
+from ..component_backend import ComponentBackend, RuntimeSession
+from ..configuration import RuntimeEnvironment, adapter_path, foundation_paths, runtime_settings
+from ..krea2_contract import (
+    DESCRIPTOR, IDENTITY, IDENTITY_EDIT_SYSTEM_PROMPT, STRUCTURE, STYLE, bundled_asset, uses_clean_latent,
+)
+from ...metadata import _model_id
+
+if TYPE_CHECKING:
+    from ...planning import ExecutionPlan
+
+
+def model_config(environment: RuntimeEnvironment, plan: ExecutionPlan) -> Krea2Models:
+    """Project a plan's foundation onto the Krea 2 model bundle key."""
+    foundation = plan.render.foundation
+    return Krea2Models(
+        **foundation_paths(environment, plan),
+        loras=tuple(
+            (adapter_path(environment, adapter.model), adapter.strength)
+            for adapter in foundation.static_adapters
+        ),
+        runtime_loras=tuple(
+            (adapter.adapter_id, adapter_path(environment, adapter.model), adapter.strength)
+            for adapter in foundation.runtime_adapters
+        ),
+        **runtime_settings(environment, plan),
+    )
+
+
+class Krea2Backend(ComponentBackend):
+    """The Krea 2 runtime keeps one primary pipeline bundle resident."""
+
+    descriptor = DESCRIPTOR
+    model_config = staticmethod(model_config)
+    runtime_class = Krea2Pipeline
+
+    @staticmethod
+    def validate_assets(model_root: str, bundle: Any) -> None:
+        krea2_loading.require_krea2_model(bundle.component("dit").name, model_root)
+
+    @staticmethod
+    def validate_lora(
+        name: str,
+        model_root: str,
+        *,
+        model_path: str | Path | None = None,
+    ) -> Path:
+        return Path(krea2_loading.require_krea2_lora(name, model_root, model_path=model_path))
+
+    @staticmethod
+    def generation_metadata(cfg: Any, plan: ExecutionPlan) -> dict[str, Any]:
+        """Krea 2's details of the selected reference mode: grounding,
+        boosts, depth control and the adapters it adds."""
+
+        details: dict[str, Any] = {}
+        if cfg.visual_relay_mode != "off":
+            clean_latent = uses_clean_latent(cfg)
+            details["visual_relay"] = {
+                "control_model": _model_id(bundled_asset("depth_control")),
+                "depth_model": _model_id(bundled_asset("depth_estimator")),
+                "source_longest_side": cfg.setting("visual_relay_source_longest_side"),
+                "grounding_px": cfg.setting("visual_relay_grounding_px"),
+                "grounding_system_prompt": cfg.setting("visual_relay_grounding_system_prompt"),
+                "depth_strength": cfg.setting("visual_relay_depth_strength"),
+                "clean_reference_boost": cfg.setting("visual_relay_clean_reference_boost") if clean_latent else 0.0,
+                "identity_adapter": (
+                    {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
+                    if clean_latent else None
+                ),
+            }
+        if cfg.reference_mode == IDENTITY.id:
+            details["identity"] = {
+                "adapter": {"name": _model_id(bundled_asset("identity")), "strength": 1.0},
+                "grounding_px": cfg.setting("edit_grounding_px"),
+                "prompt_prefix": cfg.resolve_edit_prompt_prefix(),
+                "system_prompt": cfg.setting("edit_system_prompt").strip() or IDENTITY_EDIT_SYSTEM_PROMPT,
+                "system_prompt_source": None if cfg.setting("edit_system_prompt").strip() else "imago",
+                "subject_boost": cfg.setting("edit_subject_boost"),
+                "scene_boost": cfg.setting("edit_scene_boost"),
+            }
+        elif cfg.reference_mode == STYLE.id:
+            details["style_reference"] = {
+                "protocol": "ostris-krea2-style-reference",
+                "adapter": {"name": _model_id(bundled_asset("style_reference")), "strength": 1.0},
+            }
+        elif cfg.reference_mode == STRUCTURE.id:
+            fidelity = uses_clean_latent(cfg)
+            details["structure_control"] = {
+                "type": "depth",
+                "control_model": _model_id(bundled_asset("depth_control")),
+                "depth_model": _model_id(bundled_asset("depth_estimator")),
+                "grounding_px": cfg.setting("visual_relay_grounding_px"),
+                "grounding_system_prompt": cfg.setting("visual_relay_grounding_system_prompt"),
+                "identity_adapter": (
+                    {"name": _model_id(bundled_asset("identity")), "strength": 1.0}
+                    if fidelity else None
+                ),
+                "clean_latent": fidelity,
+                "clean_reference_boost": cfg.setting("visual_relay_clean_reference_boost") if fidelity else 0.0,
+                "clean_reference_longest_side": cfg.setting("visual_relay_source_longest_side"),
+            }
+        return {"models": {}, "base": {DESCRIPTOR.family: details} if details else {}}
+
+    @staticmethod
+    def render_multipass(
+        runtime: Krea2Pipeline,
+        request: RenderRequest,
+        *,
+        cfg: Any,
+        say: Callable[[str], None],
+    ) -> MultipassRender:
+        """Krea 2's depth-controlled strategies: visual relay translates a
+        generated source; structure control follows an uploaded image."""
+        relay = request.plan.render.strategy == "visual-relay"
+        depth_path = depth_estimation.validate_depth_model(cfg.model_root, bundled_asset("depth_estimator"))
+        shared = dict(
+            prompt=request.prompt,
+            width=request.width,
+            height=request.height,
+            seed=cfg.seed,
+            steps=request.plan.render.denoise.steps,
+            sampler=request.plan.render.denoise.sampler,
+            scheduler=request.plan.render.denoise.scheduler,
+            grounding_px=cfg.setting("visual_relay_grounding_px"),
+            grounding_system_prompt=cfg.setting("visual_relay_grounding_system_prompt"),
+            depth_model=depth_path,
+            # Only a clean-latent program attends to the clean source.
+            clean_reference_boost=cfg.setting("visual_relay_clean_reference_boost") if uses_clean_latent(cfg) else 0.0,
+            progress=say,
+            degrid=cfg.vae_degrid,
+        )
+        if relay:
+            result = krea2_relay.run(
+                runtime,
+                source_prefix=cfg.visual_relay_source_prefix,
+                target_prefix=cfg.visual_relay_target_prefix,
+                source_longest_side=cfg.setting("visual_relay_source_longest_side"),
+                **shared,
+            )
+            return MultipassRender(
+                result.image,
+                {"relay_source": result.source, "relay_depth": result.depth},
+                result.target_prompt,
+            )
+        result = krea2_relay.run_from_image(
+            runtime,
+            source=request.references[0],
+            source_key=request.reference_keys[0],
+            clean_reference_longest_side=cfg.setting("visual_relay_source_longest_side"),
+            **shared,
+        )
+        return MultipassRender(
+            result.image,
+            {"control_source": result.source, "control_depth": result.control},
+            request.prompt,
+        )
+
+    @staticmethod
+    def validate_plan_assets(cfg: Any, plan: ExecutionPlan) -> None:
+        """The depth, grounding and adapter assets Krea 2's reference modes
+        and visual relay need beyond the bundle."""
+
+        render = plan.render
+        if render.strategy == "visual-relay":
+            krea2_assets.validate_visual_relay_models(cfg)
+        elif render.conditioning.protocol == "structure":
+            krea2_assets.validate_structure_control_models(cfg)
+        elif render.conditioning.protocol == "style-reference":
+            krea2_assets.validate_style_reference_models(cfg)
+        elif render.conditioning.protocol == "identity":
+            krea2_assets.validate_identity_edit_models(cfg)
+
+    def isolated_runtime(self, cfg: Any, plan: ExecutionPlan) -> Krea2Pipeline:
+        """An uncompiled multi-pass pipeline whose DiT carries the depth
+        control, and for fidelity the identity adapter, of the depth-controlled
+        strategy behind gates only the controlled pass opens; everything else
+        is shared, and a kept DiT serves only renders with the same ones."""
+        relay = plan.render.strategy == "visual-relay"
+        label = "visual relay" if relay else "structure"
+        models = self.models_for(cfg, plan)
+        control_path = loaders.require_model(
+            "controlnet", bundled_asset("depth_control"), cfg.model_root,
+            f"{label} depth ControlNet-LoRA",
+        )
+        strength = cfg.setting("visual_relay_depth_strength") if relay else cfg.reference_strength
+        runtime_loras = models.runtime_loras
+        if uses_clean_latent(cfg):
+            identity = loaders.require_model(
+                "loras", bundled_asset("identity"), cfg.model_root, f"{label} Identity Edit adapter",
+            )
+            runtime_loras = (*runtime_loras, (krea2_relay.IDENTITY_ADAPTER, Path(identity), 1.0))
+        return self.new_runtime(replace(
+            models, compile_blocks=False, optimize_dit=False, runtime_loras=runtime_loras,
+            depth_control=(Path(control_path), float(strength)),
+        ))
+
+    # --- rendering ----------------------------------------------------------
+    def prepare_session(
+        self,
+        runtime: Any,
+        request: RenderRequest,
+        *,
+        stage: StageTimer,
+        say: Callable[[str], None],
+    ) -> RuntimeSession:
+        pipe = runtime
+        cfg = request.inputs
+        prompt = request.prompt
+        references = list(request.references)
+        keys = request.reference_keys
+
+        with self.encoding_prompt(stage, say):
+            if cfg.conditioning == "style-reference":
+                cond = pipe.encode_style_references(
+                    prompt, references, reference_keys=keys,
+                )
+                negative_cond = None
+            elif cfg.conditioning == "identity":
+                cond = pipe.encode_grounded(
+                    prompt,
+                    references,
+                    cfg.setting("edit_grounding_px"),
+                    cfg.setting("edit_system_prompt"),
+                    reference_keys=keys,
+                )
+                negative_cond = (
+                    pipe.encode_grounded(
+                        cfg.negative_prompt,
+                        references,
+                        cfg.setting("edit_grounding_px"),
+                        cfg.setting("edit_system_prompt"),
+                        weighted=True,
+                        reference_keys=keys,
+                    )
+                    if request.uses_negative
+                    else None
+                )
+            else:
+                cond = pipe.encode_prompt(prompt)
+                negative_cond = (
+                    pipe.encode_negative(cfg.negative_prompt)
+                    if request.uses_negative
+                    else None
+                )
+
+        source_latents = subject_boost_mask = None
+        plural = "s" if len(references) != 1 else ""
+        if cfg.conditioning == "style-reference":
+            say(f"preparing {len(references)} style reference{plural}")
+            with stage("style_reference_source_encode"):
+                source_latents = pipe.prepare_style_reference_sources(
+                    references, reference_keys=keys,
+                )
+        elif cfg.conditioning == "identity":
+            say(f"preparing {len(references)} edit reference{plural}")
+            with stage("edit_source_encode"):
+                source_latents = pipe.prepare_edit_sources(
+                    references,
+                    request.width,
+                    request.height,
+                    reference_keys=keys,
+                )
+                if "subject_mask" in request.masks:
+                    subject_boost_mask = pipe.prepare_edit_mask(
+                        request.masks["subject_mask"],
+                        references[-1],
+                        request.width,
+                        request.height,
+                    )
+        return RuntimeSession(
+            pipe,
+            cond,
+            prompt,
+            sample_args={
+                "request": request,
+                "negative": negative_cond,
+                "source_latents": source_latents,
+                "subject_boost_mask": subject_boost_mask,
+            },
+        )

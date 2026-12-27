@@ -52,7 +52,7 @@ import {
   summarizeMetadata,
 } from "../features/lightbox/metadata";
 import { RedrawEditorModal } from "../features/redraw/LazyRedrawEditorModal";
-import { LightboxStage, type LightboxStageHandle } from "./LightboxStage";
+import { LightboxStage, type LightboxStageHandle } from "../features/lightbox/LightboxStage";
 import { ConfirmDialog, MediaPillButton } from "./ui";
 
 export { describeNegativeUse } from "../features/lightbox/metadata";

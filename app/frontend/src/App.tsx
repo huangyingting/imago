@@ -14,7 +14,7 @@ import { HeaderPopover } from "./components/HeaderPopover";
 import { preloadImageDetailDrawer } from "./components/LazyImageDetailDrawer";
 import { preloadRedrawEditorModal } from "./features/redraw/LazyRedrawEditorModal";
 import { NotificationCenter } from "./components/NotificationCenter";
-import { QueuePanel } from "./components/QueuePanel";
+import { QueuePanel } from "./features/queue/QueuePanel";
 import { StatusBar } from "./components/StatusBar";
 import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 import {

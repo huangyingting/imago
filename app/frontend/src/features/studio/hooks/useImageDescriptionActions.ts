@@ -1,5 +1,5 @@
 import type { ClipboardEvent, Dispatch, RefObject, SetStateAction } from "react";
-import type { ImageDescriptionSession } from "../../../components/ImageDescriptionPanel";
+import type { ImageDescriptionSession } from "../components/ImageDescriptionPanel";
 import type { Translate } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";
 import { clipboardImage, imageUploadError } from "../../../lib/imageDescription";

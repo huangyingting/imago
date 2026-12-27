@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 
-import type { ImageDescriptionSession } from "../components/ImageDescriptionPanel";
+import type { ImageDescriptionSession } from "../features/studio/components/ImageDescriptionPanel";
 import { Button, Tooltip } from "../ui";
 import { CreationFeed } from "../features/studio/components/CreationFeed";
 import { StudioCanvasDock } from "../features/studio/components/StudioCanvasDock";

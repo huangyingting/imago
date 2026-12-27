@@ -1,7 +1,7 @@
 import { CircleAlert, Images, LoaderCircle, RefreshCw, X } from "lucide-react";
 import type { KeyboardEvent } from "react";
 
-import { GalleryCard } from "../../../components/GalleryCard";
+import { GalleryCard } from "./GalleryCard";
 import { Button, EmptyState } from "../../../components/ui";
 import type { useGalleryWindow } from "../../../hooks/useGalleryWindow";
 import type { useJustifiedGalleryWindow } from "../../../hooks/useJustifiedGalleryWindow";

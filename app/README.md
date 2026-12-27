@@ -318,8 +318,8 @@ words, UI guidance, and source identity into `options.lora_collections`.
 ```
 
 The format and current public collection audit are documented in
-[LoRA metadata](docs/lora-metadata.md). Detailed Loraholic provenance remains
-in [Loraholic controls](docs/loraholic-controls.md).
+[LoRA metadata](docs/models/lora-metadata.md). Detailed Loraholic provenance remains
+in [Loraholic controls](docs/models/loraholic-controls.md).
 
 ---
 
@@ -332,17 +332,17 @@ in [Loraholic controls](docs/loraholic-controls.md).
 | Model family runtime (loading, rendering, redraw) | `backends/<id>.py` or `backends/<id>/`, with weight code in `models/` |
 | Execution plans and capabilities | `planning.py`, `backends/render_planning.py` |
 | Shared component residency, host parking, and derived caches | `components.py`, `residency.py`, `backends/component_backend.py` |
-| Model and LoRA loading | `loaders.py`, `lora.py`, `backends/krea2_loading.py` |
+| Model and LoRA loading | `loaders.py`, `lora.py`, `backends/krea2/loading.py` |
 | Shared quantized layers and adapters | `quantization.py`, `marlin.py`, `int8.py` |
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
-| Krea 2 sampling and VAE | `backends/krea2_pipeline.py`, `sampling.py`, `models/krea2_{dit,vae}.py` |
-| Krea 2 tap stacking, grounded and weighted conditioning | `backends/krea2_conditioning.py` |
+| Krea 2 sampling and VAE | `backends/krea2/pipeline.py`, `sampling.py`, `models/krea2_{dit,vae}.py` |
+| Krea 2 tap stacking, grounded and weighted conditioning | `backends/krea2/conditioning.py` |
 | Seed variance | `enhancers.py` |
 | Prompt adherence | `models/krea2_dit.py` |
-| Weighted negative-conditioning guidance | `negative_prompt.py`, `backends/krea2_conditioning.py` |
-| Grounded identity editing | `backends/krea2_edit.py`, `backends/krea2_conditioning.py` |
-| Style Reference | `backends/krea2_style_reference.py` |
-| Depth-guided visual translation and structure control | `visual_relay.py`, `backends/krea2_relay.py` |
+| Weighted negative-conditioning guidance | `negative_prompt.py`, `backends/krea2/conditioning.py` |
+| Grounded identity editing | `backends/krea2/edit.py`, `backends/krea2/conditioning.py` |
+| Style Reference | `backends/krea2/style_reference.py` |
+| Depth-guided visual translation and structure control | `visual_relay.py`, `backends/krea2/relay.py` |
 | Resolution and image output | `resolution.py`, `image_output.py` |
 | Optional standalone color transfer | `color_match.py` |
 | Optional model upscale and final blend | `blend.py` |

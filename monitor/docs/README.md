@@ -1,21 +1,26 @@
 # imago-monitor engineering documentation
 
 These documents describe the current Azure VM monitoring and recovery system.
-They are organized by question rather than by source file so a reader can move
-from policy to implementation and operations without reconstructing the state
-machine from code.
+They are organized by category so a reader can move from policy and runtime
+architecture to operational runbooks and deployment guides.
+
+## Architecture & core behavior
 
 | Document | Primary question | Recommended audience |
 | --- | --- | --- |
 | [Design](design.md) | Why is the monitor built this way? | Maintainers, operators, and incident responders |
 | [Architecture](architecture.md) | What are the components and trust boundaries? | Maintainers and platform engineers |
 | [Core flow](core-flow.md) | What happens during each poll cycle? | Maintainers, operators, and reviewers |
-| [Operations](operations.md) | How is the monitor deployed, verified, and recovered? | Operators and platform engineers |
+| [Queue-empty shutdown](queue-empty-shutdown.md) | How does the guest timer stop an idle VM safely after its queue drains? | Maintainers and operators |
+| [Unified management](unified-management.md) | How does one local gateway manage both local and Azure Function monitors? | Operators and platform engineers |
 
-The detailed Azure provisioning procedure remains in
-[Azure Functions deployment](../AZURE_FUNCTION_DEPLOYMENT.md). Multi-user
-interactive authentication is covered by
-[Multi-account device-code setup](../DEVICE_CODE_SETUP.md).
+## Operations & deployment guides
+
+| Document | Primary question | Recommended audience |
+| --- | --- | --- |
+| [Operations](operations.md) | How is the monitor deployed, verified, and recovered? | Operators and platform engineers |
+| [Azure Functions deployment](guides/azure-function-deployment.md) | How is the Azure Functions Flex Consumption deployment provisioned end to end? | Platform engineers and operators |
+| [Multi-account device-code setup](guides/device-code-setup.md) | How is multi-tenant interactive device-code authentication configured? | Operators |
 
 ## Suggested reading order
 
@@ -72,5 +77,3 @@ The code and tests remain authoritative. In particular:
 The documents describe the repository revision that contains them. When prose
 and executable behavior disagree, treat the code and passing tests as the
 contract and update the documentation in the same change.
-
-- [Unified management](unified-management.md): one local interface for local and Azure Function monitor owners.

@@ -2,7 +2,7 @@
 
 This page is the day-two runbook for configuration, deployment verification,
 and incident response. For complete infrastructure creation commands and Bicep
-details, use [Azure Functions deployment](../AZURE_FUNCTION_DEPLOYMENT.md).
+details, use [Azure Functions deployment](guides/azure-function-deployment.md).
 For behavior and action ordering, use [Core flow](core-flow.md).
 
 ## Supported operating modes
@@ -366,7 +366,7 @@ For managed identity, validate role assignments and tenant boundaries. RBAC can
 take several minutes to propagate after deployment.
 
 For interactive multi-account deployments, follow
-[Multi-account device-code setup](../DEVICE_CODE_SETUP.md). Authenticate as the
+[Multi-account device-code setup](guides/device-code-setup.md). Authenticate as the
 same service user that runs the daemon because token caches and authentication
 records are user-scoped.
 

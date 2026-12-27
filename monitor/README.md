@@ -20,8 +20,8 @@ transitions, and operations:
 - [Operations](docs/operations.md): deployment verification, incident
   response, reset procedures, and rollback
 
-Use [Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md) for the complete
-provisioning procedure and [Device-code setup](DEVICE_CODE_SETUP.md) for
+Use [Azure Functions deployment](docs/guides/azure-function-deployment.md) for the complete
+provisioning procedure and [Device-code setup](docs/guides/device-code-setup.md) for
 multi-account interactive authentication.
 
 ## What it does
@@ -189,7 +189,7 @@ state and is not repeated for the same control generation. A stopped but still
 allocated VM is explicitly deallocated; only `PowerState/deallocated` already
 satisfies the request. Resuming with
 `managed` deliberately does not clear recovery lockout or permanent disable.
-See [Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md) for commands and
+See [Azure Functions deployment](docs/guides/azure-function-deployment.md) for commands and
 security guidance.
 
 API `observe` is stricter than configured `observe_only: true`. The latter is
@@ -266,7 +266,7 @@ before enabling the systemd service, since the daemon itself has no
 terminal to prompt on.
 
 For several device-code accounts, follow
-[Multi-account device-code setup](DEVICE_CODE_SETUP.md). It includes a safe
+[Multi-account device-code setup](docs/guides/device-code-setup.md). It includes a safe
 authentication-only command that does not process or change any VM.
 
 Store `client_secret` / `certificate_password` values as environment
@@ -319,7 +319,7 @@ require adapting state storage and execution cadence, so they are not
 drop-in replacements for the current long-running daemon.
 
 For a serverless timer-triggered deployment with Blob-backed state, follow
-[Azure Functions deployment](AZURE_FUNCTION_DEPLOYMENT.md). The template
+[Azure Functions deployment](docs/guides/azure-function-deployment.md). The template
 creates a Flex Consumption Function, its required Storage account and
 containers, governance-compatible private networking, managed-identity RBAC,
 and VM resource-group RBAC. It does not create Log Analytics or Application

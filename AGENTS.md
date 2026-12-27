@@ -6,11 +6,12 @@
 - Layout (all under `app/` except `infra/` and `monitor/`):
   - `backend/imago/` — inference engine, transport-agnostic `ControlPlane` (`services/`), Starlette + Uvicorn ASGI HTTP API (`api/`, `http_api.py`, `:8787`, OpenAPI 3.1 `openapi.json`), MCP server (`:8790/mcp`), and the built Studio (`backend/imago/web/`)
   - `frontend/` — Studio UI (React 19, TypeScript, Vite, TanStack Query + SSE cache bridge, Zustand `workspaceStore`, feature slices under `src/features/`, shared primitives in `src/components/ui/` and `src/styles/primitives/`). `npm run build` writes into `backend/imago/web/`.
-  - `tests/`, `deploy/`, `tools/`
+  - `tests/` (categorized under `api/`, `backends/`, `contracts/`, `imaging/`, `runtime/`, `workflows/`, plus `test_gpu.py`), `deploy/`, `tools/`
   - `training/` — LoKR training automation for model families whose descriptor declares a training profile
-  - `docs/design-system.md` — Studio UI design system: 8-layer Tailwind CSS v4 cascade, Studio-as-template unification, typography scale, shared UI primitives, motion rules, and CI guardrails
-  - `docs/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
-  - `docs/engineering-lessons.md` — how to verify that a change keeps the pixels, find where renders diverge, and the defect patterns and practices from past review passes; read it before a large review or refactor
+  - `docs/` — categorized engineering documentation (`architecture/`, `engineering/`, `models/`, `evaluations/`, `proposals/`):
+    - `docs/engineering/design-system.md` — Studio UI design system: 8-layer Tailwind CSS v4 cascade, Studio-as-template unification, typography scale, shared UI primitives, motion rules, and CI guardrails
+    - `docs/engineering/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
+    - `docs/engineering/engineering-lessons.md` — how to verify that a change keeps the pixels, find where renders diverge, and the defect patterns and practices from past review passes; read it before a large review or refactor
   - `infra/` (repo root) — provisioning and the asset manifest `infra/models.yml`
   - `monitor/` (repo root) — the Azure Function monitor and VM recovery
 - Per-model defaults (steps, sampler, scheduler) are server presets. The UI reads them from `/v1/defaults` and never hardcodes them.
@@ -37,12 +38,12 @@ Run these from the repo root:
 | What | Command |
 |---|---|
 | Backend, CPU-safe | `cd app && .venv/bin/python -m pytest -q --ignore=tests/test_gpu.py` |
-| Fast checks (contracts, naming, fonts) | `cd app && .venv/bin/python -m pytest -q tests/test_backend_contracts.py tests/test_naming.py tests/test_frontend_fonts.py` |
+| Fast checks (contracts, naming, fonts) | `cd app && .venv/bin/python -m pytest -q tests/contracts/test_backend_contracts.py tests/contracts/test_naming.py tests/contracts/test_frontend_fonts.py` |
 | API contract sync (OpenAPI + TS) | `cd app && .venv/bin/python tools/export_openapi.py --check && npm run api:types:check` |
 | Frontend tests and build | `cd app && npm test && npm run build` |
 | Infra contracts (worker provisioning, models manifest, Caddy) | `cd app && .venv/bin/python -m pytest -q ../infra/tests` |
 
-`tests/test_naming.py` checks the backend, tests, docs, deploy, tools and README. It rejects `comfyui`, `usdu`, `negpip` and other legacy terms anywhere in text, comments included, and `comfy` in Python symbol names.
+`tests/contracts/test_naming.py` checks the backend, tests, docs, deploy, tools and README. It rejects `comfyui`, `usdu`, `negpip` and other legacy terms anywhere in text, comments included, and `comfy` in Python symbol names.
 
 ## 3. Installing on a Node
 - `git pull` plus a restart does not update the running release.

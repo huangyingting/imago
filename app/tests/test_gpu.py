@@ -132,7 +132,7 @@ def test_gpu_factored_edit_attention_matches_dense_bias(batch, kvheads, mask_val
 def test_gpu_factored_edit_attention_stays_fused_at_generation_resolution():
     from torch.nn.attention import SDPBackend, sdpa_kernel
 
-    from imago.backends import krea2_edit as edit
+    from imago.backends.krea2 import edit as edit
     from imago.models.krea2_dit import reference_attention
 
     bias = edit._reference_attention_bias(
@@ -352,7 +352,7 @@ def test_convrot_int8_linear_matches_dequantized_weight():
 
 def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
-    from imago.backends import krea2_loading
+    from imago.backends.krea2 import loading as krea2_loading
     from imago.marlin import MarlinFP8Linear
 
     checkpoint = (
@@ -457,7 +457,7 @@ def test_native_fp8_linear_matches_dequantized_reference(width, output_width, wi
 def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
     from imago.marlin import MarlinFP8Linear
     from imago.models.text_encoder import Qwen3VLTextEncoder
-    from imago.backends import krea2_conditioning
+    from imago.backends.krea2 import conditioning as krea2_conditioning
 
     checkpoint = (
         Path(model_root)
@@ -489,7 +489,7 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
 
 def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
-    from imago.backends import krea2_loading
+    from imago.backends.krea2 import loading as krea2_loading
     from imago.int8 import ConvRotInt8Linear
 
     checkpoint = (
@@ -547,7 +547,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
 def test_public_int8_convrot_qwen_encodes(model_root):
     from imago.int8 import ConvRotInt8Linear
     from imago.models.text_encoder import Qwen3VLTextEncoder
-    from imago.backends import krea2_conditioning
+    from imago.backends.krea2 import conditioning as krea2_conditioning
 
     checkpoint = (
         Path(model_root)
@@ -578,7 +578,7 @@ def test_public_int8_convrot_qwen_encodes(model_root):
 
 
 def test_public_int8_convrot_pipeline_runs_end_to_end(model_root):
-    from imago.backends.krea2_pipeline import Krea2Pipeline
+    from imago.backends.krea2.pipeline import Krea2Pipeline
     from model_fixtures import krea2_models
 
     dit = (
