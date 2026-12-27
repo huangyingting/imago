@@ -194,13 +194,14 @@ export function TemplateEditorModal({
           "fanout",
           initialRefMode?.roles ?? [],
           maxSlotItems,
+          t,
         ),
       );
       setVariables([]);
       setShots([
         {
           id: "shot-1",
-          label: "Shot 1",
+          label: t("Shot 1"),
           prompt:
             "Editorial portrait of the person in {{subject}}, soft natural window light, shallow depth of field.",
           enabled: true,
@@ -214,7 +215,7 @@ export function TemplateEditorModal({
       setReferenceStrength("");
       setSeedStrategy("incremental");
     }
-  }, [open, initialTemplate, initialDraft, mode, discoveredModes, maxSlotItems]);
+  }, [open, initialTemplate, initialDraft, mode, discoveredModes, maxSlotItems, t]);
 
   if (!open) {
     return null;
@@ -234,13 +235,14 @@ export function TemplateEditorModal({
           nextExec,
           activeModeSpec?.roles ?? [],
           maxSlotItems,
+          t,
         ),
       );
       if (nextExec === "fanout" && shots.length === 0) {
         setShots([
           {
             id: "shot-1",
-            label: "Shot 1",
+            label: t("Shot 1"),
             prompt:
               "Editorial portrait of the person in {{subject}}, natural light.",
             enabled: true,

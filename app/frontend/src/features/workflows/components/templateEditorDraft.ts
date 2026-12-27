@@ -1,3 +1,4 @@
+import type { Translate } from "../../../i18n";
 import type {
   WorkflowExecutionMode,
   WorkflowTemplateI18n,
@@ -119,6 +120,7 @@ export function defaultSlotsForMode(
   executionMode: WorkflowExecutionMode,
   roles: Array<{ role: string; min: number; max: number; mask: boolean }>,
   maxSlotItems: number,
+  t: Translate = (key) => key,
 ): SlotDraft[] {
   const primaryRole = roles.find((r) => !r.mask)?.role ?? "source";
   const secondaryRole = roles.find((r) => !r.mask && r.role !== primaryRole)?.role ?? "";
@@ -126,7 +128,7 @@ export function defaultSlotsForMode(
     return [
       {
         key: "photos",
-        label: "Photos to process",
+        label: t("Photos to process"),
         role: primaryRole,
         overflow_role: "",
         required: true,
@@ -134,7 +136,7 @@ export function defaultSlotsForMode(
         max_items: maxSlotItems,
         mask: false,
         fallback_text: "the photo",
-        description: "Upload one or more photos; each photo runs as a separate job.",
+        description: t("Upload one or more photos; each photo runs as a separate job."),
       },
     ];
   }
@@ -142,7 +144,7 @@ export function defaultSlotsForMode(
     return [
       {
         key: "refs",
-        label: "Reference images",
+        label: t("Reference images"),
         role: primaryRole,
         overflow_role: secondaryRole,
         required: true,
@@ -154,14 +156,14 @@ export function defaultSlotsForMode(
         )),
         mask: false,
         fallback_text: "the reference image",
-        description: "Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc.",
+        description: t("Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc."),
       },
     ];
   }
   return [
     {
       key: "subject",
-      label: "Subject portrait",
+      label: t("Subject portrait"),
       role: primaryRole,
       overflow_role: "",
       required: true,
@@ -169,7 +171,7 @@ export function defaultSlotsForMode(
       max_items: 1,
       mask: false,
       fallback_text: "the person",
-      description: "Primary reference image reused across every shot.",
+      description: t("Primary reference image reused across every shot."),
     },
   ];
 }

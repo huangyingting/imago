@@ -57,6 +57,12 @@ DEFAULT_QWEN_IMAGE_NEGATIVE_PROMPT = (
     "fused arms, shared limbs between people, floating objects, floating hands, deformed anatomy, "
     "watermark, text overlay, black bars, letterbox"
 )
+DESCRIPTION = (
+    "Broadest artistic range & top Chinese/bilingual typography engine: excels at 2D anime, "
+    "B&W manga with Chinese dialogue, Chinese e-commerce/UI/posters, Song ink, oil painting, "
+    "watercolor, sci-fi concept art, couture, 3D toys, and native RGBA cutouts. Casual candid "
+    "portraits look flatter than Krea 2 or Ideogram 4.6."
+)
 STEPS_HINT = (
     f"Qwen Image 2.1: {DEFAULT_STEPS} steps ER-SDE/beta with 75% tapered CFG 1.6 is the tuned "
     "default; raise to 30 steps for dense native 2K scenes or set CFG 1 for fast stock drafts."
@@ -67,7 +73,7 @@ MODEL_PRESETS = (
         id="fine-cinema-4k",
         label="Fine Cinema · 4K Fast (1.5 MP + SeedVR2)",
         description=(
-            "Recommended default for photorealistic 4K portraits, bilingual text, and "
+            "Recommended default for 4K illustration, bilingual commercial layouts, and "
             "editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with "
             "SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP."
         ),
@@ -101,9 +107,9 @@ MODEL_PRESETS = (
         id="fine-cinema-2k",
         label="Fine Cinema · 2K",
         description=(
-            "Direct ~4 MP native 2K cinema output without 4K upscaling (25-step "
-            "ER-SDE/beta, 75% tapered CFG 1.6). Supports negative prompts, natural skin "
-            "tones, and crisp bilingual text."
+            "Direct ~4 MP native 2K output without 4K upscaling (25-step ER-SDE/beta, "
+            "75% tapered CFG 1.6). Best for dense small Chinese text, manga panels, fine art, "
+            "and crisp bilingual layouts."
         ),
         steps=DEFAULT_STEPS,
         cfg=1.6,
@@ -182,6 +188,11 @@ MODEL_PRESETS = (
 )
 TRANSLATIONS = {
     "zh-CN": {
+        DESCRIPTION: (
+            "题材跨度最广且中文/双语排版最稳的主力：擅长日系动漫、黑白中文漫画、电商主图/"
+            "海报/App UI、宋代青绿山水、古典油画、水彩绘本、科幻原画、高定与 3D 潮玩，"
+            "原生支持透明背景抠图；日常随拍人像光影相对偏平。"
+        ),
         STEPS_HINT: (
             f"Qwen Image 2.1：默认 {DEFAULT_STEPS} 步 ER-SDE/beta 搭配前 75% 渐退 CFG 1.6；"
             "复杂原生 2K 场景可增至 30 步，极速草图可切回无 CFG（CFG 1）。"
@@ -189,7 +200,7 @@ TRANSLATIONS = {
         REMOVE_BACKGROUND_LABEL: "一键去背景",
         MODEL_PRESETS[0].label: "电影精微 · 4K 快速（1.5 MP + SeedVR2）",
         MODEL_PRESETS[0].description: (
-            "推荐默认 4K 写实人像、中英文排版与电影画面方案：25 步 ER-SDE/beta + 前 75% 渐退 "
+            "推荐默认 4K 插画、中英商业排版与电影画面方案：25 步 ER-SDE/beta + 前 75% 渐退 "
             "CFG 1.6（约 1.5 MP）+ SeedVR2 混合 4K 输出。支持负向提示词，比 4 MP 底图快约 3 倍。"
         ),
         MODEL_PRESETS[1].label: "电影精微 · 4K（2 MP + SeedVR2）",
@@ -199,8 +210,8 @@ TRANSLATIONS = {
         ),
         MODEL_PRESETS[2].label: "电影精微 · 原生 2K",
         MODEL_PRESETS[2].description: (
-            "约 4 MP 原生 2K 电影直出（不做 4K 放大）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，"
-            "支持负向提示词、自然肤质与精准中英文文字。"
+            "约 4 MP 原生 2K 直出（不做 4K 放大）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，"
+            "最适合密集小字中文、漫画分镜、精微画作与高清晰双语排版。"
         ),
         MODEL_PRESETS[3].label: "电影精微 · 2K 精修",
         MODEL_PRESETS[3].description: (
@@ -232,6 +243,7 @@ DESCRIPTOR = BackendDescriptor(
     family_label="Qwen Image 2.1",
     vision_language=True,
     display_name="Qwen Image 2.1",
+    description=DESCRIPTION,
     variant="base",
     tasks=frozenset({"text_to_image", "edit", "refine"}),
     features=frozenset({"seed_variance"}),

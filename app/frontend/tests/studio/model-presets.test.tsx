@@ -414,14 +414,20 @@ describe("CreateView model preset control", () => {
   it("auto-selects optimal 4K defaults across all model families and renders dropdown capability explanations", async () => {
     const harness = await mountView(studioOptions(false), "en-US");
     try {
-      // Default Krea 2 model lands on Detail 4K.
+      // Default Krea 2 model lands on Detail 4K and surfaces its capability description.
       expect(harness.container.querySelector("#model-preset")?.textContent).toContain("Detail · 4K");
+      expect(harness.container.querySelector("#model-hint")?.textContent).toContain(
+        "photorealistic specialist",
+      );
 
       // Switching to MOSS SFT auto-selects Fine Cinema 4K (2 MP + SeedVR2) with cinema negative prompt and no LoRAs.
       await openSelect(harness, "model");
       await pickOption(harness, MOSS_MODEL);
       expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
         "Fine Cinema · 4K (2 MP + SeedVR2)",
+      );
+      expect(harness.container.querySelector("#model-hint")?.textContent).toContain(
+        "multi-object spatial/counting",
       );
       await harness.act(() => {
         harness.container
@@ -449,6 +455,9 @@ describe("CreateView model preset control", () => {
       expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
         "Fine Cinema · 4K",
       );
+      expect(harness.container.querySelector("#model-hint")?.textContent).toContain(
+        "structured JSON captions",
+      );
       expect(harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")?.value).toContain(
         "text overlay",
       );
@@ -458,6 +467,9 @@ describe("CreateView model preset control", () => {
       await pickOption(harness, QWEN_MODEL);
       expect(harness.container.querySelector("#model-preset")?.textContent).toContain(
         "Fine Cinema · 4K Fast",
+      );
+      expect(harness.container.querySelector("#model-hint")?.textContent).toContain(
+        "Chinese/bilingual typography",
       );
       expect(harness.container.querySelector<HTMLTextAreaElement>("#negative-prompt")?.value).toContain(
         "merged bodies",

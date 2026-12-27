@@ -69,6 +69,12 @@ CAPABILITIES = (
 )
 
 DEFAULT_STEPS = 16
+DESCRIPTION = (
+    "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, "
+    "food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON "
+    "captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may "
+    "still slip by a character."
+)
 STEPS_HINT = (
     f"Ideogram 4.6 dev: {DEFAULT_STEPS} steps ER-SDE / logit_normal_detail with 75% tapered "
     "CFG 1.35 is the tuned default; lower to 12 steps for faster 4K or CFG 1 for stock drafts."
@@ -198,6 +204,11 @@ MODEL_PRESETS = (
 )
 TRANSLATIONS = {
     "zh-CN": {
+        DESCRIPTION: (
+            "旗舰 2K/4K 全能主力（2K 约 33s）：擅长胶片纪实人像、建筑美食、高端 Logo、"
+            "中英海报、油画/水彩/科幻原画与高定大片。使用原生结构化 JSON 提示词可零延迟"
+            "释放完整光影与题材上限；大号中文精准，极小字号复杂中文偶有单字偏差。"
+        ),
         STEPS_HINT: (
             f"Ideogram 4.6 dev：默认 {DEFAULT_STEPS} 步 ER-SDE / logit_normal_detail 搭配前 75% "
             "渐退 CFG 1.35；提速可降至 12 步，快速草稿可改用无 CFG（CFG 1）。"
@@ -247,6 +258,7 @@ DESCRIPTOR = BackendDescriptor(
     family_label="Ideogram 4.6",
     vision_language=True,
     display_name="Ideogram 4.6 dev",
+    description=DESCRIPTION,
     variant="dev",
     tasks=frozenset({"text_to_image", "edit", "refine"}),
     features=frozenset({"seed_variance"}),

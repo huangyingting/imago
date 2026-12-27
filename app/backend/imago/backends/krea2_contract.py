@@ -205,6 +205,11 @@ VISUAL_RELAY_MODES = {
         clean_latent=True, settings=_DIRECT_PROGRAM,
     ),
 }
+DESCRIPTION = (
+    "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, "
+    "food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese "
+    "text (composite copy downstream)."
+)
 MODEL_PRESETS = (
     ModelPreset(
         id="detail-4k",
@@ -273,6 +278,10 @@ MODEL_PRESETS = (
 )
 TRANSLATIONS = {
     "zh-CN": {
+        DESCRIPTION: (
+            "高速 2K 写实摄影主力（约 10s）：擅长电影人像、建筑室内、美食微距、戏剧光影、"
+            "英文 Logo 与 LoRA 工作流；不适合复杂中文排版（建议出无字底图后叠字）。"
+        ),
         FAST.label: f"快速 · {FAST.steps} 步加速",
         EXPLORE.label: f"探索 · {EXPLORE.steps} 步",
         EXPLORE.id.capitalize(): "探索",
@@ -690,6 +699,7 @@ DESCRIPTOR = BackendDescriptor(
     family="krea2",
     family_label="Krea 2",
     display_name="Krea 2",
+    description=DESCRIPTION,
     tasks=frozenset({
         "text_to_image", "edit", "style_reference", "visual_relay",
         "structure_control", "refine",

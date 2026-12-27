@@ -1198,4 +1198,13 @@ export const ZH_CN: Record<MessageKey, string> = {
   "1 year": "1 年",
   "Restore selected": "恢复",
   "Imago is installing an update. Try again in a minute.": "服务正在安装更新，请稍后重试。",
+  "The service returned an invalid JSON response.": "服务返回了无效的 JSON 响应。",
+  "Request failed with status {status}": "请求失败（状态码 {status}）",
+  "Shot 1": "镜头 1",
+  "Photos to process": "待处理图片",
+  "Upload one or more photos; each photo runs as a separate job.": "上传一张或多张图片，每张图片将作为独立任务运行。",
+  "Reference images": "参考图",
+  "Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc.": "上传共享参考图，并在提示词中用 {{ref1}}、{{ref2}} 等引用。",
+  "Subject portrait": "人物主参考",
+  "Primary reference image reused across every shot.": "所有镜头共用的主参考图。",
 };

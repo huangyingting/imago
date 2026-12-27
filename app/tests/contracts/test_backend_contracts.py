@@ -556,10 +556,13 @@ def test_model_presets_satisfy_backend_contract(backend_id: str):
     from imago.profiles import enhancement_preset_options
 
     descriptor = get_backend(backend_id).descriptor
+    assert descriptor.description.strip(), f"{backend_id} should declare a non-empty description"
+    assert descriptor.as_json()["description"] == descriptor.description
     assert descriptor.model_presets, f"{backend_id} should declare at least one model preset"
     valid_enhancement_ids = {option["id"] for option in enhancement_preset_options()}
     workflows = {option.id: option for option in descriptor.composer.workflows}
     zh_cn = descriptor.translations.get("zh-CN", {})
+    assert descriptor.description in zh_cn, f"{backend_id} description missing zh-CN translation"
     resolution = descriptor.resolution
 
     resolved = _resolve_model_presets(descriptor, None)

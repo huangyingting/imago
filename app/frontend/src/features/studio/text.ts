@@ -70,6 +70,14 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
   "Invalid: 1x required": "无效：必须使用 1× 模型",
   "Image editing": "图像编辑",
   "Text to image": "文生图",
+  "Generate from a prompt with any installed model family, optional cross-family refinement, and 4K finishing.":
+    "使用任意已安装模型家族按提示词文生图，可选跨家族精修与 4K 后期放大。",
+  "Edit or combine reference images (<image1>, <image2>, ...) with natural language instructions.":
+    "用自然语言指令编辑或融合多张参考图（<image1>、<image2> 等）。",
+  "One-click subject extraction with native 4-channel RGBA transparent PNG output.":
+    "一键提取主体，直接输出原生 4 通道 RGBA 透明背景 PNG。",
+  "Guide composition or aesthetics using depth structure control, Visual Relay, or Style Reference.":
+    "通过深度结构控制、视觉中继或风格参考引导画面构图与美学风格。",
   "Apply edit": "开始编辑",
   "Generate guided": "引导生成",
   "Optional instruction": "可选指令",
@@ -88,7 +96,6 @@ const ZH_COMPOSER_TEXT: Record<string, string> = {
     "留空将使用默认去背景指令，或输入自定义要求…",
   "Describe how to edit <image1>, <image2>, e.g. keep the subject in <image1> and change the lighting...":
     "用 <image1>、<image2> 描述修改指令，例如：保留 <image1> 的主体，将光线与场景替换为 <image2>…",
-  "Reference images": "参考图",
   "Reference size": "参考尺寸",
   "Original size": "原始尺寸",
   "Match source": "跟随源图",

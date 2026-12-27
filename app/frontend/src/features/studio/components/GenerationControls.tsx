@@ -106,11 +106,13 @@ export function GenerationControls({
     }))
     : [];
   const effectiveDecodeVae = compatibleDecodeVae(backend, values.decodeVae) || (decodeVaeChoices[0]?.value ?? "");
-  const modelHint = options
-    ? c(modelChoices.length === 1
-      ? "{count} base model is available on this machine."
-      : "{count} base models are available on this machine.", { count: modelChoices.length })
-    : c("Filename or model ID only; paths are not accepted.");
+  const modelHint = backend?.description
+    ? c(backend.description)
+    : options
+      ? c(modelChoices.length === 1
+        ? "{count} base model is available on this machine."
+        : "{count} base models are available on this machine.", { count: modelChoices.length })
+      : c("Filename or model ID only; paths are not accepted.");
   const stepsHint = policy && (policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
     ? c(policy.steps_hints[workflow?.id ?? ""] || policy.steps_hint)
     : fixedWorkflow

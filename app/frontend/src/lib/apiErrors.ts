@@ -59,6 +59,17 @@ export function errorMessage(error: unknown, locale = "en-US"): string {
     if (error.code === "deployment_in_progress") {
       return translate(catalog, "Imago is installing an update. Try again in a minute.");
     }
+    if (error.code === "invalid_response") {
+      return translate(catalog, "The service returned an invalid JSON response.");
+    }
+    if (
+      error.code === "http_error" &&
+      error.message === `Request failed with status ${error.status}`
+    ) {
+      return translate(catalog, "Request failed with status {status}", {
+        status: error.status,
+      });
+    }
     return error.message;
   }
   if (error instanceof Error && error.message) {

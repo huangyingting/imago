@@ -813,6 +813,9 @@ class BackendDescriptor:
     local_finetunes: bool = True
     #: Human name of the model family (shared by its variants).
     family_label: str = ""
+    #: Concise capability summary shown when selecting this model in the Studio
+    #: and APIs (strengths, caveats, and prompting tips).
+    description: str = ""
     #: Optional generation features from :data:`FEATURES` this backend implements.
     features: frozenset[str] = frozenset()
     #: Capability contracts this backend owns; shared finishing contracts are
@@ -1100,6 +1103,7 @@ class BackendDescriptor:
             "family": self.family,
             "family_label": self.family_label or self.display_name,
             "display_name": self.display_name,
+            "description": self.description,
             "variant": self.variant,
             "version": self.version,
             "schema_version": self.schema_version,

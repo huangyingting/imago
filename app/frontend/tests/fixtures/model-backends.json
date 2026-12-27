@@ -40,6 +40,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "logit_normal_detail",
     "default_steps": 16,
+    "description": "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may still slip by a character.",
     "display_name": "Ideogram 4.6 dev",
     "family": "ideogram46",
     "family_label": "Ideogram 4.6",
@@ -480,6 +481,7 @@
         "Fine Cinema · 4K (2K + SeedVR2)": "电影精微 · 4K（2K + SeedVR2）",
         "Fine Cinema · 4K Direct (slow)": "电影精微 · 原生 4K 直出（慢）",
         "Fine Cinema · 4K Fast (12 steps)": "电影精微 · 4K 快速（12 步）",
+        "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may still slip by a character.": "旗舰 2K/4K 全能主力（2K 约 33s）：擅长胶片纪实人像、建筑美食、高端 Logo、中英海报、油画/水彩/科幻原画与高定大片。使用原生结构化 JSON 提示词可零延迟释放完整光影与题材上限；大号中文精准，极小字号复杂中文偶有单字偏差。",
         "Ideogram 4.6 dev: 16 steps ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 is the tuned default; lower to 12 steps for faster 4K or CFG 1 for stock drafts.": "Ideogram 4.6 dev：默认 16 步 ER-SDE / logit_normal_detail 搭配前 75% 渐退 CFG 1.35；提速可降至 12 步，快速草稿可改用无 CFG（CFG 1）。",
         "Magic Prompt · 2K": "Magic Prompt · 2K 智能扩写",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
@@ -536,6 +538,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "logit_normal_detail",
     "default_steps": 16,
+    "description": "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may still slip by a character.",
     "display_name": "Ideogram 4.6 dev",
     "family": "ideogram46",
     "family_label": "Ideogram 4.6",
@@ -976,6 +979,7 @@
         "Fine Cinema · 4K (2K + SeedVR2)": "电影精微 · 4K（2K + SeedVR2）",
         "Fine Cinema · 4K Direct (slow)": "电影精微 · 原生 4K 直出（慢）",
         "Fine Cinema · 4K Fast (12 steps)": "电影精微 · 4K 快速（12 步）",
+        "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may still slip by a character.": "旗舰 2K/4K 全能主力（2K 约 33s）：擅长胶片纪实人像、建筑美食、高端 Logo、中英海报、油画/水彩/科幻原画与高定大片。使用原生结构化 JSON 提示词可零延迟释放完整光影与题材上限；大号中文精准，极小字号复杂中文偶有单字偏差。",
         "Ideogram 4.6 dev: 16 steps ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 is the tuned default; lower to 12 steps for faster 4K or CFG 1 for stock drafts.": "Ideogram 4.6 dev：默认 16 步 ER-SDE / logit_normal_detail 搭配前 75% 渐退 CFG 1.35；提速可降至 12 步，快速草稿可改用无 CFG（CFG 1）。",
         "Magic Prompt · 2K": "Magic Prompt · 2K 智能扩写",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
@@ -1032,6 +1036,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "logit_normal_detail",
     "default_steps": 16,
+    "description": "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may still slip by a character.",
     "display_name": "Ideogram 4.6 dev",
     "family": "ideogram46",
     "family_label": "Ideogram 4.6",
@@ -1472,6 +1477,7 @@
         "Fine Cinema · 4K (2K + SeedVR2)": "电影精微 · 4K（2K + SeedVR2）",
         "Fine Cinema · 4K Direct (slow)": "电影精微 · 原生 4K 直出（慢）",
         "Fine Cinema · 4K Fast (12 steps)": "电影精微 · 4K 快速（12 步）",
+        "Flagship 2K/4K generalist (~33s at 2K): excels at candid film photography, architecture, food, luxury logos, bilingual posters, fine art, and concept art. Native structured JSON captions unlock top lighting and genre fidelity at zero extra cost; tiny Chinese text may still slip by a character.": "旗舰 2K/4K 全能主力（2K 约 33s）：擅长胶片纪实人像、建筑美食、高端 Logo、中英海报、油画/水彩/科幻原画与高定大片。使用原生结构化 JSON 提示词可零延迟释放完整光影与题材上限；大号中文精准，极小字号复杂中文偶有单字偏差。",
         "Ideogram 4.6 dev: 16 steps ER-SDE / logit_normal_detail with 75% tapered CFG 1.35 is the tuned default; lower to 12 steps for faster 4K or CFG 1 for stock drafts.": "Ideogram 4.6 dev：默认 16 步 ER-SDE / logit_normal_detail 搭配前 75% 渐退 CFG 1.35；提速可降至 12 步，快速草稿可改用无 CFG（CFG 1）。",
         "Magic Prompt · 2K": "Magic Prompt · 2K 智能扩写",
         "Native 4K Direct · 16 steps": "原生 4K 直出 · 16 步",
@@ -1589,6 +1595,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 8,
+    "description": "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese text (composite copy downstream).",
     "display_name": "Krea 2",
     "family": "krea2",
     "family_label": "Krea 2",
@@ -2006,6 +2013,7 @@
         "Explore · 8 steps": "探索 · 8 步",
         "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast": "快速",
+        "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese text (composite copy downstream).": "高速 2K 写实摄影主力（约 10s）：擅长电影人像、建筑室内、美食微距、戏剧光影、英文 Logo 与 LoRA 工作流；不适合复杂中文排版（建议出无字底图后叠字）。",
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Fast · 4-step draft": "极速 · 4 步草稿",
         "Fast · 4K (1664px + SeedVR2)": "快速 · 4K（1664px + SeedVR2）",
@@ -2139,6 +2147,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 8,
+    "description": "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese text (composite copy downstream).",
     "display_name": "Krea 2",
     "family": "krea2",
     "family_label": "Krea 2",
@@ -2556,6 +2565,7 @@
         "Explore · 8 steps": "探索 · 8 步",
         "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast": "快速",
+        "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese text (composite copy downstream).": "高速 2K 写实摄影主力（约 10s）：擅长电影人像、建筑室内、美食微距、戏剧光影、英文 Logo 与 LoRA 工作流；不适合复杂中文排版（建议出无字底图后叠字）。",
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Fast · 4-step draft": "极速 · 4 步草稿",
         "Fast · 4K (1664px + SeedVR2)": "快速 · 4K（1664px + SeedVR2）",
@@ -2689,6 +2699,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 8,
+    "description": "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese text (composite copy downstream).",
     "display_name": "Krea 2",
     "family": "krea2",
     "family_label": "Krea 2",
@@ -3106,6 +3117,7 @@
         "Explore · 8 steps": "探索 · 8 步",
         "Explore · 8-step diverse": "探索 · 8 步多样化",
         "Fast": "快速",
+        "Fast 2K photorealistic specialist (~10s): excels at cinematic portraits, architecture, food macro, dramatic lighting, English logos, and LoRA workflows. Avoid complex Chinese text (composite copy downstream).": "高速 2K 写实摄影主力（约 10s）：擅长电影人像、建筑室内、美食微距、戏剧光影、英文 Logo 与 LoRA 工作流；不适合复杂中文排版（建议出无字底图后叠字）。",
         "Fast · 4-step distilled": "快速 · 4 步加速",
         "Fast · 4-step draft": "极速 · 4 步草稿",
         "Fast · 4K (1664px + SeedVR2)": "快速 · 4K（1664px + SeedVR2）",
@@ -3206,6 +3218,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
+    "description": "Fast 2 MP all-rounder (~12s): excels at food macro, interior architecture, 3D vinyl toys, exact multi-object spatial/counting layouts, and zero-error Chinese e-commerce or App UI. Photorealistic finetunes may add realistic shading to strict monochrome 2D styles.",
     "display_name": "MOSS-Image SFT",
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -3675,6 +3688,7 @@
         "Balanced · 2 MP": "均衡 · 2 MP 底图",
         "Classic 2 MP native baseline without 4K upscaling: 25-step ER-SDE/beta (CFG 3.0) with core anatomy protection. Great for fast 2 MP review or pairing with custom LoRAs.": "经典 2 MP 原生底图（不做 4K 放大）：25 步 ER-SDE/beta（CFG 3.0）搭配基础肢体防护，适合快速 2 MP 预览或自由叠加自选 LoRA。",
         "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
+        "Fast 2 MP all-rounder (~12s): excels at food macro, interior architecture, 3D vinyl toys, exact multi-object spatial/counting layouts, and zero-error Chinese e-commerce or App UI. Photorealistic finetunes may add realistic shading to strict monochrome 2D styles.": "高速 2 MP 全能主力（约 12s）：擅长美食微距、室内建筑、3D 潮玩、严格多主体空间计数以及零错字中英电商与 App UI；写实微调权重在纯黑白漫画或淡彩绘本中可能带入写实光影。",
         "Fast Draft · 12-step DMD": "快速草稿 · 12 步 DMD",
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
         "Fast · 4K (12-step DMD + SeedVR2)": "极速 · 4K（12 步 DMD + SeedVR2）",
@@ -3770,6 +3784,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
+    "description": "Fast 2 MP all-rounder (~12s): excels at food macro, interior architecture, 3D vinyl toys, exact multi-object spatial/counting layouts, and zero-error Chinese e-commerce or App UI. Photorealistic finetunes may add realistic shading to strict monochrome 2D styles.",
     "display_name": "MOSS-Image SFT",
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -4239,6 +4254,7 @@
         "Balanced · 2 MP": "均衡 · 2 MP 底图",
         "Classic 2 MP native baseline without 4K upscaling: 25-step ER-SDE/beta (CFG 3.0) with core anatomy protection. Great for fast 2 MP review or pairing with custom LoRAs.": "经典 2 MP 原生底图（不做 4K 放大）：25 步 ER-SDE/beta（CFG 3.0）搭配基础肢体防护，适合快速 2 MP 预览或自由叠加自选 LoRA。",
         "Fast 12-step DMD: attaches built-in DMD LoRA at 0.50 with CFG 3, ER-SDE, simple schedule (~4.5s base). Raise steps to 16-20 when pairing with character LoRAs.": "快速 12 步 DMD：自动启用内置 DMD LoRA（0.50），CFG 3，ER-SDE，simple 调度（底图约 4.5s）；搭配人物 LoRA 时可调高至 16-20 步。",
+        "Fast 2 MP all-rounder (~12s): excels at food macro, interior architecture, 3D vinyl toys, exact multi-object spatial/counting layouts, and zero-error Chinese e-commerce or App UI. Photorealistic finetunes may add realistic shading to strict monochrome 2D styles.": "高速 2 MP 全能主力（约 12s）：擅长美食微距、室内建筑、3D 潮玩、严格多主体空间计数以及零错字中英电商与 App UI；写实微调权重在纯黑白漫画或淡彩绘本中可能带入写实光影。",
         "Fast Draft · 12-step DMD": "快速草稿 · 12 步 DMD",
         "Fast · 12-step DMD": "快速 · 12 步 DMD",
         "Fast · 4K (12-step DMD + SeedVR2)": "极速 · 4K（12 步 DMD + SeedVR2）",
@@ -4303,6 +4319,7 @@
     "default_sampler": "euler",
     "default_scheduler": "moss",
     "default_steps": 8,
+    "description": "Ultra-fast 8-step CFG-free MOSS distillation at 2 MP: lowest-latency MOSS path for rapid layout, pose, and prompt drafting without negative prompts.",
     "display_name": "MOSS-Image SFT (8-step DMD)",
     "family": "moss_image",
     "family_label": "MOSS-Image",
@@ -4587,7 +4604,8 @@
         "Fast · 2 MP base": "极速 · 2 MP 底图",
         "Fixed 8-step CFG-free DMD distillation at 2 MP without upscaling. Lowest-latency MOSS output for instant layout and prompt drafts.": "固定 8 步无 CFG DMD 蒸馏 2 MP 直出（无后期放大），MOSS 系列最低延迟，适合即时构图与提示词草稿。",
         "MOSS DMD: 8 steps, no CFG, Euler, shift 5.": "MOSS DMD：8 步，无 CFG，Euler，偏移 5。",
-        "Recommended default for ultra-fast MOSS 4K: fixed 8-step CFG-free DMD distillation at 2 MP paired with SeedVR2 + Blend 4K upscaling.": "推荐默认极速 MOSS 4K 方案：固定 8 步无 CFG DMD 蒸馏（2 MP 底图）搭配 SeedVR2 混合 4K 放大，兼顾高分辨率与极致速度。"
+        "Recommended default for ultra-fast MOSS 4K: fixed 8-step CFG-free DMD distillation at 2 MP paired with SeedVR2 + Blend 4K upscaling.": "推荐默认极速 MOSS 4K 方案：固定 8 步无 CFG DMD 蒸馏（2 MP 底图）搭配 SeedVR2 混合 4K 放大，兼顾高分辨率与极致速度。",
+        "Ultra-fast 8-step CFG-free MOSS distillation at 2 MP: lowest-latency MOSS path for rapid layout, pose, and prompt drafting without negative prompts.": "超高速 8 步无 CFG MOSS 蒸馏版（2 MP）：MOSS 系列最低延迟方案，适合快速验证构图、姿势与提示词草稿（不支持负向提示词）。"
       }
     },
     "variant": "dmd",
@@ -4638,6 +4656,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
+    "description": "Broadest artistic range & top Chinese/bilingual typography engine: excels at 2D anime, B&W manga with Chinese dialogue, Chinese e-commerce/UI/posters, Song ink, oil painting, watercolor, sci-fi concept art, couture, 3D toys, and native RGBA cutouts. Casual candid portraits look flatter than Krea 2 or Ideogram 4.6.",
     "display_name": "Qwen Image 2.1",
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
@@ -4668,7 +4687,7 @@
     "model_presets": [
       {
         "cfg": 1.6,
-        "description": "Recommended default for photorealistic 4K portraits, bilingual text, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.",
+        "description": "Recommended default for 4K illustration, bilingual commercial layouts, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.",
         "enhancement_preset": "seedvr2-blend",
         "id": "fine-cinema-4k",
         "label": "Fine Cinema · 4K Fast (1.5 MP + SeedVR2)",
@@ -4796,7 +4815,7 @@
       },
       {
         "cfg": 1.6,
-        "description": "Direct ~4 MP native 2K cinema output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Supports negative prompts, natural skin tones, and crisp bilingual text.",
+        "description": "Direct ~4 MP native 2K output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Best for dense small Chinese text, manga panels, fine art, and crisp bilingual layouts.",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-2k",
         "label": "Fine Cinema · 2K",
@@ -5452,7 +5471,8 @@
     "translations": {
       "zh-CN": {
         "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
-        "Direct ~4 MP native 2K cinema output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Supports negative prompts, natural skin tones, and crisp bilingual text.": "约 4 MP 原生 2K 电影直出（不做 4K 放大）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，支持负向提示词、自然肤质与精准中英文文字。",
+        "Broadest artistic range & top Chinese/bilingual typography engine: excels at 2D anime, B&W manga with Chinese dialogue, Chinese e-commerce/UI/posters, Song ink, oil painting, watercolor, sci-fi concept art, couture, 3D toys, and native RGBA cutouts. Casual candid portraits look flatter than Krea 2 or Ideogram 4.6.": "题材跨度最广且中文/双语排版最稳的主力：擅长日系动漫、黑白中文漫画、电商主图/海报/App UI、宋代青绿山水、古典油画、水彩绘本、科幻原画、高定与 3D 潮玩，原生支持透明背景抠图；日常随拍人像光影相对偏平。",
+        "Direct ~4 MP native 2K output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Best for dense small Chinese text, manga panels, fine art, and crisp bilingual layouts.": "约 4 MP 原生 2K 直出（不做 4K 放大）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，最适合密集小字中文、漫画分镜、精微画作与高清晰双语排版。",
         "Fast ~1.5 MP native cinema canvas without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Keeps negative-prompt control while iterating quickly on framing and style.": "约 1.5 MP 电影快渲画布（不做 4K 放大，25 步 ER-SDE/beta + 渐退 CFG 1.6）。保留负向提示词与电影质感，适合快速试构图与风格。",
         "Fastest CFG-free 1 MP sketch canvas (25-step Euler/simple, no negative prompt or upscaler). Ideal for rapid layout checks and prompt iteration.": "最快的无 CFG 1 MP 轻量草图（25 步 Euler/simple，无负向引导与放大）。适合极速构图探索与提示词试错。",
         "Fine Cinema · 1.5 MP fast": "电影精微 · 1.5 MP 快速",
@@ -5465,7 +5485,7 @@
         "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
         "Official CFG-free 2K native baseline (25-step Euler/simple, ~4 MP, no negative prompt). Fast single-pass ~4 MP output when negative guidance is not needed.": "官方无 CFG 原生 2K 基线（25 步 Euler/simple，约 4 MP，不启用负向提示词）。无需负向排除时的高速单次 2K 直出。",
         "Qwen Image 2.1: 25 steps ER-SDE/beta with 75% tapered CFG 1.6 is the tuned default; raise to 30 steps for dense native 2K scenes or set CFG 1 for fast stock drafts.": "Qwen Image 2.1：默认 25 步 ER-SDE/beta 搭配前 75% 渐退 CFG 1.6；复杂原生 2K 场景可增至 30 步，极速草图可切回无 CFG（CFG 1）。",
-        "Recommended default for photorealistic 4K portraits, bilingual text, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.": "推荐默认 4K 写实人像、中英文排版与电影画面方案：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）+ SeedVR2 混合 4K 输出。支持负向提示词，比 4 MP 底图快约 3 倍。",
+        "Recommended default for 4K illustration, bilingual commercial layouts, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.": "推荐默认 4K 插画、中英商业排版与电影画面方案：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）+ SeedVR2 混合 4K 输出。支持负向提示词，比 4 MP 底图快约 3 倍。",
         "Remove background": "一键去背景"
       }
     },
@@ -5517,6 +5537,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 25,
+    "description": "Broadest artistic range & top Chinese/bilingual typography engine: excels at 2D anime, B&W manga with Chinese dialogue, Chinese e-commerce/UI/posters, Song ink, oil painting, watercolor, sci-fi concept art, couture, 3D toys, and native RGBA cutouts. Casual candid portraits look flatter than Krea 2 or Ideogram 4.6.",
     "display_name": "Qwen Image 2.1",
     "family": "qwen_image",
     "family_label": "Qwen Image 2.1",
@@ -5547,7 +5568,7 @@
     "model_presets": [
       {
         "cfg": 1.6,
-        "description": "Recommended default for photorealistic 4K portraits, bilingual text, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.",
+        "description": "Recommended default for 4K illustration, bilingual commercial layouts, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.",
         "enhancement_preset": "seedvr2-blend",
         "id": "fine-cinema-4k",
         "label": "Fine Cinema · 4K Fast (1.5 MP + SeedVR2)",
@@ -5675,7 +5696,7 @@
       },
       {
         "cfg": 1.6,
-        "description": "Direct ~4 MP native 2K cinema output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Supports negative prompts, natural skin tones, and crisp bilingual text.",
+        "description": "Direct ~4 MP native 2K output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Best for dense small Chinese text, manga panels, fine art, and crisp bilingual layouts.",
         "enhancement_preset": "base-only",
         "id": "fine-cinema-2k",
         "label": "Fine Cinema · 2K",
@@ -6331,7 +6352,8 @@
     "translations": {
       "zh-CN": {
         "Balanced · 1 MP fast": "轻量 · 1 MP 快速",
-        "Direct ~4 MP native 2K cinema output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Supports negative prompts, natural skin tones, and crisp bilingual text.": "约 4 MP 原生 2K 电影直出（不做 4K 放大）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，支持负向提示词、自然肤质与精准中英文文字。",
+        "Broadest artistic range & top Chinese/bilingual typography engine: excels at 2D anime, B&W manga with Chinese dialogue, Chinese e-commerce/UI/posters, Song ink, oil painting, watercolor, sci-fi concept art, couture, 3D toys, and native RGBA cutouts. Casual candid portraits look flatter than Krea 2 or Ideogram 4.6.": "题材跨度最广且中文/双语排版最稳的主力：擅长日系动漫、黑白中文漫画、电商主图/海报/App UI、宋代青绿山水、古典油画、水彩绘本、科幻原画、高定与 3D 潮玩，原生支持透明背景抠图；日常随拍人像光影相对偏平。",
+        "Direct ~4 MP native 2K output without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Best for dense small Chinese text, manga panels, fine art, and crisp bilingual layouts.": "约 4 MP 原生 2K 直出（不做 4K 放大）：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6，最适合密集小字中文、漫画分镜、精微画作与高清晰双语排版。",
         "Fast ~1.5 MP native cinema canvas without 4K upscaling (25-step ER-SDE/beta, 75% tapered CFG 1.6). Keeps negative-prompt control while iterating quickly on framing and style.": "约 1.5 MP 电影快渲画布（不做 4K 放大，25 步 ER-SDE/beta + 渐退 CFG 1.6）。保留负向提示词与电影质感，适合快速试构图与风格。",
         "Fastest CFG-free 1 MP sketch canvas (25-step Euler/simple, no negative prompt or upscaler). Ideal for rapid layout checks and prompt iteration.": "最快的无 CFG 1 MP 轻量草图（25 步 Euler/simple，无负向引导与放大）。适合极速构图探索与提示词试错。",
         "Fine Cinema · 1.5 MP fast": "电影精微 · 1.5 MP 快速",
@@ -6344,7 +6366,7 @@
         "Native 2K · ~4 MP": "原生 2K · 约 4 MP",
         "Official CFG-free 2K native baseline (25-step Euler/simple, ~4 MP, no negative prompt). Fast single-pass ~4 MP output when negative guidance is not needed.": "官方无 CFG 原生 2K 基线（25 步 Euler/simple，约 4 MP，不启用负向提示词）。无需负向排除时的高速单次 2K 直出。",
         "Qwen Image 2.1: 25 steps ER-SDE/beta with 75% tapered CFG 1.6 is the tuned default; raise to 30 steps for dense native 2K scenes or set CFG 1 for fast stock drafts.": "Qwen Image 2.1：默认 25 步 ER-SDE/beta 搭配前 75% 渐退 CFG 1.6；复杂原生 2K 场景可增至 30 步，极速草图可切回无 CFG（CFG 1）。",
-        "Recommended default for photorealistic 4K portraits, bilingual text, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.": "推荐默认 4K 写实人像、中英文排版与电影画面方案：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）+ SeedVR2 混合 4K 输出。支持负向提示词，比 4 MP 底图快约 3 倍。",
+        "Recommended default for 4K illustration, bilingual commercial layouts, and editorial scenes: 25-step ER-SDE/beta + 75% tapered CFG 1.6 (~1.5 MP) with SeedVR2 + Blend 4K. Supports negative prompts; ~3× faster than 4 MP.": "推荐默认 4K 插画、中英商业排版与电影画面方案：25 步 ER-SDE/beta + 前 75% 渐退 CFG 1.6（约 1.5 MP）+ SeedVR2 混合 4K 输出。支持负向提示词，比 4 MP 底图快约 3 倍。",
         "Remove background": "一键去背景"
       }
     },
@@ -6393,6 +6415,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 12,
+    "description": "Ultra-fast ideation & layout engine (~5s at 1536): surprisingly accurate on short Chinese/English commercial copy, clean full-body anatomy, and rapid architectural or watercolor drafts. Not recommended for exact multi-object counting or dense fine art.",
     "display_name": "Z-Image Turbo",
     "family": "z_image",
     "family_label": "Z-Image Turbo",
@@ -7108,6 +7131,7 @@
         "Official 9-step Euler/simple at Z-Image's ~2.25 MP upper native tier without upscaling. Fastest way to inspect full native resolution.": "官方 9 步 Euler/simple 在约 2.25 MP 高阶原生分辨率直接生成（无放大），最快预览原生满画幅效果。",
         "Official 9-step Euler/simple ~2.25 MP base paired with SeedVR2 + Blend 4K finishing. Fast stock 4K path when minimal sampling time matters most.": "官方 9 步 Euler/simple 约 2.25 MP 底图搭配 SeedVR2 混合 4K 输出，适合优先追求原版 9 步极速 4K 渲染。",
         "Recommended default for ultra-fast photorealistic 4K: 12-step ER-SDE/beta (CFG-free) at the 1536 native tier (~2.25 MP) + SeedVR2 + Blend 4K finishing. Natural skin pores and fabric detail in under 10s on H100.": "推荐默认极速 4K 电影写实方案：12 步 ER-SDE/beta（无 CFG，1536 级约 2.25 MP）+ SeedVR2 混合 4K 输出。皮肤毛孔与织物纹理自然，H100 不足 10 秒即可出 4K。",
+        "Ultra-fast ideation & layout engine (~5s at 1536): surprisingly accurate on short Chinese/English commercial copy, clean full-body anatomy, and rapid architectural or watercolor drafts. Not recommended for exact multi-object counting or dense fine art.": "极速创意发散与版式草图主力（1536 级约 5s）：短中英文商业文案准确率出色，人物比例自然，适合高频出图与前期试稿；不适合严格多主体计数或复杂精微画作。",
         "Z-Image Turbo: 12 steps ER-SDE/beta (CFG 1) is the tuned default for crisp skin and fabric detail; use 9 steps Euler/simple for stock drafts or CFG 1.35 (50% tapered) for negative prompts.": "Z-Image Turbo：默认 12 步 ER-SDE/beta（无 CFG）兼顾皮肤与织物细节；极速草图可用 9 步 Euler/simple，需负向排除时开启前 50% 渐退 CFG 1.35。"
       }
     },
@@ -7156,6 +7180,7 @@
     "default_sampler": "er_sde",
     "default_scheduler": "beta",
     "default_steps": 12,
+    "description": "Ultra-fast ideation & layout engine (~5s at 1536): surprisingly accurate on short Chinese/English commercial copy, clean full-body anatomy, and rapid architectural or watercolor drafts. Not recommended for exact multi-object counting or dense fine art.",
     "display_name": "Z-Image Turbo",
     "family": "z_image",
     "family_label": "Z-Image Turbo",
@@ -7871,6 +7896,7 @@
         "Official 9-step Euler/simple at Z-Image's ~2.25 MP upper native tier without upscaling. Fastest way to inspect full native resolution.": "官方 9 步 Euler/simple 在约 2.25 MP 高阶原生分辨率直接生成（无放大），最快预览原生满画幅效果。",
         "Official 9-step Euler/simple ~2.25 MP base paired with SeedVR2 + Blend 4K finishing. Fast stock 4K path when minimal sampling time matters most.": "官方 9 步 Euler/simple 约 2.25 MP 底图搭配 SeedVR2 混合 4K 输出，适合优先追求原版 9 步极速 4K 渲染。",
         "Recommended default for ultra-fast photorealistic 4K: 12-step ER-SDE/beta (CFG-free) at the 1536 native tier (~2.25 MP) + SeedVR2 + Blend 4K finishing. Natural skin pores and fabric detail in under 10s on H100.": "推荐默认极速 4K 电影写实方案：12 步 ER-SDE/beta（无 CFG，1536 级约 2.25 MP）+ SeedVR2 混合 4K 输出。皮肤毛孔与织物纹理自然，H100 不足 10 秒即可出 4K。",
+        "Ultra-fast ideation & layout engine (~5s at 1536): surprisingly accurate on short Chinese/English commercial copy, clean full-body anatomy, and rapid architectural or watercolor drafts. Not recommended for exact multi-object counting or dense fine art.": "极速创意发散与版式草图主力（1536 级约 5s）：短中英文商业文案准确率出色，人物比例自然，适合高频出图与前期试稿；不适合严格多主体计数或复杂精微画作。",
         "Z-Image Turbo: 12 steps ER-SDE/beta (CFG 1) is the tuned default for crisp skin and fabric detail; use 9 steps Euler/simple for stock drafts or CFG 1.35 (50% tapered) for negative prompts.": "Z-Image Turbo：默认 12 步 ER-SDE/beta（无 CFG）兼顾皮肤与织物细节；极速草图可用 9 步 Euler/simple，需负向排除时开启前 50% 渐退 CFG 1.35。"
       }
     },

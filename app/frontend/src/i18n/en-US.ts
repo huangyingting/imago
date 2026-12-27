@@ -1235,6 +1235,15 @@ export const EN_US = {
   "1 year": "1 year",
   "Restore selected": "Restore",
   "Imago is installing an update. Try again in a minute.": "Imago is installing an update. Try again in a minute.",
+  "The service returned an invalid JSON response.": "The service returned an invalid JSON response.",
+  "Request failed with status {status}": "Request failed with status {status}",
+  "Shot 1": "Shot 1",
+  "Photos to process": "Photos to process",
+  "Upload one or more photos; each photo runs as a separate job.": "Upload one or more photos; each photo runs as a separate job.",
+  "Reference images": "Reference images",
+  "Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc.": "Upload shared reference photos and cite them as {{ref1}}, {{ref2}}, etc.",
+  "Subject portrait": "Subject portrait",
+  "Primary reference image reused across every shot.": "Primary reference image reused across every shot.",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;

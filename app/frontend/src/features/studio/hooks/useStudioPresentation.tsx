@@ -210,14 +210,16 @@ export function useStudioPresentation({
     [dockModelChoices, options],
   );
   const dockShowFraming = !(values.editMode && values.editUseSourceSize);
-  const coreModelHint = options
-    ? c(
-        dockModelChoices.length === 1
-          ? "{count} base model is available on this machine."
-          : "{count} base models are available on this machine.",
-        { count: dockModelChoices.length },
-      )
-    : c("Filename or model ID only; paths are not accepted.");
+  const coreModelHint = selectedBackend?.description
+    ? c(selectedBackend.description)
+    : options
+      ? c(
+          dockModelChoices.length === 1
+            ? "{count} base model is available on this machine."
+            : "{count} base models are available on this machine.",
+          { count: dockModelChoices.length },
+        )
+      : c("Filename or model ID only; paths are not accepted.");
   const coreModelPresets = selectedBackend?.model_presets ?? [];
   const coreModelPresetHint = matchedModelPreset
     ? matchedModelPreset.missing_loras?.length

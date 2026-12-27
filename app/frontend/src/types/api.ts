@@ -462,6 +462,8 @@ export interface ModelBackend {
   decode_vae_labels: Record<string, string>;
   variant: string;
   display_name: string;
+  /** Concise capability summary (strengths, caveats, prompting tips). */
+  description?: string;
   tasks: string[];
   /** Optional generation features the backend implements (loras, decode_vae, ...). */
   features: string[];

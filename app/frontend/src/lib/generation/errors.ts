@@ -101,6 +101,24 @@ const ZH_GENERATION_ERRORS: Record<string, string> = {
     "保存可复用设置前，请设置引导强度。",
   "Set guidance steps before saving reusable settings.":
     "保存可复用设置前，请设置引导步数。",
+  "Choose a workflow the selected model offers.":
+    "请选择所选模型支持的工作流。",
+  "Choose a supported restoration mode.":
+    "请选择支持的修复模式。",
+  "This model does not offer structure control.":
+    "所选模型不支持结构控制。",
+  "This model does not offer Style Reference.":
+    "所选模型不支持风格参考。",
+  "This model does not support this edit mode.":
+    "所选模型不支持此编辑模式。",
+  "Upload a source image before editing.":
+    "开始编辑前请先上传源图。",
+  "This edit mode requires a mask.":
+    "此编辑模式需要提供蒙版。",
+  "Image editing cannot be combined with other reference modes.":
+    "图像编辑不能与其他参考模式同时使用。",
+  "LoRA trigger_disabled must be a boolean.":
+    "LoRA 触发词开关必须是布尔值。",
 };
 
 const ZH_GENERATION_LABELS: Record<string, string> = {
@@ -113,6 +131,7 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   "Tiled redraw sampler": "分块重绘采样器",
   "Tiled redraw scheduler": "分块重绘调度器",
   "Tiled redraw denoise": "分块重绘降噪强度",
+  "Tiled redraw CFG": "分块重绘 CFG",
   "Tiled redraw traversal": "分块重绘遍历方式",
   "Tiled redraw seed": "分块重绘种子",
   "ColorMatch method": "ColorMatch 方法",
@@ -126,12 +145,16 @@ const ZH_GENERATION_LABELS: Record<string, string> = {
   "Blend refiner": "混合精修模型",
   "Blend strength": "混合强度",
   "Blend mode": "混合模式",
+  "Direct upscaler": "直接放大模型",
+  "Model upscale target": "模型放大目标尺寸",
   "Pipeline preset revision": "流程预设版本",
   CFG: "CFG",
   "Negative guidance strength": "负向引导强度",
   "Negative guidance steps": "负向引导步数",
   "Prompt adherence": "提示词遵循强度",
   "Restoration strength": "修复强度",
+  "Final cleanup strength": "最终清理强度",
+  "Edit strength": "编辑强度",
   "DLSS 5 intensity": "DLSS 5 强度",
   "DLSS 5 position": "DLSS 5 处理顺序",
   "Output format": "输出格式",
@@ -178,6 +201,18 @@ const ZH_BOUNDED_ERRORS: Array<[RegExp, (...values: string[]) => string]> = [
     `${model} 的画布不能超过 ${pixels} 像素。`],
   [/^(.+) aspect ratio must be at most (.+)\.$/, (model, ratio) =>
     `${model} 的宽高比不能超过 ${ratio}。`],
+  [/^(.+) does not support this feature\.$/, (model) =>
+    `${model} 不支持此功能。`],
+  [/^(.+) does not support a separate decode VAE\.$/, (model) =>
+    `${model} 不支持独立解码 VAE。`],
+  [/^(.+) does not support this decode VAE\.$/, (model) =>
+    `${model} 不支持此解码 VAE。`],
+  [/^(.+) requires CFG 1\.$/, (model) =>
+    `${model} 要求 CFG 为 1。`],
+  [/^(.+) contains a duplicate prompt trigger\.$/, (name) =>
+    `${name} 包含重复的提示词触发短语。`],
+  [/^This model supports at most (.+) edit reference image\(s\)\.$/, (max) =>
+    `所选模型最多支持 ${max} 张编辑参考图。`],
 ];
 
 function localizeGenerationError(message: string, locale: Locale): string {

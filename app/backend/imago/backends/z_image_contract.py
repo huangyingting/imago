@@ -53,6 +53,11 @@ CAPABILITIES = (
 DEFAULT_STEPS = 12
 STOCK_STEPS = 9
 SIZE_PRESETS = SizePresets(megapixels=2.25, multiple=16)
+DESCRIPTION = (
+    "Ultra-fast ideation & layout engine (~5s at 1536): surprisingly accurate on short "
+    "Chinese/English commercial copy, clean full-body anatomy, and rapid architectural or "
+    "watercolor drafts. Not recommended for exact multi-object counting or dense fine art."
+)
 STEPS_HINT = (
     f"Z-Image Turbo: {DEFAULT_STEPS} steps ER-SDE/beta (CFG 1) is the tuned default for crisp "
     f"skin and fabric detail; use {STOCK_STEPS} steps Euler/simple for stock drafts or CFG 1.35 "
@@ -192,6 +197,10 @@ MODEL_PRESETS = (
 )
 TRANSLATIONS = {
     "zh-CN": {
+        DESCRIPTION: (
+            "极速创意发散与版式草图主力（1536 级约 5s）：短中英文商业文案准确率出色，"
+            "人物比例自然，适合高频出图与前期试稿；不适合严格多主体计数或复杂精微画作。"
+        ),
         STEPS_HINT: (
             f"Z-Image Turbo：默认 {DEFAULT_STEPS} 步 ER-SDE/beta（无 CFG）兼顾皮肤与织物细节；"
             f"极速草图可用 {STOCK_STEPS} 步 Euler/simple，需负向排除时开启前 50% 渐退 CFG 1.35。"
@@ -249,6 +258,7 @@ DESCRIPTOR = BackendDescriptor(
     family="z_image",
     family_label="Z-Image Turbo",
     display_name="Z-Image Turbo",
+    description=DESCRIPTION,
     variant="turbo",
     tasks=frozenset({"text_to_image", "refine"}),
     features=frozenset({"seed_variance"}),

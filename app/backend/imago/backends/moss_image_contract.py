@@ -255,8 +255,21 @@ DMD_MODEL_PRESETS = (
     ),
 )
 
+DESCRIPTION = (
+    "Fast 2 MP all-rounder (~12s): excels at food macro, interior architecture, 3D vinyl toys, "
+    "exact multi-object spatial/counting layouts, and zero-error Chinese e-commerce or App UI. "
+    "Photorealistic finetunes may add realistic shading to strict monochrome 2D styles."
+)
+DMD_DESCRIPTION = (
+    "Ultra-fast 8-step CFG-free MOSS distillation at 2 MP: lowest-latency MOSS path for rapid "
+    "layout, pose, and prompt drafting without negative prompts."
+)
 TRANSLATIONS = {
     "zh-CN": {
+        DESCRIPTION: (
+            "高速 2 MP 全能主力（约 12s）：擅长美食微距、室内建筑、3D 潮玩、严格多主体空间计数"
+            "以及零错字中英电商与 App UI；写实微调权重在纯黑白漫画或淡彩绘本中可能带入写实光影。"
+        ),
         STANDARD_LABEL: f"标准（{STANDARD.steps} 步推荐）",
         FAST_LABEL: f"快速 · {FAST.steps} 步 DMD",
         WORKFLOW_LABEL: "MOSS 工作流",
@@ -308,6 +321,10 @@ TRANSLATIONS = {
 }
 DMD_TRANSLATIONS = {
     "zh-CN": {
+        DMD_DESCRIPTION: (
+            "超高速 8 步无 CFG MOSS 蒸馏版（2 MP）：MOSS 系列最低延迟方案，适合快速验证构图、"
+            "姿势与提示词草稿（不支持负向提示词）。"
+        ),
         DMD_STEPS_HINT: f"MOSS DMD：{DMD_STEPS} 步，无 CFG，Euler，偏移 {SHIFT:g}。",
         DMD_MODEL_PRESETS[0].label: "极速 + 4K（SeedVR2 + 混合）",
         DMD_MODEL_PRESETS[0].description: (
@@ -348,6 +365,7 @@ DESCRIPTOR = BackendDescriptor(
     family="moss_image",
     family_label="MOSS-Image",
     display_name="MOSS-Image SFT",
+    description=DESCRIPTION,
     variant="sft",
     tasks=frozenset({"text_to_image", "refine"}),
     features=frozenset({"loras", "decode_vae", "seed_variance"}),
@@ -417,6 +435,7 @@ DMD_DESCRIPTOR = replace(
     DESCRIPTOR,
     backend_id="moss_image_dmd",
     display_name="MOSS-Image SFT (8-step DMD)",
+    description=DMD_DESCRIPTION,
     variant="dmd",
     tasks=frozenset({"text_to_image"}),
     features=frozenset({"decode_vae", "seed_variance"}),
