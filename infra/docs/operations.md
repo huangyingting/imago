@@ -247,7 +247,7 @@ verify on a disposable worker, and recalculate storage requirements.
 | Azure SKU/Spot allocation unavailable | Capacity, not guest failure | Retry later, select available SKU/region, or use Regular priority |
 | SSH timeout after deployment | Cloud-init, NSG/CIDR, key, or VM boot issue | Check boot diagnostics, effective NSGs, source IP, and the configured SSH port |
 | CUDA installed with reboot disabled | Intentional pause | Restart VM externally and rerun full playbook |
-| `nvidia-smi` fails after reboot | Driver/GPU/kernel issue | Inspect kernel modules and package logs; do not continue to app tasks |
+| `nvidia-smi` fails after reboot or package maintenance | Driver/GPU/kernel issue (Ubuntu `apt autoremove` can silently uninstall NVIDIA driver packages) | Inspect `/var/log/apt/history.log`, kernel modules, and package logs; restore the compute driver for the active kernel before continuing to app tasks |
 | RAID refuses a member | Existing/mixed/unknown data detected | Inspect disks; never add force/wipe flags to bypass the guard |
 | `/data` not mounted or wrong UUID | Storage contract broken | Repair/assemble array and mount before any application rerun |
 | Git checkout does not match its configured revision or `origin/HEAD` | Local change or divergent state | Inspect and resolve explicitly; do not force-reset through Ansible |

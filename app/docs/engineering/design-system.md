@@ -33,6 +33,7 @@ All styles enter through `src/styles.css` in a strict 8-layer cascade combining 
 - Every `var(--name)` without a fallback must be declared in CSS, and no custom property may self-reference (`--x: var(--x)`).
 - Every `font-size` declaration must use a typography token (`var(--step-*)`, `var(--text-*)`, or `var(--font-size-*)`).
 - Every `z-index > 8` must use a `--z-*` token (`--z-sticky: 10`, `--z-dropdown: 30`, `--z-chrome: 50`, `--z-rail: 60`, `--z-drawer: 65`, `--z-popover: 80`, `--z-modal: 120`, `--z-modal-top: 140`, `--z-toast: 160`, `--z-menu: 180`, `--z-tooltip: 200`). Local stacking inside `isolation: isolate` containers stays in `0..8`.
+- In Tailwind CSS v4 arbitrary utilities, always annotate non-color CSS variables with their CSS data type — e.g. `bg-[image:var(--accent-grad)]` and `text-[length:var(--step-2)]`. Untyped `bg-[var(...)]` and `text-[var(...)]` compile to `background-color` / `color` and silently break gradients and font sizes.
 
 ---
 
@@ -196,3 +197,6 @@ Use `@media (hover: none)` / `@media (pointer: coarse)` only for touch-target si
 10. Every `block--modifier` class rendered in JSX must have a corresponding CSS rule.
 11. Inline `color-mix(...)` expressions and arbitrary Tailwind `[&...]` deep selector hacks are forbidden in TSX — use Tailwind `/opacity` semantic utilities, semantic primitive classes in `styles/primitives/`, or explicit component slot props (`headerClassName`, `contentClassName`, `bodyClassName`).
 12. Shared UI primitives (`src/components/ui/` and `src/ui/`) must never import from `src/features/`.
+13. Non-color CSS variables inside Tailwind v4 arbitrary utilities (`bg-[...]`, `text-[...]`) must carry explicit type hints (`image:`, `length:`) so gradients and font sizes do not silently compile to color properties.
+
+**Browser visual verification:** Vitest/jsdom tests verify structure and contracts, not real layout or rendering. For changes affecting layout, modals, overlays, or themes, verify in a real browser (Playwright) across desktop and mobile viewports in both light and dark themes to catch z-index/backdrop layering, theme contrast, canvas overlay visibility, and runtime rendering regressions.

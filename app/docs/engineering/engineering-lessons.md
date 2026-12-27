@@ -89,6 +89,11 @@ keeps the method and the defect patterns, so the next pass starts from them.
 | Same rule in several places | step, batch and LoRA limits enforced only on the HTTP path | one validation every path goes through |
 | Work under a lock | image decoding and record building under the gallery lock | read files outside the lock, apply results under it |
 | Compatibility branches nobody reaches | aliases, old-format readers, video branches of an image-only VAE | delete them; each store accepts only its current version |
+| Unsupported fields surviving model switch or recipe load | switching to MOSS kept a hidden Krea decoder setting, producing an opaque validation banner with no visible highlighted field | strip fields unsupported by the active backend descriptor on switch/load, and enforce the same compatibility rules on API and UI |
+| Passing bare IDs to URL endpoints | `CreationFeed` passed `image.id` instead of `image.urls.generation_data`, failing with `endpoint not found` | consume server-provided `urls.*` links instead of hand-assembling paths or passing raw IDs |
+| Packed FP8/INT8 checkpoint & adapter edge cases | INT8 ConvRot settings in safetensors headers rejected by a per-layer-only loader; LoKR on FP8 crash-looping; H100 rejecting fused `_scaled_mm` bias on rowwise FP8 text FFNs | parse ConvRot from both file headers and per-layer markers, attach LoKR/LoRA as side-adapters on packed layers without BF16 expansion, and add native FP8 linear `bias` after `_scaled_mm` |
+| Transient GPU OOM treated as permanent failure | CUDA OOM marked source prompts as permanently rejected | treat CUDA OOM as a retryable runtime failure, distinct from invalid input |
+| Resolving the `current` release symlink once at startup | long-lived training/queue workers stayed pinned to an old release after an A/B deploy | keep the `/data/imago/runtime/current` symlink path or re-resolve per job |
 
 ## 5. Performance: where the time went
 
@@ -108,6 +113,14 @@ keeps the method and the defect patterns, so the next pass starts from them.
 - **Keep the compile cache.** Wiping it after every unclean stop forced cold
   compiles and changed renders; the installer now wipes it only when the GPU
   architecture changes.
+- **Guard H100 tuning for other GPU architectures.** Gate H100-only kernels,
+  FP8 fast paths, and optional CUDA extensions by compute capability and
+  runtime availability, and wire GPU-arch-aware installs into deployment scripts
+  so A100 nodes stay fast and green when tuning on H100.
+- **Do not spawn competing GPU scripts beside a live service.** `imago.service`
+  holds most of the GPU's VRAM while active; run probes and evaluations either
+  through the serialized service queue or with `imago.service` explicitly
+  stopped.
 
 ## 6. Working practices for large passes
 
@@ -115,6 +128,11 @@ keeps the method and the defect patterns, so the next pass starts from them.
   (runtimes, planning and requests, orchestration and stores, Studio,
   finishing, media and queue, deploy and CI) find most issues; fix them in one
   batch per area and run the suites and GPU checks once for the batch.
+- **Use a persistent isolated `git worktree` for multi-turn work.** External
+  sync/deploy scripts can run `git reset --hard origin/dev` on a shared
+  checkout, and VM reboots wipe `/tmp` and `/run` (including systemd drop-ins).
+  Put long-lived worktrees, reports, scripts, and render comparisons under a
+  persistent directory outside the shared checkout (e.g. `~/worktrees/<branch>`).
 - **Split parallel work by file ownership.** Implementation work that runs in
   parallel (separate worktrees) owns disjoint files; anything that needs
   another area's file goes on a written leftovers list for the next batch
@@ -125,9 +143,6 @@ keeps the method and the defect patterns, so the next pass starts from them.
   suites, then push.
 - **Commit identity.** Set the repository's `user.email` before committing on a
   VM; git's default identity embeds the machine's host name.
-- **Keep intermediate work out of `/tmp`.** Reports, scripts and render
-  comparisons belong in a persistent working directory; VM reboots clear `/tmp`
-  and `/run` (including systemd drop-ins).
 - **Stop open-ended passes when returns diminish.** When a review round finds
   only cleanups worth a few dozen lines and the hot path is GPU-bound, switch to
   targeted work.
