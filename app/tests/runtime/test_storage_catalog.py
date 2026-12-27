@@ -107,6 +107,30 @@ def test_the_watcher_picks_up_changes_made_outside_the_service(tmp_path):
         catalog.close()
 
 
+def test_start_does_not_wait_for_the_first_listing_but_reads_do(tmp_path, monkeypatch):
+    catalog = _catalog(tmp_path)
+    key = _put(catalog, f"{OWNER}create/a.png")
+    listing = threading.Event()
+    original = ImageCatalog._inspect
+
+    def slow_inspect(self, key, info):
+        listing.wait(10)
+        return original(self, key, info)
+
+    monkeypatch.setattr(ImageCatalog, "_inspect", slow_inspect)
+    started = time.monotonic()
+    catalog.start()
+    try:
+        assert time.monotonic() - started < 1
+        threading.Timer(0.3, listing.set).start()
+        # A read during the first listing waits for it instead of missing the image.
+        record = catalog.resolve_key(key)
+        assert record.key == key
+        assert catalog.search()[2] == 1
+    finally:
+        catalog.close()
+
+
 def test_delete_trashes_in_the_area_and_restore_keeps_id_thumbnails_and_mark(tmp_path):
     catalog = _catalog(tmp_path)
     key = _put(catalog, f"{OWNER}create/a.png")

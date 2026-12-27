@@ -263,6 +263,8 @@ class ImageCatalog:
         self._listeners: list[ChangeListener] = []
         self._stop = threading.Event()
         self._watchers: list[threading.Thread] = []
+        # Set once start()'s first listing is in: until then reads list for themselves.
+        self._listed = threading.Event()
 
         self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
         self._gate_lock = threading.Lock()
@@ -486,11 +488,19 @@ class ImageCatalog:
             self._invalidations += 1
 
     def _watching(self) -> bool:
-        return bool(self._watchers) and not self._stop.is_set()
+        return bool(self._watchers) and self._listed.is_set() and not self._stop.is_set()
+
+    def _catch_up(self, max_age: float) -> None:
+        """Bring the index up to date for a read without a running watcher:
+        wait for start()'s first listing, or list the store."""
+        if self._watchers and not self._stop.is_set() and not self._listed.is_set():
+            self._listed.wait()
+            return
+        self.reconcile(max_age=max_age)
 
     def _fresh(self) -> None:
         if not self._watching():
-            self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
+            self._catch_up(RECONCILE_INTERVAL_SECONDS)
 
     def refresh_keys(self, keys: Iterable[str]) -> list[ImageRecord]:
         """Read ``keys`` again (written, replaced or removed) and update the index."""
@@ -554,11 +564,17 @@ class ImageCatalog:
             self.warm_thumbnails(visible)
 
     def start(self) -> None:
-        """List the store, then follow its changes in the background."""
+        """Follow the store's changes in the background, starting with a full
+        listing that does not hold up the caller: a large library takes a
+        while to list, and the service answers requests meanwhile (reads wait
+        for the listing rather than missing images)."""
         if self._watchers:
             return
         self._stop.clear()
-        self.reconcile()
+        self._listed.clear()
+        thread = threading.Thread(target=self._first_listing, name="catalog-listing", daemon=True)
+        thread.start()
+        self._watchers.append(thread)
         for prefix in self.areas:
             thread = threading.Thread(target=self._watch_loop, args=(prefix,), name="catalog-watch", daemon=True)
             thread.start()
@@ -566,6 +582,19 @@ class ImageCatalog:
         thread = threading.Thread(target=self._maintenance_loop, name="catalog-maintenance", daemon=True)
         thread.start()
         self._watchers.append(thread)
+
+    def _first_listing(self) -> None:
+        started = time.monotonic()
+        try:
+            self.reconcile()
+        except Exception:
+            logger.exception("listing the image store failed; reads will list it again")
+            self.invalidate()
+        finally:
+            self._listed.set()
+        with self._lock:
+            count = len(self._records)
+        logger.info("indexed %d images in %.1f s", count, time.monotonic() - started)
 
     def _watch_loop(self, prefix: str) -> None:
         while not self._stop.is_set():
@@ -716,7 +745,7 @@ class ImageCatalog:
         if record is None and _reconcile and not self._watching():
             # Without a watcher, a miss lists the store again: the image may
             # have been written since the last listing.
-            self.reconcile()
+            self._catch_up(0.0)
             with self._lock:
                 record = self._records.get(image_id)
         if record is None:
