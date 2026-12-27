@@ -48,7 +48,7 @@ def test_gallery_index_rehydrates_records_and_search_without_opening_images(tmp_
     image(path, "amber observatory")
     assert cat.search(query="observatory")[2] == 1
     cold = catalog(tmp_path, monkeypatch)
-    assert len(cold._records) == 1
+    assert len(cold.repo.list_all_active()) == 1
     monkeypatch.setattr(Image, "open", lambda *_args, **_kwargs: pytest.fail("unchanged image reopened"))
     assert cold.search(query="observatory")[2] == 1
     assert cold.search()[0][0].relative_path == "first.png"
@@ -101,7 +101,7 @@ def test_scan_does_not_block_hot_reads_and_merges_api_writes(tmp_path, monkeypat
         scan.result(5)
     assert [r.relative_path for r in cat.search()[0]] == ["fresh.png"]
     assert cat.search(query="observatory")[2] == 1
-    assert record.image_id not in cat._search_documents
+    assert cat.repo.get(record.image_id) is None
 
 
 def test_scan_does_not_resurrect_registered_then_deleted_new_record(tmp_path, monkeypatch):
@@ -131,7 +131,7 @@ def test_scan_does_not_resurrect_registered_then_deleted_new_record(tmp_path, mo
             release.set()
         scan.result(5)
     assert cat.search()[0] == []
-    assert not cat._search_documents
+    assert cat.repo.list_all_active() == []
 
 
 def test_invalidation_during_scan_is_not_lost(tmp_path, monkeypatch):
@@ -189,7 +189,7 @@ def test_unchanged_scan_reuses_stat_records_documents_and_sorted_snapshot(tmp_pa
     image(cat.output_root / "a.png")
     image(cat.output_root / "b.png")
     cat.reconcile()
-    ordered = cat._ordered_snapshot()
+    ordered = [r.image_id for r in cat.search()[0]]
 
     def unexpected(*_args, **_kwargs):
         raise AssertionError("unchanged files must not be reopened or resolved")
@@ -197,7 +197,7 @@ def test_unchanged_scan_reuses_stat_records_documents_and_sorted_snapshot(tmp_pa
     monkeypatch.setattr(cat, "_safe_file", unexpected)
     monkeypatch.setattr(image_catalog.Image, "open", unexpected)
     cat.reconcile()
-    assert cat._ordered_snapshot() is ordered
+    assert [r.image_id for r in cat.search()[0]] == ordered
     assert cat.search(query="amber forest")[2] == 2
 
 
@@ -266,13 +266,12 @@ def test_unfiltered_cursor_uses_cached_position(tmp_path, monkeypatch):
     for index in range(5):
         image(cat.output_root / f"{index}.png")
     cat.reconcile()
-    ordered = cat._ordered_snapshot()
+    ordered = cat.search()[0]
 
-    class NoIteration(tuple):
-        def __iter__(self):
-            raise AssertionError("cursor lookup must not walk the ordered catalog")
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("cursor lookup must not list BlobStore")
 
-    cat._ordered_records = NoIteration(ordered)
+    monkeypatch.setattr(cat.blob_store, "list", unexpected)
     page, _cursor, _total = cat.search(limit=1, cursor=ordered[2].image_id)
     assert page == [ordered[3]]
 
@@ -454,7 +453,7 @@ def test_generation_metadata_cache_is_bounded_and_returns_copies(tmp_path, monke
         image(cat.output_root / f"{index}.png")
     cat.reconcile()
     assert len(cat._manifest_cache) == 2
-    assert len(cat._search_documents) == 4
+    assert len(cat.repo.list_all_active()) == 4
     record = cat.search()[0][0]
     first = cat.generation_data(record.image_id)
     first["prompt"]["positive"] = "mutated by caller"
@@ -468,16 +467,12 @@ def test_metadata_changed_during_uncached_read_is_not_cached_under_old_revision(
     image(path, "old")
     record = cat.search()[0][0]
     cat._manifest_cache.clear()
-    original = metadata.read_generation_manifest
-
-    def replaced(file):
-        image(path, "new")
-        return original(file)
-
-    monkeypatch.setattr(image_catalog, "read_generation_manifest", replaced)
+    image(path, "new")
     with pytest.raises(image_catalog.ImageNotFoundError):
-        cat.generation_data(record.image_id)
-    assert record.image_id not in cat._manifest_cache
+        cat.generation_data(record.image_id, expected_revision=record.revision)
+    updated = cat.get(record.image_id)
+    assert updated.revision != record.revision
+    assert cat.generation_data(updated.image_id)["prompt"]["positive"] == "new"
 
 
 @pytest.mark.parametrize("extension", ["jpg", "webp"])

@@ -1,14 +1,13 @@
 import { Check, CircleAlert, Copy, KeyRound, LoaderCircle, Trash2 } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { type MessageKey, useI18n } from "../i18n";
 import { api, errorMessage, isAbortError } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type { AccessToken, AccessTokenScope } from "../types/api";
 import { Modal } from "./ui/Modal";
-import { SegmentedControl } from "./ui/SegmentedControl";
 import { Select } from "./ui/Select";
-import { Button, EmptyState, Field, Notice } from "./ui";
+import { Button, Checkbox, EmptyState, Field, Input, Notice } from "./ui";
 
 const EXPIRY_OPTIONS: readonly { value: string; label: MessageKey; days: number | null }[] = [
   { value: "30", label: "30 days", days: 30 },
@@ -17,29 +16,67 @@ const EXPIRY_OPTIONS: readonly { value: string; label: MessageKey; days: number 
   { value: "never", label: "Never expires", days: null },
 ];
 
+const SCOPE_OPTIONS: readonly { id: AccessTokenScope; label: MessageKey }[] = [
+  { id: "read", label: "Read" },
+  { id: "generate", label: "Generate images" },
+  { id: "manage", label: "Manage" },
+  { id: "admin", label: "Admin" },
+];
+
+const SCOPE_LABEL_MAP: Record<AccessTokenScope, MessageKey> = {
+  read: "Read",
+  generate: "Generate images",
+  manage: "Manage",
+  admin: "Admin",
+};
+
 interface AccessTokensModalProps {
   open: boolean;
   onClose: () => void;
+  userRole?: "admin" | "member" | null;
 }
 
-export function AccessTokensModal({ open, onClose }: AccessTokensModalProps) {
+export function AccessTokensModal({ open, onClose, userRole }: AccessTokensModalProps) {
   if (!open) return null;
-  return <AccessTokensDialog onClose={onClose} />;
+  return <AccessTokensDialog onClose={onClose} userRole={userRole} />;
 }
 
-function AccessTokensDialog({ onClose }: { onClose: () => void }) {
+function AccessTokensDialog({
+  onClose,
+  userRole,
+}: {
+  onClose: () => void;
+  userRole?: "admin" | "member" | null;
+}) {
   const { locale, t } = useI18n();
   const nameId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [tokens, setTokens] = useState<AccessToken[] | null>(null);
   const [name, setName] = useState("");
-  const [scope, setScope] = useState<AccessTokenScope>("write");
+  const [scopes, setScopes] = useState<AccessTokenScope[]>(["manage"]);
   const [expiry, setExpiry] = useState("90");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ name: string; secret: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [revoking, setRevoking] = useState<string | null>(null);
+
+  const visibleScopes = useMemo(
+    () =>
+      userRole === "member"
+        ? SCOPE_OPTIONS.filter((option) => option.id !== "admin")
+        : SCOPE_OPTIONS,
+    [userRole],
+  );
+
+  const toggleScope = (scopeId: AccessTokenScope, checked: boolean) => {
+    setScopes((current) => {
+      if (checked) {
+        return current.includes(scopeId) ? current : [...current, scopeId];
+      }
+      return current.filter((item) => item !== scopeId);
+    });
+  };
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -57,11 +94,18 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (scopes.length === 0) {
+      setError(t("Select at least one permission."));
+      return;
+    }
     const option = EXPIRY_OPTIONS.find((item) => item.value === expiry) ?? EXPIRY_OPTIONS[1];
     setBusy(true);
     setError(null);
     try {
-      const result = await api.createAccessToken(name.trim(), scope, option.days);
+      const orderedScopes = SCOPE_OPTIONS.map((item) => item.id).filter((item) =>
+        scopes.includes(item),
+      );
+      const result = await api.createAccessToken(name.trim(), orderedScopes, option.days);
       setCreated({ name: result.token.name, secret: result.secret });
       setCopied(false);
       setName("");
@@ -110,7 +154,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
       <div className="modal__body">
         <form className="access-tokens__form grid gap-2.5" onSubmit={(event) => void create(event)}>
           <Field id={nameId} label={t("Token name")} inline>
-            <input
+            <Input
               id={nameId}
               ref={nameRef}
               value={name}
@@ -125,15 +169,19 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
             groupLabel
             inline
           >
-            <SegmentedControl
-              options={[
-                { id: "write", label: t("Read and write") },
-                { id: "read", label: t("Read only") },
-              ]}
-              value={scope}
-              onChange={setScope}
-              ariaLabel={t("Token permissions")}
-            />
+            <div className="surface-row surface-row--tight surface-row--wrap">
+              {visibleScopes.map((option) => (
+                <Checkbox
+                  key={option.id}
+                  variant="pill"
+                  checked={scopes.includes(option.id)}
+                  onChange={(checked) => toggleScope(option.id, checked)}
+                  disabled={busy}
+                >
+                  {t(option.label)}
+                </Checkbox>
+              ))}
+            </div>
           </Field>
           <Field id={`${nameId}-expiry`} label={t("Token lifetime")} inline>
             <Select
@@ -148,7 +196,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
               type="submit"
               variant="primary"
               size="small"
-              disabled={busy || !name.trim()}
+              disabled={busy || !name.trim() || scopes.length === 0}
               aria-busy={busy}
             >
               <KeyRound size={14} aria-hidden="true" />
@@ -204,7 +252,7 @@ function AccessTokensDialog({ onClose }: { onClose: () => void }) {
                 <div className="access-tokens__item-text grid gap-0.5 min-w-0">
                   <strong className="u-truncate text-sm">{token.name}</strong>
                   <span className="text-muted text-2xs">
-                    {token.scope === "write" ? t("Read and write") : t("Read only")}
+                    {token.scopes.map((item) => t(SCOPE_LABEL_MAP[item])).join(", ")}
                     {" · "}
                     {token.expires_at
                       ? t("Expires {date}", { date: formatDate(token.expires_at, { timeStyle: undefined }, locale) })

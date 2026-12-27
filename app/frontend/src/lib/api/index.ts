@@ -7,6 +7,7 @@ import {
   readDefaultsSnapshot,
 } from "./client";
 import { accessTokensApi } from "./accessTokens";
+import { authApi } from "./auth";
 import { comparisonsApi } from "./comparisons";
 import { editApi } from "./edit";
 import { galleryApi } from "./gallery";
@@ -17,6 +18,7 @@ import { workflowsApi } from "./workflows";
 export {
   accessTokensApi,
   ApiError,
+  authApi,
   clearDefaultsSnapshot,
   comparisonsApi,
   editApi,
@@ -43,4 +45,5 @@ export const api = {
   ...workflowsApi,
   ...comparisonsApi,
   ...accessTokensApi,
+  ...authApi,
 };

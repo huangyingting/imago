@@ -25,6 +25,7 @@ from ..runtime import (
     ApiContext,
     ApiRoute,
     archive_file_response,
+    blob_response,
     empty_response,
     error_response,
     file_response,
@@ -110,18 +111,19 @@ def get_image_file(ctx: ApiContext) -> Response:
     record = ctx.plane.catalog.get(image_id, revision=requested_revision)
     media_type = CONTENT_TYPES_BY_FORMAT[record.image_format]
     disposition = "inline; filename*=UTF-8''" + quote(record.path.name, safe="")
-    return file_response(
+    return blob_response(
         ctx,
-        record.path,
+        ctx.plane.catalog.blob_store,
+        record.blob_key,
         media_type,
         disposition=disposition,
+        download_name=record.path.name,
         cache_control=(
             IMAGE_CACHE_CONTROL
             if requested_revision is not None
             else "private, no-cache"
         ),
         etag=f'"{record.image_id}-{record.revision}"',
-        expected_record=record,
     )
 
 
@@ -142,13 +144,15 @@ def get_image_thumbnail(ctx: ApiContext) -> Response:
     )
     if matches_etag(ctx.request, etag):
         return not_modified_response(etag, cache_control)
-    return file_response(
+    blob_key, _rec, _side = ctx.plane.catalog.thumbnail_blob(
+        image_id,
+        max_side,
+        expected_revision=record.revision,
+    )
+    return blob_response(
         ctx,
-        ctx.plane.catalog.thumbnail(
-            image_id,
-            max_side,
-            expected_revision=record.revision,
-        ),
+        ctx.plane.catalog.blob_store,
+        blob_key,
         "image/webp",
         cache_control=cache_control,
         etag=etag,
@@ -252,7 +256,7 @@ def post_describe_catalog_image(ctx: ApiContext) -> Response:
             f"image must be at most {MAX_IMAGE_DESCRIPTION_BYTES} bytes",
             close_connection=True,
         )
-    return _describe(ctx, record.path.read_bytes, content_type)
+    return _describe(ctx, lambda: ctx.plane.catalog.read_image_bytes(record), content_type)
 
 
 def _requested_image_ids(payload: object) -> list[str]:

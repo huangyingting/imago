@@ -8,6 +8,7 @@ import {
   Moon,
   Sparkles,
   Sun,
+  UserRound,
 } from "lucide-react";
 import {
   type ComponentType,
@@ -19,8 +20,9 @@ import {
 import { useTheme } from "../hooks/useTheme";
 import { type MessageKey, useI18n } from "../i18n";
 import { isEditableTarget } from "../lib/keyboard";
-import type { ViewId } from "../types/api";
+import type { AuthMeResponse, ViewId } from "../types/api";
 import { AccessTokensModal } from "./AccessTokensModal";
+import { AccountModal } from "./AccountModal";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { Tooltip } from "./ui/Tooltip";
 import { Button, IconButton } from "./ui";
@@ -28,6 +30,8 @@ import { Button, IconButton } from "./ui";
 interface AppShellProps {
   view: ViewId;
   onNavigate: (view: ViewId) => void;
+  auth?: AuthMeResponse;
+  onSignedOut?: () => void;
   /** Fixed left-side message slot in the top bar. */
   notices?: ReactNode;
   /** Service readout that shares the top bar with navigation. */
@@ -179,6 +183,8 @@ function MobileLanguageButton() {
 export function AppShell({
   view,
   onNavigate,
+  auth,
+  onSignedOut,
   notices,
   status,
   overlay,
@@ -188,7 +194,9 @@ export function AppShell({
   const { t } = useI18n();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const activeItem = NAVIGATION.find((item) => item.id === view) ?? NAVIGATION[0];
+  const signedInUser = auth?.auth_enabled && auth.authenticated ? auth.user ?? null : null;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -245,6 +253,18 @@ export function AppShell({
           >
             <KeyRound size={16} aria-hidden="true" />
           </IconButton>
+          {signedInUser && (
+            <IconButton
+              variant="soft"
+              label={signedInUser.display_name}
+              tooltip={`${t("Account")}: ${signedInUser.display_name}`}
+              tooltipPlacement="right"
+              className="theme-toggle size-[34px] flex-none"
+              onClick={() => setAccountOpen(true)}
+            >
+              <UserRound size={16} aria-hidden="true" />
+            </IconButton>
+          )}
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
       </aside>
@@ -279,7 +299,19 @@ export function AppShell({
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
-      <AccessTokensModal open={tokensOpen} onClose={() => setTokensOpen(false)} />
+      <AccessTokensModal
+        open={tokensOpen}
+        onClose={() => setTokensOpen(false)}
+        userRole={signedInUser?.role}
+      />
+      {auth && signedInUser && (
+        <AccountModal
+          open={accountOpen}
+          auth={auth}
+          onClose={() => setAccountOpen(false)}
+          onSignedOut={onSignedOut ?? (() => {})}
+        />
+      )}
     </div>
   );
 }

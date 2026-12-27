@@ -314,13 +314,142 @@ class TrashPurgeResponse(WireModel):
     missing: list[str]
 
 
+# --- Auth & Admin ---
+
+
+class AuthProviderSummaryWire(WireModel):
+    id: str
+    kind: Literal["oidc", "github"]
+    display_name: str
+
+
+class AuthUserWire(WireModel):
+    id: str
+    email: str | None = None
+    display_name: str
+    avatar_url: str | None = None
+    role: Literal["admin", "member"]
+    workspace_id: str
+
+
+class AuthMeResponse(WireModel):
+    auth_enabled: bool
+    authenticated: bool
+    needs_setup: bool
+    registration_mode: Literal["invite", "open"]
+    user: AuthUserWire | None = None
+    auth_kind: Literal["session", "pat", "anonymous"] | None = None
+    scopes: list[str]
+    providers: list[AuthProviderSummaryWire]
+
+
+class AuthProvidersResponse(WireModel):
+    auth_enabled: bool
+    needs_setup: bool
+    registration_mode: Literal["invite", "open"]
+    providers: list[AuthProviderSummaryWire]
+
+
+class AuthIdentityWire(WireModel):
+    id: str
+    provider_id: str
+    issuer: str
+    subject: str
+    email: str | None = None
+    display_name: str | None = None
+    created_at: str | None = None
+
+
+class AuthIdentitiesResponse(WireModel):
+    identities: list[AuthIdentityWire]
+
+
+class AuthLinkStartResponse(WireModel):
+    authorize_url: str
+
+
+class AdminUserWire(WireModel):
+    id: str
+    email: str | None = None
+    display_name: str
+    avatar_url: str | None = None
+    role: Literal["admin", "member"]
+    status: Literal["active", "disabled"]
+    disabled: bool
+    identity_count: int
+    created_at: str | None = None
+    updated_at: str | None = None
+    disabled_at: str | None = None
+
+
+class AdminUsersListResponse(WireModel):
+    users: list[AdminUserWire]
+
+
+class AdminUserEnvelope(WireModel):
+    user: AdminUserWire
+
+
+class AdminUserPatchRequest(WireModel):
+    role: Literal["admin", "member"] | None = None
+    disabled: bool | None = None
+
+
+class AdminInvitationWire(WireModel):
+    id: str
+    email: str | None = None
+    role: Literal["admin", "member"]
+    status: Literal["pending", "used", "revoked", "expired"]
+    created_at: str | None = None
+    expires_at: str | None = None
+    used_at: str | None = None
+    revoked_at: str | None = None
+
+
+class AdminInvitationsListResponse(WireModel):
+    invitations: list[AdminInvitationWire]
+
+
+class AdminInvitationCreateRequest(WireModel):
+    email: str | None = None
+    role: Literal["admin", "member"] = "member"
+    expires_in_days: int = 7
+
+
+class AdminInvitationCreateResponse(WireModel):
+    invitation: AdminInvitationWire
+    token: str
+    invite_url: str
+
+
+class AdminSettingsWire(WireModel):
+    registration_mode: Literal["invite", "open"]
+    public_origin: str | None = None
+    session_idle_days: int
+    session_max_days: int
+    providers: list[AuthProviderSummaryWire]
+
+
+class AdminSettingsEnvelope(WireModel):
+    settings: AdminSettingsWire
+
+
+class AdminSettingsPatchRequest(WireModel):
+    registration_mode: Literal["invite", "open"]
+
+
 # --- Access tokens ---
+
+
+AccessTokenScope = Literal["read", "generate", "manage", "admin"]
 
 
 class AccessTokenWire(WireModel):
     id: str
     name: str
-    scope: Literal["read", "write"]
+    scopes: list[AccessTokenScope]
+    user_id: str | None = None
+    workspace_id: str
     created_at: str
     expires_at: str | None
     last_used_at: str | None
@@ -332,7 +461,7 @@ class AccessTokensListResponse(WireModel):
 
 class AccessTokenCreateRequest(WireModel):
     name: str
-    scope: Literal["read", "write"]
+    scopes: list[AccessTokenScope]
     expires_in_days: int | None
 
 

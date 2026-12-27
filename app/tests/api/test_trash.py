@@ -1,4 +1,4 @@
-"""The gallery trash: delete moves images aside, restore and purge."""
+"""The gallery trash: DB-backed soft-delete (`deleted_at`), restore, and purge."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from PIL import Image
 from imago.favorites import FavoriteStore
 from imago.http_api import HttpApiServer
 from imago.image_catalog import ImageCatalog
-from imago.image_trash import TRASH_DIRECTORY, TRASH_RETENTION_NS
+from imago.image_trash import TRASH_RETENTION_NS
 from imago.runtime_status import RuntimeStatus
 
 
@@ -43,7 +43,7 @@ def _ids(catalog: ImageCatalog) -> list[str]:
     return [record.image_id for record in records]
 
 
-def test_delete_moves_the_image_into_its_roots_trash(tmp_path):
+def test_delete_soft_deletes_in_db_without_filesystem_trash_directory(tmp_path):
     output = tmp_path / "output"
     _image(output / "day" / "a.png")
     catalog = ImageCatalog(output, tmp_path / "state")
@@ -52,14 +52,14 @@ def test_delete_moves_the_image_into_its_roots_trash(tmp_path):
     catalog.delete(image_id, favorite=True)
 
     assert not (output / "day" / "a.png").exists()
+    assert not (output / ".trash").exists()
     [entry] = catalog.trash.entries()
     assert entry.image_id == image_id
     assert entry.origin == "source"
     assert entry.relative_path == "day/a.png"
     assert entry.favorite is True
-    assert entry.path.is_file()
-    assert entry.path.is_relative_to(output / TRASH_DIRECTORY)
-    # A full walk skips the trash, so the image stays out of the gallery.
+    assert catalog.blob_store.head(entry.blob_key) is not None
+    # A full walk keeps the soft-deleted image out of the active gallery.
     catalog.reconcile()
     assert _ids(catalog) == []
 
@@ -144,16 +144,17 @@ def test_job_and_idle_images_return_to_their_own_roots(tmp_path):
     assert sorted(deleted) == sorted(ids) and missing == [] and failed == []
     entries = catalog.trash.entries()
     assert {entry.origin for entry in entries} == {"job", "idle"}
-    assert (jobs / TRASH_DIRECTORY).is_dir() and (idle / TRASH_DIRECTORY).is_dir()
+    assert not (jobs / ".trash").exists() and not (idle / ".trash").exists()
 
     restored, missing, conflicts = catalog.trash.restore(entry.entry_id for entry in entries)
     assert missing == [] and conflicts == []
-    assert sorted(path for _entry, path in restored) == sorted([jobs / "job-1" / "a.png", idle / "b.png"])
-    assert catalog.register_output_paths([str(path) for _entry, path in restored])
+    assert sorted(path for _entry, path in restored if path is not None) == sorted(
+        [jobs / "job-1" / "a.png", idle / "b.png"]
+    )
     assert sorted(_ids(catalog)) == sorted(ids)
 
 
-def test_expired_entries_are_purged_by_name_alone(tmp_path):
+def test_expired_entries_are_purged_with_their_blobs(tmp_path):
     output = tmp_path / "output"
     _image(output / "a.png")
     _image(output / "b.png")
@@ -167,17 +168,5 @@ def test_expired_entries_are_purged_by_name_alone(tmp_path):
     assert catalog.trash.purge_expired(now_ns=oldest.deleted_at_ns + TRASH_RETENTION_NS - 1) == 0
     assert catalog.trash.purge_expired(now_ns=oldest.deleted_at_ns + TRASH_RETENTION_NS) == 1
     assert [entry.entry_id for entry in catalog.trash.entries()] == [newest.entry_id]
-
-
-def test_unrecognised_trash_content_is_ignored(tmp_path):
-    output = tmp_path / "output"
-    _image(output / "a.png")
-    catalog = ImageCatalog(output, tmp_path / "state")
-    [image_id] = _ids(catalog)
-    catalog.delete(image_id)
-    trash = output / TRASH_DIRECTORY
-    (trash / "notes").mkdir()
-    _image(trash / f"1-{'f' * 32}" / "renamed.png")  # its ID does not match its path
-    (trash / f"2-{'e' * 32}").mkdir()  # an entry without a file
-
-    assert [entry.image_id for entry in catalog.trash.entries()] == [image_id]
+    assert catalog.blob_store.head(oldest.blob_key) is None
+    assert catalog.blob_store.head(newest.blob_key) is not None

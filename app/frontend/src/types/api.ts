@@ -902,9 +902,24 @@ export type TrashRestoreResponse = ApiSchema<"TrashRestoreResponse">;
 export type TrashPurgeResponse = ApiSchema<"TrashPurgeResponse">;
 
 export type AccessToken = ApiSchema<"AccessTokenWire">;
-export type AccessTokenScope = AccessToken["scope"];
+export type AccessTokenScope = AccessToken["scopes"][number];
 export type AccessTokensResponse = ApiSchema<"AccessTokensListResponse">;
 export type AccessTokenCreateResponse = ApiSchema<"AccessTokenCreateResponse">;
+
+export type AuthProviderSummary = ApiSchema<"AuthProviderSummaryWire">;
+export type AuthUser = ApiSchema<"AuthUserWire">;
+export type AuthMeResponse = ApiSchema<"AuthMeResponse">;
+export type AuthIdentity = ApiSchema<"AuthIdentityWire">;
+export type AuthIdentitiesResponse = ApiSchema<"AuthIdentitiesResponse">;
+export type AuthLinkStartResponse = ApiSchema<"AuthLinkStartResponse">;
+
+export type AdminUser = ApiSchema<"AdminUserWire">;
+export type AdminUsersResponse = ApiSchema<"AdminUsersListResponse">;
+export type AdminInvitation = ApiSchema<"AdminInvitationWire">;
+export type AdminInvitationsResponse = ApiSchema<"AdminInvitationsListResponse">;
+export type AdminInvitationCreateResponse = ApiSchema<"AdminInvitationCreateResponse">;
+export type AdminSettings = ApiSchema<"AdminSettingsWire">;
+export type AdminSettingsEnvelope = ApiSchema<"AdminSettingsEnvelope">;
 
 export interface ImageDescriptionResponse {
   description: string;

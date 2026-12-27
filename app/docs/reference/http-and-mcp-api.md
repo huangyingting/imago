@@ -47,55 +47,83 @@ reverse_proxy 127.0.0.1:8787 {
 }
 ```
 
-### Access tokens for scripts
+### Storage, identity, and access control
 
-Scripts have no browser session, so they authenticate with a personal access
-token. Create one in Studio (the key button in the side rail) or on the node:
+By default, Imago runs as a loopback-only single-user service (`auth.enabled = false`) with images stored on local disk via `DiskBlobStore` (`[storage] backend = "disk"`) and catalog metadata in SQLite (`.imago-control-plane.sqlite3`).
+
+To configure object storage (Azure Blob Storage with user-delegation SAS 302 redirects) or PostgreSQL, set `database-url` and `[storage]`:
+
+```toml
+database-url = "postgresql+psycopg://imago@db.internal/imago"
+
+[storage]
+backend = "azure_blob"
+account-url = "https://<account>.blob.core.windows.net"
+container = "imago-media"
+```
+
+To enable built-in multi-user sign-in (OIDC Discovery + PKCE S256 + JWKS and/or GitHub OAuth requiring a primary verified email), add an `[auth]` table (secrets must come from `client-secret-env` or `client-secret-file`, never plaintext in TOML):
+
+```toml
+[auth]
+enabled = true
+public-origin = "https://imago.example.com"
+registration-mode = "invite"
+session-idle-days = 7
+session-max-days = 30
+
+[auth.providers.google]
+kind = "oidc"
+display-name = "Google"
+issuer = "https://accounts.google.com"
+client-id = "..."
+client-secret-env = "IMAGO_GOOGLE_CLIENT_SECRET"
+
+[auth.providers.github]
+kind = "github"
+display-name = "GitHub"
+client-id = "..."
+client-secret-env = "IMAGO_GITHUB_CLIENT_SECRET"
+```
+
+Bootstrap the first administrator with a single-use setup code:
+
+```bash
+imago --config /data/imago/imago.toml --create-setup-code --setup-code-minutes 15
+```
+
+When `[auth] enabled = true`, `Host` and `Origin` checks accept `public-origin`, browser sessions use server-side opaque tokens stored in a `__Host-imago_session` cookie (`Secure; HttpOnly; SameSite=Lax`), accounts are keyed by `(issuer, subject)` with explicit multi-provider linking (`POST /v1/auth/link/{provider}`), and administrators manage users, invitations, and registration mode via `/v1/admin/*` or the Studio Account modal.
+
+### Access tokens for scripts and MCP
+
+Scripts and MCP clients authenticate with a personal access token (`imago_pat_…`) bound to a user and workspace with hierarchical scopes (`read`, `generate`, `manage`, `admin`). Create one in Studio (the key button in the side rail) or on the node:
 
 ```bash
 imago --config /data/imago/imago.toml --create-access-token "nightly batch" \
-  --access-token-scope write --access-token-days 90   # 0 never expires
+  --access-token-scope manage --access-token-days 90   # 0 never expires
 imago --config /data/imago/imago.toml --list-access-tokens
 imago --config /data/imago/imago.toml --revoke-access-token ID
 ```
 
-The secret (`imago_pat_…`) is printed once; only its SHA-256 hash is stored in
-`state-dir/access-tokens.json`. Send it as a bearer token:
+The secret (`imago_pat_…`) is printed once; only its SHA-256 hash is stored in the control-plane database (`access_tokens` table). Send it as a bearer token to either the HTTP API or the MCP endpoint:
 
 ```bash
 curl -H "Authorization: Bearer $IMAGO_TOKEN" https://imago.example.com/v1/images?limit=10
 ```
 
-A `read` token may only issue `GET` and `HEAD`. Every request whose
-Authorization header contains `imago_pat_` must carry exactly one live token,
-or it is refused with `401`; requests without one are unaffected. Tokens are
-listed, created and revoked only from a request without a token. For scripts to
-reach the API through an authenticating proxy, let `/v1/*` requests that carry
-such a token past its sign-in; Imago then verifies them. With caddy-security:
-
-```caddyfile
-@api {
-	path /v1/*
-	not header Authorization "Bearer imago_pat_*"
-}
-@page not path /v1/*
-authorize @api with api_policy
-authorize @page with browser_policy
-reverse_proxy 127.0.0.1:8787 {
-	header_up Host 127.0.0.1:8787
-}
-```
+Scopes follow `read` (GET/HEAD) < `generate` (generation, edit, workflow, compare, upload endpoints) < `manage` (delete, trash, favorites, recipes, defaults) < `admin` (`/v1/admin/*`, requires an admin user). Every request carrying `imago_pat_` must present a valid, non-expired token for an active user or is rejected with `401`. PATs cannot manage tokens or linked identities (`403 session_required`).
 
 ### Trash
 
 Deleting images in Gallery (or with `DELETE /v1/images/{id}` and
-`POST /v1/images/delete`) moves them to a trash inside their output root
-(`media-dir/<root>/.trash/`). Gallery's trash button lists them, restores them
-to their original path and ID (favorites included), or deletes them for good.
-Entries are removed automatically after 30 days; until then they still use disk
-space. The API is `GET /v1/trash`, `GET /v1/trash/{id}/thumbnail`, and
-`POST /v1/trash/restore`, `/v1/trash/purge` (both `{"ids": [...]}`) and
-`/v1/trash/empty`.
+`POST /v1/images/delete`) soft-deletes their rows in the control-plane database
+(`deleted_at` / `trash_expires_at`) while keeping their blobs intact in
+`BlobStore`. Gallery's trash button lists them, restores them to their original
+path and ID (favorites included), or purges them permanently (deleting the
+underlying blobs once unreferenced). Entries expire automatically after 30 days
+and are reclaimed by `BlobSweeper`. The API is `GET /v1/trash`,
+`GET /v1/trash/{id}/thumbnail`, and `POST /v1/trash/restore`,
+`/v1/trash/purge` (both `{"ids": [...]}`) and `/v1/trash/empty`.
 
 Open `http://127.0.0.1:8787/` for the bundled Imago Studio interface. It
 provides responsive Studio, Gallery, and Compare workspaces over the same-origin API,

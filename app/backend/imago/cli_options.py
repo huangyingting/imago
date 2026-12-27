@@ -561,6 +561,12 @@ def _add_http_service_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> 
         default=d.mcp_port,
         help="TCP port used by the Streamable HTTP MCP endpoint",
     )
+    g.add_argument(
+        "--database-url",
+        default=d.database_url,
+        help="SQLAlchemy database URL for the control-plane catalog and auth store "
+             "(defaults to SQLite under state-dir)",
+    )
 
 
 def _add_stages_runtime_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
@@ -706,11 +712,22 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ID",
         help="revoke a personal access token and exit",
     )
+    action.add_argument(
+        "--create-setup-code",
+        action="store_true",
+        help="create a single-use first-admin setup code and exit",
+    )
+    p.add_argument(
+        "--setup-code-minutes",
+        type=int,
+        default=30,
+        metavar="MINUTES",
+        help="lifetime in minutes of the setup code created by --create-setup-code (default: 30)",
+    )
     p.add_argument(
         "--access-token-scope",
-        choices=("read", "write"),
-        default="write",
-        help="scope of the token --create-access-token creates (default: write)",
+        default="manage",
+        help="comma-separated scopes for --create-access-token: read, generate, manage, admin (default: manage)",
     )
     p.add_argument(
         "--access-token-days",

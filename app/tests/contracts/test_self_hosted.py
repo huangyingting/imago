@@ -558,9 +558,9 @@ def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
 
     Image.new("RGB", (32, 32), (200, 100, 50)).save(img_path)
     catalog.reconcile(max_age=0.0)
-    rows = {row["id"]: row for row in catalog._index.load()}
-    assert image_id in rows
-    assert rows[image_id]["width"] == 32
+    updated = catalog.get(image_id)
+    assert updated is not None
+    assert updated.width == 32
 
 
 def test_seedvr2_video_autoencoder_accepts_assign_flag():

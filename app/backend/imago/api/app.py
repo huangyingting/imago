@@ -14,6 +14,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .routes import (
     ACCESS_TOKEN_ROUTES,
+    ADMIN_ROUTES,
+    AUTH_ROUTES,
     COMPARISON_ROUTES,
     EDIT_SESSION_ROUTES,
     IMAGE_ROUTES,
@@ -50,6 +52,8 @@ logger = logging.getLogger("imago.http_api")
 #: Complete declarative route table in exact match precedence order.
 ALL_ROUTES: tuple[ApiRoute, ...] = (
     *SERVICE_ROUTES,
+    *AUTH_ROUTES,
+    *ADMIN_ROUTES,
     *RECIPE_ROUTES,
     *COMPARISON_ROUTES,
     *WORKFLOW_ROUTES,
@@ -126,10 +130,14 @@ def create_asgi_app(
 
     async def handle_http(request: StarletteRequest) -> Response:
         server_address = server_address_getter()
-        host_error = check_host_header(request, server_address)
+        host_error = check_host_header(
+            request,
+            server_address,
+            public_authority=plane.auth.config.public_authority,
+        )
         if host_error is not None:
             return host_error
-        access_token, token_error = check_access_token(request, plane)
+        access_token, principal, token_error = check_access_token(request, plane)
         if token_error is not None:
             return token_error
 
@@ -146,6 +154,7 @@ def create_asgi_app(
             parts=parts,
             response_cache=response_cache,
             access_token=access_token,
+            principal=principal,
         )
 
         # Read-only OpenAPI 3.1 contract endpoint.

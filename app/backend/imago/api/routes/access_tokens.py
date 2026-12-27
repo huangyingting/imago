@@ -32,15 +32,22 @@ def _token_forbidden(ctx: ApiContext) -> Response | None:
     )
 
 
+def _token_owner_id(ctx: ApiContext) -> str | None:
+    if ctx.principal is not None and ctx.principal.user_id is not None:
+        return ctx.principal.user_id
+    return None
+
+
 def get_access_tokens(ctx: ApiContext) -> Response:
     if (forbidden := _token_forbidden(ctx)) is not None:
         return forbidden
     if ctx.raw_query:
         raise InvalidImageRequest("access tokens does not accept query parameters")
+    user_id = _token_owner_id(ctx)
     return json_response(
         ctx,
         HTTPStatus.OK,
-        {"tokens": [token.as_json() for token in ctx.plane.access_tokens.list()]},
+        {"tokens": [token.as_json() for token in ctx.plane.access_tokens.list(user_id=user_id)]},
     )
 
 
@@ -48,10 +55,18 @@ def post_access_token(ctx: ApiContext) -> Response:
     if (forbidden := _token_forbidden(ctx)) is not None:
         return forbidden
     payload = ctx.body
-    if not isinstance(payload, dict) or set(payload) != {"name", "scope", "expires_in_days"}:
-        raise AccessTokenError("request must hold exactly name, scope and expires_in_days")
+    if not isinstance(payload, dict) or set(payload) != {"name", "scopes", "expires_in_days"}:
+        raise AccessTokenError("request must hold exactly name, scopes and expires_in_days")
+    user_id = _token_owner_id(ctx)
+    workspace_id = ctx.principal.workspace_id if ctx.principal is not None else "default"
+    allow_admin = ctx.principal.is_admin() if ctx.principal is not None else True
     token, secret = ctx.plane.access_tokens.create(
-        payload["name"], payload["scope"], payload["expires_in_days"],
+        payload["name"],
+        payload["scopes"],
+        payload["expires_in_days"],
+        user_id=user_id,
+        workspace_id=workspace_id,
+        allow_admin_scope=allow_admin,
     )
     return json_response(
         ctx, HTTPStatus.CREATED, {"token": token.as_json(), "secret": secret},
@@ -64,7 +79,8 @@ def delete_access_token(ctx: ApiContext) -> Response:
     token_id = ctx.parts[2]
     if not TOKEN_ID_PATTERN.fullmatch(token_id):
         raise AccessTokenError("invalid access token ID")
-    if not ctx.plane.access_tokens.revoke(token_id):
+    user_id = _token_owner_id(ctx)
+    if not ctx.plane.access_tokens.revoke(token_id, user_id=user_id):
         return error_response(
             HTTPStatus.NOT_FOUND, "access_token_not_found", "access token not found",
         )

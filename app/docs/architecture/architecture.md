@@ -220,7 +220,7 @@ modes and prompt citation syntax come from the registered descriptors.
 ### Configuration
 
 `config.py` parses only schema-6 TOML (`CONFIG_SCHEMA`), rejects unknown keys, permits only the
-`[pipeline-overrides]` table, and requires pinned profile metadata. It resolves
+`[pipeline-overrides]`, `[storage]`, and `[auth]` tables, and requires pinned profile metadata. It resolves
 profile values before constructing the workflow configuration.
 
 Profile application is a separate mutation operation:
@@ -368,13 +368,12 @@ and within its declared dimension, pixel and aspect limits.
 | `.imago-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
 | `.imago-submitted-job-queue.sqlite3` | Submitted prompt jobs and results, plus comparison runs and reviews, workflow runs and edit sessions | SQLite WAL |
 | `.imago-idle-job-queue.sqlite3` | Lowest-priority generated prompt jobs and results | SQLite WAL |
-| `.imago-gallery-index.sqlite3` | Revision-keyed gallery records and search documents | Disposable; rebuilt at any other `GALLERY_INDEX_VERSION` |
+| `.imago-control-plane.sqlite3` | Authoritative SQLAlchemy Core control-plane database (SQLite default or PostgreSQL via `database-url`): image catalog, soft-delete trash, blob references, users, `(issuer, subject)` identities, server-side sessions, invitations, setup codes, personal access tokens, and audit events (`CONTROL_PLANE_SCHEMA_VERSION`) | SQLAlchemy Core (SQLite WAL or PostgreSQL) |
 | `.imago-idle-generation.json` | Idle retry and generator ownership state | Atomic replace |
 | `.imago-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
 | `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
 | `favorites.json` | Favorited catalog image IDs | Atomic replace |
 | `workflow-templates.json` | Custom workflow templates | Atomic replace |
-| `access-tokens.json` | Personal access tokens: name, scope, expiry, last use and a SHA-256 hash of each secret (`ACCESS_TOKEN_STORE_VERSION`) | Atomic replace under a file lock shared with the CLI; mode 0600 |
 | `identity-references/` | Content-addressed managed images shared by reference-mode, workflow, region-redraw and edit-session jobs | Protected while queued/running |
 | `thumbnails/` | Derived WebP cache | Disposable |
 

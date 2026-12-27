@@ -1,238 +1,392 @@
-"""Personal access tokens for scripts and other non-browser clients.
+"""Database-backed personal access tokens (PATs) for REST scripts and MCP clients.
 
-The Studio reaches the API through the operator's proxy, which signs people in.
-A script has no browser session, so the proxy lets requests that carry an
-``imago_pat_`` bearer token through to ``/v1/*`` unauthenticated and this store
-decides: every request presenting such a token is checked here, whichever route
-it took. Only a SHA-256 hash of each secret is kept; the secret is shown once,
-when the token is created.
+Each token is stored in the control-plane ``access_tokens`` table as a SHA-256
+hash of its secret (shown once on creation), bound to an optional owning
+``user_id`` and ``workspace_id``, and scoped to fine-grained capabilities:
+
+- ``read``: read-only access to catalog, jobs, defaults, and status
+- ``generate``: ``read`` plus submitting/cancelling jobs, workflows, edits,
+  comparisons, references, region redraws, and descriptions
+- ``manage``: ``generate`` plus mutating trash, favorites, recipes, workflow
+  templates, and defaults
+- ``admin``: ``manage`` plus ``/v1/admin/*`` (also requires an active admin user)
+
+PATs can never manage ``/v1/access-tokens`` or linked sign-in identities.
 """
 
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
-import threading
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
-from .fields import utc_now
-from .state import read_json_store, write_json_store
+from sqlalchemy import func, insert, select, update
 
-ACCESS_TOKEN_STORE_VERSION = 1
+from .auth.service import AuthPrincipal
+from .db.engine import ControlPlaneDatabase
+from .db.schema import DEFAULT_WORKSPACE_ID, access_tokens, users
+
 TOKEN_PREFIX = "imago_pat_"
-SCOPES = ("read", "write")
-MAX_TOKENS = 100
+SCOPES: tuple[str, ...] = ("read", "generate", "manage", "admin")
+_SCOPE_SET = frozenset(SCOPES)
+MAX_TOKENS_PER_USER = 100
 MAX_NAME_LENGTH = 80
 MAX_EXPIRY_DAYS = 3650
-#: ``last_used_at`` is rewritten at most this often per token.
+#: ``last_used_at`` is updated at most this often per token.
 LAST_USED_RESOLUTION = timedelta(hours=1)
 
 TOKEN_ID_PATTERN = re.compile(r"[0-9a-f]{12}")
 _SECRET_PATTERN = re.compile(rf"{TOKEN_PREFIX}([0-9a-f]{{12}})_[A-Za-z0-9_-]{{43}}")
+
+_GENERATE_PREFIXES = (
+    "/v1/jobs",
+    "/v1/workflows",
+    "/v1/edits",
+    "/v1/comparisons",
+    "/v1/regions",
+    "/v1/references",
+)
 
 
 class AccessTokenError(ValueError):
     """A token request the store refuses."""
 
 
-@dataclass(frozen=True)
-class AccessToken:
-    token_id: str
-    name: str
-    scope: str
-    created_at: str
-    expires_at: str | None
-    last_used_at: str | None
-    secret_hash: str
-
-    def allows(self, method: str) -> bool:
-        return self.scope == "write" or method in {"GET", "HEAD"}
-
-    def expired(self, now: datetime) -> bool:
-        return self.expires_at is not None and _parse(self.expires_at) <= now
-
-    def as_json(self) -> dict[str, Any]:
-        return {
-            "id": self.token_id,
-            "name": self.name,
-            "scope": self.scope,
-            "created_at": self.created_at,
-            "expires_at": self.expires_at,
-            "last_used_at": self.last_used_at,
-        }
-
-    def record(self) -> dict[str, Any]:
-        return {**self.as_json(), "hash": self.secret_hash}
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
-def _parse(value: str) -> datetime:
-    return datetime.fromisoformat(value)
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _iso(value: datetime | None) -> str | None:
+    dt = _as_utc(value)
+    return dt.isoformat(timespec="seconds") if dt is not None else None
 
 
 def _hash(secret: str) -> str:
     return hashlib.sha256(secret.encode("ascii")).hexdigest()
 
 
-def _token(entry: Any, path: Path) -> AccessToken:
-    keys = {"id", "name", "scope", "created_at", "expires_at", "last_used_at", "hash"}
-    if (
-        not isinstance(entry, dict)
-        or set(entry) != keys
-        or not isinstance(entry["id"], str)
-        or not TOKEN_ID_PATTERN.fullmatch(entry["id"])
-        or entry["scope"] not in SCOPES
-        or not all(isinstance(entry[key], str) for key in ("name", "created_at", "hash"))
-        or not all(entry[key] is None or isinstance(entry[key], str) for key in ("expires_at", "last_used_at"))
+def normalize_scopes(scopes: str | Sequence[str]) -> tuple[str, ...]:
+    """Validate and return a canonical ordered tuple of PAT scopes."""
+    if isinstance(scopes, str):
+        raw = [part.strip().lower() for part in scopes.split(",") if part.strip()]
+    elif isinstance(scopes, Sequence):
+        raw = [str(part).strip().lower() for part in scopes if isinstance(part, str) and part.strip()]
+    else:
+        raise AccessTokenError(f"scopes must be a non-empty list from: {', '.join(SCOPES)}")
+    if not raw:
+        raise AccessTokenError(f"scopes must contain at least one of: {', '.join(SCOPES)}")
+    unknown = [s for s in raw if s not in _SCOPE_SET]
+    if unknown:
+        raise AccessTokenError(
+            f"unknown scope {unknown[0]!r}; valid scopes are: {', '.join(SCOPES)}"
+        )
+    return tuple(scope for scope in SCOPES if scope in set(raw))
+
+
+def required_scope_for_request(method: str, path: str) -> str:
+    """Return the minimum capability scope required for an HTTP API request."""
+    if path.startswith("/v1/admin"):
+        return "admin"
+    if method in {"GET", "HEAD"}:
+        return "read"
+    if path.startswith(_GENERATE_PREFIXES) or (
+        path.startswith("/v1/images/") and path.endswith("/describe")
     ):
-        raise OSError(f"invalid access token store {path}")
+        return "generate"
+    return "manage"
+
+
+def scopes_allow(granted: frozenset[str] | tuple[str, ...], required: str) -> bool:
+    """Evaluate hierarchical PAT capability scopes."""
+    granted_set = frozenset(granted)
+    if required == "read":
+        return bool(granted_set & {"read", "generate", "manage", "admin"})
+    if required == "generate":
+        return bool(granted_set & {"generate", "manage", "admin"})
+    if required == "manage":
+        return bool(granted_set & {"manage", "admin"})
+    if required == "admin":
+        return "admin" in granted_set
+    return False
+
+
+@dataclass(frozen=True, slots=True)
+class AccessToken:
+    token_id: str
+    name: str
+    scopes: tuple[str, ...]
+    user_id: str | None
+    workspace_id: str
+    created_at: str
+    expires_at: str | None
+    last_used_at: str | None
+    secret_hash: str
+    user_role: str = "admin"
+    user_email: str | None = None
+    user_display_name: str = "Personal Access Token"
+    user_avatar_url: str | None = None
+
+    def allows(self, method: str, path: str = "/v1/jobs") -> bool:
+        required = required_scope_for_request(method, path)
+        if required == "admin" and self.user_id is not None and self.user_role != "admin":
+            return False
+        return scopes_allow(self.scopes, required)
+
+    def expired(self, now: datetime) -> bool:
+        if self.expires_at is None:
+            return False
+        return datetime.fromisoformat(self.expires_at) <= now
+
+    def as_principal(self) -> AuthPrincipal:
+        effective_scopes = set(self.scopes)
+        if self.user_id is not None and self.user_role != "admin":
+            effective_scopes.discard("admin")
+        return AuthPrincipal(
+            user_id=self.user_id,
+            email=self.user_email,
+            display_name=self.user_display_name,
+            avatar_url=self.user_avatar_url,
+            role=self.user_role if self.user_id is not None else (
+                "admin" if "admin" in self.scopes else "member"
+            ),
+            workspace_id=self.workspace_id,
+            auth_kind="pat",
+            scopes=frozenset(effective_scopes),
+            token_id=self.token_id,
+        )
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "id": self.token_id,
+            "name": self.name,
+            "scopes": list(self.scopes),
+            "user_id": self.user_id,
+            "workspace_id": self.workspace_id,
+            "created_at": self.created_at,
+            "expires_at": self.expires_at,
+            "last_used_at": self.last_used_at,
+        }
+
+
+def _decode_scopes(raw: str) -> tuple[str, ...]:
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return normalize_scopes(parsed)
+    except (ValueError, AccessTokenError):
+        pass
+    return normalize_scopes(raw)
+
+
+def _row_to_token(row: Any) -> AccessToken:
     return AccessToken(
-        token_id=entry["id"],
-        name=entry["name"],
-        scope=entry["scope"],
-        created_at=entry["created_at"],
-        expires_at=entry["expires_at"],
-        last_used_at=entry["last_used_at"],
-        secret_hash=entry["hash"],
+        token_id=row.id,
+        name=row.name,
+        scopes=_decode_scopes(row.scopes),
+        user_id=row.user_id,
+        workspace_id=row.workspace_id,
+        created_at=_iso(row.created_at) or "",
+        expires_at=_iso(row.expires_at),
+        last_used_at=_iso(row.last_used_at),
+        secret_hash=row.secret_hash,
+        user_role=getattr(row, "user_role", None) or "admin",
+        user_email=getattr(row, "user_email", None),
+        user_display_name=getattr(row, "user_display_name", None) or row.name,
+        user_avatar_url=getattr(row, "user_avatar_url", None),
     )
 
 
 class AccessTokenStore:
-    """JSON-backed token set, shared by the service and the CLI.
+    """Control-plane database PAT store shared by the HTTP API, MCP server, and CLI."""
 
-    The CLI may change the file while the service runs, so every read checks
-    the file's identity and every change takes an exclusive file lock around
-    its read-modify-write.
-    """
+    def __init__(self, target: ControlPlaneDatabase | str | os.PathLike[str]) -> None:
+        if isinstance(target, ControlPlaneDatabase):
+            self.db = target
+            self._owns_db = False
+        else:
+            self.db = ControlPlaneDatabase(target)
+            self._owns_db = True
 
-    FILENAME = "access-tokens.json"
+    def close(self) -> None:
+        if self._owns_db:
+            self.db.close()
 
-    def __init__(self, state_dir: str | os.PathLike):
-        self.path = Path(state_dir).expanduser().resolve() / self.FILENAME
-        self._lock_path = self.path.with_name(f".{self.FILENAME}.lock")
-        self._lock = threading.Lock()
-        self._identity: tuple[int, int, int] | None = None
-        self._tokens: dict[str, AccessToken] = {}
-
-    def _file_identity(self) -> tuple[int, int, int] | None:
-        try:
-            stat = self.path.stat()
-        except FileNotFoundError:
-            return None
-        return (stat.st_ino, stat.st_mtime_ns, stat.st_size)
-
-    def _load_locked(self) -> dict[str, AccessToken]:
-        identity = self._file_identity()
-        if identity is not None and identity == self._identity:
-            return self._tokens
-        payload = read_json_store(
-            self.path, "access token store", version=("version", ACCESS_TOKEN_STORE_VERSION),
+    def list(self, *, user_id: str | None = None) -> list[AccessToken]:
+        stmt = (
+            select(access_tokens)
+            .where(access_tokens.c.revoked_at.is_(None))
+            .order_by(access_tokens.c.created_at.desc())
         )
-        entries = [] if payload is None else payload.get("tokens")
-        if not isinstance(entries, list):
-            raise OSError(f"invalid access token store {self.path}")
-        tokens = {token.token_id: token for token in (_token(entry, self.path) for entry in entries)}
-        self._tokens = tokens
-        self._identity = identity
-        return tokens
+        if user_id is not None:
+            stmt = stmt.where(access_tokens.c.user_id == user_id)
+        with self.db.connect() as conn:
+            rows = conn.execute(stmt).all()
+        return [_row_to_token(row) for row in rows]
 
-    @contextmanager
-    def _changing(self) -> Iterator[dict[str, AccessToken]]:
-        """Yield a copy of the current tokens and store it when the block
-        returns, under both the thread lock and the cross-process file lock."""
-        with self._lock:
-            self._lock_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self._lock_path, "a") as lock_file:
-                fcntl.flock(lock_file, fcntl.LOCK_EX)
-                self._identity = None
-                tokens = dict(self._load_locked())
-                yield tokens
-                write_json_store(
-                    self.path,
-                    {
-                        "version": ACCESS_TOKEN_STORE_VERSION,
-                        "tokens": [token.record() for token in tokens.values()],
-                    },
-                    mode=0o600,
-                )
-                self._tokens = tokens
-                self._identity = self._file_identity()
-
-    def list(self) -> list[AccessToken]:
-        with self._lock:
-            tokens = self._load_locked()
-        return sorted(tokens.values(), key=lambda token: token.created_at, reverse=True)
-
-    def create(self, name: str, scope: str, expires_in_days: int | None) -> tuple[AccessToken, str]:
-        """Create a token and return it with its secret, which is not stored."""
-        name = name.strip() if isinstance(name, str) else ""
-        if not name or len(name) > MAX_NAME_LENGTH or any(ord(character) < 32 for character in name):
-            raise AccessTokenError(f"name must be 1 to {MAX_NAME_LENGTH} printable characters")
-        if scope not in SCOPES:
-            raise AccessTokenError(f"scope must be one of: {', '.join(SCOPES)}")
+    def create(
+        self,
+        name: str,
+        scopes: str | Sequence[str],
+        expires_in_days: int | None,
+        *,
+        user_id: str | None = None,
+        workspace_id: str = DEFAULT_WORKSPACE_ID,
+        allow_admin_scope: bool = True,
+    ) -> tuple[AccessToken, str]:
+        """Create a PAT and return ``(token, plaintext_secret)``."""
+        cleaned_name = name.strip() if isinstance(name, str) else ""
+        if (
+            not cleaned_name
+            or len(cleaned_name) > MAX_NAME_LENGTH
+            or any(ord(character) < 32 for character in cleaned_name)
+        ):
+            raise AccessTokenError(
+                f"name must be 1 to {MAX_NAME_LENGTH} printable characters"
+            )
+        norm_scopes = normalize_scopes(scopes)
+        if "admin" in norm_scopes and not allow_admin_scope:
+            raise AccessTokenError("only administrators may create tokens with 'admin' scope")
         if expires_in_days is not None and (
             isinstance(expires_in_days, bool)
             or not isinstance(expires_in_days, int)
             or not 1 <= expires_in_days <= MAX_EXPIRY_DAYS
         ):
-            raise AccessTokenError(f"expires_in_days must be 1 to {MAX_EXPIRY_DAYS}, or null for no expiry")
-        now = datetime.now(timezone.utc)
-        with self._changing() as tokens:
-            if len(tokens) >= MAX_TOKENS:
-                raise AccessTokenError(f"at most {MAX_TOKENS} access tokens may exist")
-            token_id = secrets.token_hex(6)
-            while token_id in tokens:
-                token_id = secrets.token_hex(6)
-            secret = f"{TOKEN_PREFIX}{token_id}_{secrets.token_urlsafe(32)}"
-            token = AccessToken(
-                token_id=token_id,
-                name=name,
-                scope=scope,
-                created_at=utc_now(),
-                expires_at=(
-                    None if expires_in_days is None
-                    else (now + timedelta(days=expires_in_days)).isoformat(timespec="seconds")
-                ),
-                last_used_at=None,
-                secret_hash=_hash(secret),
+            raise AccessTokenError(
+                f"expires_in_days must be 1 to {MAX_EXPIRY_DAYS}, or null for no expiry"
             )
-            tokens[token_id] = token
-        return token, secret
 
-    def revoke(self, token_id: str) -> bool:
-        with self._changing() as tokens:
-            return tokens.pop(token_id, None) is not None
+        now = _utc_now()
+        expires_at = (
+            None if expires_in_days is None else now + timedelta(days=expires_in_days)
+        )
+        with self.db.begin() as conn:
+            count_stmt = (
+                select(func.count())
+                .select_from(access_tokens)
+                .where(access_tokens.c.revoked_at.is_(None))
+            )
+            if user_id is not None:
+                count_stmt = count_stmt.where(access_tokens.c.user_id == user_id)
+            active_count = int(conn.execute(count_stmt).scalar_one())
+            if active_count >= MAX_TOKENS_PER_USER:
+                raise AccessTokenError(
+                    f"at most {MAX_TOKENS_PER_USER} active access tokens may exist"
+                )
+            token_id = secrets.token_hex(6)
+            while (
+                conn.execute(
+                    select(access_tokens.c.id).where(access_tokens.c.id == token_id)
+                ).first()
+                is not None
+            ):
+                token_id = secrets.token_hex(6)
+
+            secret = f"{TOKEN_PREFIX}{token_id}_{secrets.token_urlsafe(32)}"
+            secret_hash = _hash(secret)
+            conn.execute(
+                insert(access_tokens).values(
+                    id=token_id,
+                    user_id=user_id,
+                    workspace_id=workspace_id,
+                    name=cleaned_name,
+                    scopes=json.dumps(list(norm_scopes)),
+                    secret_hash=secret_hash,
+                    created_at=now,
+                    expires_at=expires_at,
+                    last_used_at=None,
+                    revoked_at=None,
+                )
+            )
+            row = conn.execute(
+                select(access_tokens).where(access_tokens.c.id == token_id)
+            ).first()
+        return _row_to_token(row), secret
+
+    def revoke(self, token_id: str, *, user_id: str | None = None) -> bool:
+        now = _utc_now()
+        stmt = (
+            update(access_tokens)
+            .where(
+                access_tokens.c.id == token_id,
+                access_tokens.c.revoked_at.is_(None),
+            )
+            .values(revoked_at=now)
+        )
+        if user_id is not None:
+            stmt = stmt.where(access_tokens.c.user_id == user_id)
+        with self.db.begin() as conn:
+            result = conn.execute(stmt)
+        return int(result.rowcount or 0) > 0
 
     def authenticate(self, secret: str) -> AccessToken | None:
-        """The live token ``secret`` belongs to, or None."""
+        """Return the live token matching ``secret``, or None."""
         match = _SECRET_PATTERN.fullmatch(secret)
         if match is None:
             return None
-        with self._lock:
-            token = self._load_locked().get(match.group(1))
-        now = datetime.now(timezone.utc)
-        if (
-            token is None
-            or not hmac.compare_digest(token.secret_hash, _hash(secret))
-            or token.expired(now)
+        token_id = match.group(1)
+        now = _utc_now()
+        with self.db.connect() as conn:
+            row = conn.execute(
+                select(
+                    access_tokens.c.id,
+                    access_tokens.c.user_id,
+                    access_tokens.c.workspace_id,
+                    access_tokens.c.name,
+                    access_tokens.c.scopes,
+                    access_tokens.c.secret_hash,
+                    access_tokens.c.created_at,
+                    access_tokens.c.expires_at,
+                    access_tokens.c.last_used_at,
+                    access_tokens.c.revoked_at,
+                    users.c.role.label("user_role"),
+                    users.c.email.label("user_email"),
+                    users.c.display_name.label("user_display_name"),
+                    users.c.avatar_url.label("user_avatar_url"),
+                    users.c.status.label("user_status"),
+                    users.c.disabled_at.label("user_disabled_at"),
+                )
+                .select_from(
+                    access_tokens.outerjoin(users, access_tokens.c.user_id == users.c.id)
+                )
+                .where(access_tokens.c.id == token_id)
+            ).first()
+        if row is None or row.revoked_at is not None:
+            return None
+        if not hmac.compare_digest(row.secret_hash, _hash(secret)):
+            return None
+        if row.expires_at is not None and _as_utc(row.expires_at) <= now:  # type: ignore[operator]
+            return None
+        # Reject tokens bound to a disabled or deleted user.
+        if row.user_id is not None and (
+            row.user_disabled_at is not None or row.user_status != "active"
         ):
             return None
-        if token.last_used_at is None or now - _parse(token.last_used_at) >= LAST_USED_RESOLUTION:
+
+        last_used = _as_utc(row.last_used_at)
+        if last_used is None or (now - last_used) >= LAST_USED_RESOLUTION:
             try:
-                with self._changing() as tokens:
-                    current = tokens.get(token.token_id)
-                    if current is not None:
-                        tokens[token.token_id] = AccessToken(
-                            **{**current.__dict__, "last_used_at": utc_now()}
-                        )
-            except OSError:
+                with self.db.begin() as conn:
+                    conn.execute(
+                        update(access_tokens)
+                        .where(access_tokens.c.id == token_id)
+                        .values(last_used_at=now)
+                    )
+            except Exception:
                 pass
-        return token
+
+        return _row_to_token(row)

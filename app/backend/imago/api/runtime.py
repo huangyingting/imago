@@ -24,7 +24,14 @@ import orjson
 from starlette.requests import ClientDisconnect, Request as StarletteRequest
 from starlette.responses import Response, StreamingResponse
 
-from ..access_tokens import TOKEN_PREFIX, AccessToken, AccessTokenError
+from ..access_tokens import (
+    TOKEN_PREFIX,
+    AccessToken,
+    AccessTokenError,
+    required_scope_for_request,
+)
+from ..auth.service import AuthError, AuthPrincipal
+from ..db.schema import DEFAULT_WORKSPACE_ID
 from ..comparisons import (
     ComparisonNotFoundError,
     ComparisonReviewConflictError,
@@ -59,6 +66,12 @@ from ..recipes import (
     RecipeNotFoundError,
 )
 from ..residency import MemoryAdmissionError
+from ..storage.base import (
+    BlobNotFoundError,
+    BlobStore,
+    InvalidByteRangeError,
+    parse_http_range,
+)
 from ..workflow_templates import (
     InvalidWorkflowRunRequest,
     InvalidWorkflowTemplateRequest,
@@ -160,8 +173,10 @@ class ApiContext:
     content_type: str = ""
     response_cache: ResponseCache | None = None
     #: The personal access token that authenticated the request; None for a
-    #: request without one (a browser session admitted by the proxy).
+    #: request without one (a browser session or loopback dev request).
     access_token: AccessToken | None = None
+    #: Resolved caller identity (session user, PAT user, or local anonymous).
+    principal: AuthPrincipal | None = None
 
     @property
     def method(self) -> str:
@@ -594,6 +609,134 @@ def file_response(
     )
 
 
+def blob_response(
+    ctx: ApiContext,
+    blob_store: BlobStore,
+    blob_key: str,
+    content_type: str,
+    *,
+    disposition: str | None = None,
+    download_name: str | None = None,
+    cache_control: str = "no-store",
+    etag: str | None = None,
+    presign_ttl_seconds: int = 900,
+) -> Response:
+    """Serve a blob via 302 presigned redirect (cloud) or Range-capable streaming (disk)."""
+    if etag is not None and matches_etag(ctx.request, etag):
+        return not_modified_response(etag, cache_control)
+
+    presigned = blob_store.presign_get(
+        blob_key,
+        ttl_seconds=presign_ttl_seconds,
+        download_name=download_name,
+        inline=True,
+    )
+    if presigned is not None:
+        headers = _base_headers(cache_control="private, no-store")
+        headers["Location"] = presigned
+        headers["Content-Length"] = "0"
+        return Response(
+            content=b"",
+            status_code=int(HTTPStatus.FOUND),
+            headers=headers,
+        )
+
+    info = blob_store.head(blob_key)
+    if info is None:
+        return error_response(
+            HTTPStatus.NOT_FOUND,
+            "image_not_found",
+            "image no longer exists",
+        )
+
+    range_header = ctx.request.headers.get("range")
+    byte_range: tuple[int, int] | None = None
+    if range_header:
+        try:
+            byte_range = parse_http_range(range_header, info.size)
+        except InvalidByteRangeError:
+            headers = _base_headers(cache_control=cache_control)
+            headers["Content-Range"] = f"bytes */{info.size}"
+            headers["Accept-Ranges"] = "bytes"
+            headers["Content-Length"] = "0"
+            return Response(
+                content=b"",
+                status_code=int(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE),
+                headers=headers,
+            )
+
+    try:
+        stream = blob_store.open(blob_key, byte_range=byte_range)
+    except BlobNotFoundError:
+        return error_response(
+            HTTPStatus.NOT_FOUND,
+            "image_not_found",
+            "image no longer exists",
+        )
+    except InvalidByteRangeError:
+        headers = _base_headers(cache_control=cache_control)
+        headers["Content-Range"] = f"bytes */{info.size}"
+        headers["Accept-Ranges"] = "bytes"
+        headers["Content-Length"] = "0"
+        return Response(
+            content=b"",
+            status_code=int(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE),
+            headers=headers,
+        )
+
+    status = HTTPStatus.PARTIAL_CONTENT if byte_range is not None else HTTPStatus.OK
+    headers = _base_headers(
+        cache_control=cache_control,
+        disposition=disposition,
+        etag=etag,
+    )
+    headers["Accept-Ranges"] = "bytes"
+    headers["Content-Length"] = str(stream.length)
+    if byte_range is not None:
+        headers["Content-Range"] = (
+            f"bytes {stream.start}-{stream.end}/{stream.info.size}"
+        )
+
+    if ctx.is_head:
+        stream.close()
+        return Response(
+            content=b"",
+            status_code=int(status),
+            headers=headers,
+            media_type=content_type,
+        )
+
+    if stream.length <= INLINE_FILE_MAX_BYTES:
+        try:
+            data = stream.read_all()
+        finally:
+            stream.close()
+        headers["Content-Length"] = str(len(data))
+        return Response(
+            content=data,
+            status_code=int(status),
+            headers=headers,
+            media_type=content_type,
+        )
+
+    async def _stream_blob() -> AsyncIterator[bytes]:
+        try:
+            while True:
+                chunk = await anyio.to_thread.run_sync(stream.read, STREAM_CHUNK_BYTES)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            await anyio.to_thread.run_sync(stream.close)
+
+    return StreamingResponse(
+        _stream_blob(),
+        status_code=int(status),
+        headers=headers,
+        media_type=content_type,
+    )
+
+
 def archive_file_response(archive: Path, filename: str) -> Response:
     """Stream a temporary ZIP archive and remove it once streaming finishes."""
     size = archive.stat().st_size
@@ -878,6 +1021,8 @@ def ui_static_response(
 def check_host_header(
     request: StarletteRequest,
     server_address: tuple[str, int],
+    *,
+    public_authority: str | None = None,
 ) -> Response | None:
     """Reject missing, duplicate, or foreign Host headers (DNS rebinding guard)."""
     authorities = [
@@ -886,10 +1031,16 @@ def check_host_header(
         if key == b"host"
     ]
     host, port = server_address
-    if len(authorities) == 1 and matches_server_authority(
-        authorities[0], str(host), int(port)
-    ):
-        return None
+    if len(authorities) == 1:
+        authority = authorities[0]
+        if matches_server_authority(authority, str(host), int(port)):
+            return None
+        if (
+            public_authority
+            and authority == authority.strip()
+            and authority.casefold() == public_authority.casefold()
+        ):
+            return None
     return error_response(
         HTTPStatus.MISDIRECTED_REQUEST,
         "misdirected_request",
@@ -898,50 +1049,101 @@ def check_host_header(
     )
 
 
+_LOCAL_ANONYMOUS_PRINCIPAL = AuthPrincipal(
+    user_id=None,
+    email=None,
+    display_name="Local Operator",
+    avatar_url=None,
+    role="admin",
+    workspace_id=DEFAULT_WORKSPACE_ID,
+    auth_kind="anonymous",
+    scopes=frozenset({"read", "generate", "manage", "admin"}),
+)
+
+
+def _is_public_api_path(path: str) -> bool:
+    if path in {"/health", "/openapi.json", "/v1/auth/me", "/v1/auth/providers", "/v1/auth/logout"}:
+        return True
+    if path.startswith("/v1/auth/login/") or path.startswith("/v1/auth/callback/"):
+        return True
+    return not path.startswith("/v1/")
+
+
 def check_access_token(
     request: StarletteRequest,
     plane: ControlPlane,
-) -> tuple[AccessToken | None, Response | None]:
-    """Authenticate a request that presents a personal access token.
+) -> tuple[AccessToken | None, AuthPrincipal | None, Response | None]:
+    """Authenticate a request via Bearer PAT or server-side session cookie.
 
-    The proxy admits ``/v1/*`` requests carrying an ``imago_pat_`` bearer
-    token without its own sign-in, so any request in which that prefix
-    appears in an Authorization header is checked here: it must carry exactly
-    one Authorization header, holding a live token whose scope allows the
-    method. Requests without the prefix are left to the proxy, as before.
+    - Any ``Authorization`` header carrying an ``imago_pat_`` token (or any
+      ``Bearer`` token when ``auth.enabled`` is true) is verified against the
+      control-plane ``access_tokens`` table and checked for the required scope.
+    - When ``auth.enabled`` is true, requests without a PAT are authenticated
+      via the server-side session cookie; non-public ``/v1/*`` requests with no
+      valid session or PAT are rejected with ``401 unauthenticated``.
+    - When ``auth.enabled`` is false, requests without a PAT resolve to the
+      local loopback anonymous operator principal.
     """
     values = [
         value.decode("latin-1")
         for key, value in request.scope.get("headers", ())
         if key == b"authorization"
     ]
-    if not any(TOKEN_PREFIX in value for value in values):
-        return None, None
-    scheme, _, secret = values[0].strip().partition(" ") if len(values) == 1 else ("", "", "")
-    token = (
-        plane.access_tokens.authenticate(secret.strip())
-        if scheme.lower() == "bearer"
-        else None
+    auth_enabled = plane.auth.enabled
+    has_pat_hint = any(TOKEN_PREFIX in value for value in values)
+    has_bearer = any(value.strip().lower().startswith("bearer ") for value in values)
+
+    if has_pat_hint or (auth_enabled and has_bearer):
+        scheme, _, secret = values[0].strip().partition(" ") if len(values) == 1 else ("", "", "")
+        token = (
+            plane.access_tokens.authenticate(secret.strip())
+            if scheme.lower() == "bearer"
+            else None
+        )
+        if token is None:
+            response = error_response(
+                HTTPStatus.UNAUTHORIZED,
+                "invalid_token",
+                "the access token is invalid, expired or revoked",
+                close_connection=True,
+            )
+            response.headers["WWW-Authenticate"] = 'Bearer error="invalid_token"'
+            return None, None, response
+        method = request.method.upper()
+        path = request.url.path
+        if not token.allows(method, path):
+            required = required_scope_for_request(method, path)
+            response = error_response(
+                HTTPStatus.FORBIDDEN,
+                "insufficient_scope",
+                f"this access token requires '{required}' scope",
+                close_connection=True,
+            )
+            response.headers["WWW-Authenticate"] = (
+                f'Bearer error="insufficient_scope", scope="{required}"'
+            )
+            return None, None, response
+        return token, token.as_principal(), None
+
+    if not auth_enabled:
+        return None, _LOCAL_ANONYMOUS_PRINCIPAL, None
+
+    cookie_token = request.cookies.get(plane.auth.config.session_cookie_name)
+    principal = plane.auth.authenticate_session(cookie_token) if cookie_token else None
+    if principal is not None:
+        return None, principal, None
+
+    if _is_public_api_path(request.url.path):
+        return None, None, None
+
+    response = error_response(
+        HTTPStatus.UNAUTHORIZED,
+        "unauthenticated",
+        "authentication is required",
+        close_connection=True,
     )
-    if token is None:
-        response = error_response(
-            HTTPStatus.UNAUTHORIZED,
-            "invalid_token",
-            "the access token is invalid, expired or revoked",
-            close_connection=True,
-        )
-        response.headers["WWW-Authenticate"] = 'Bearer error="invalid_token"'
-        return None, response
-    if not token.allows(request.method.upper()):
-        response = error_response(
-            HTTPStatus.FORBIDDEN,
-            "insufficient_scope",
-            "this access token is read-only",
-            close_connection=True,
-        )
-        response.headers["WWW-Authenticate"] = 'Bearer error="insufficient_scope", scope="write"'
-        return None, response
-    return token, None
+    response.headers["WWW-Authenticate"] = 'Bearer realm="Imago"'
+    return None, None, response
 
 
 def check_mutation_guards(
@@ -971,6 +1173,10 @@ def check_mutation_guards(
         host_header = (request.headers.get("host") or "").strip()
         host, port = server_address
         origin_authority = parsed_origin.netloc
+        public_origin = plane.auth.config.public_origin
+        public_origin_match = bool(
+            public_origin and origin.rstrip("/").casefold() == public_origin.casefold()
+        )
         forwarded_match = False
         if origin_authority:
             peer = request.client.host if request.client else ""
@@ -991,6 +1197,7 @@ def check_mutation_guards(
                     forwarded_match = True
         if not origin_authority or (
             fetch_site != "same-origin"
+            and not public_origin_match
             and not forwarded_match
             and origin_authority.casefold() != host_header.casefold()
             and not matches_server_authority(origin_authority, str(host), int(port))
@@ -1331,7 +1538,7 @@ DOMAIN_ERRORS: tuple[
         str,
     ),
 )
-DOMAIN_ERROR_TYPES = tuple(entry[0] for entry in DOMAIN_ERRORS)
+DOMAIN_ERROR_TYPES = (AuthError, *(entry[0] for entry in DOMAIN_ERRORS))
 INVALID_REQUEST_ERRORS = (
     InvalidJobRequest,
     InvalidIdentityReference,
@@ -1347,6 +1554,13 @@ def domain_error_response(
     *,
     close_connection: bool,
 ) -> Response:
+    if isinstance(exc, AuthError):
+        return error_response(
+            exc.status,
+            exc.code,
+            str(exc),
+            close_connection=close_connection,
+        )
     if route.invalid_code is not None and isinstance(exc, INVALID_REQUEST_ERRORS):
         return error_response(
             HTTPStatus.BAD_REQUEST,

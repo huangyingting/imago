@@ -12,14 +12,14 @@ export const accessTokensApi = {
 
   createAccessToken(
     name: string,
-    scope: AccessTokenScope,
+    scopes: AccessTokenScope[],
     expiresInDays: number | null,
     signal?: AbortSignal,
   ): Promise<AccessTokenCreateResponse> {
     return requestJson("/v1/access-tokens", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, scope, expires_in_days: expiresInDays }),
+      body: JSON.stringify({ name, scopes, expires_in_days: expiresInDays }),
       signal,
     });
   },

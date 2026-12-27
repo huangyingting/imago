@@ -100,7 +100,8 @@ describe("AccessTokensModal", () => {
     const token = {
       id: "0123456789ab",
       name: "nightly",
-      scope: "write" as const,
+      scopes: ["manage" as const],
+      workspace_id: "default",
       created_at: "2026-12-26T00:00:00+00:00",
       expires_at: "2027-03-26T00:00:00+00:00",
       last_used_at: null,
@@ -128,7 +129,7 @@ describe("AccessTokensModal", () => {
     });
     await flush(harness);
 
-    expect(create).toHaveBeenCalledWith("nightly", "write", 90);
+    expect(create).toHaveBeenCalledWith("nightly", ["manage"], 90);
     expect(overlay().querySelector(".access-tokens__secret code")?.textContent).toBe(
       "imago_pat_0123456789ab_secret",
     );
@@ -141,6 +142,17 @@ describe("AccessTokensModal", () => {
     });
     await flush(harness);
     expect(revoke).toHaveBeenCalledWith("0123456789ab");
+    harness.unmount();
+  });
+
+  it("hides the admin scope option for member accounts", async () => {
+    vi.spyOn(api, "accessTokens").mockResolvedValue({ tokens: [] });
+    const harness = render(
+      <AccessTokensModal open onClose={() => {}} userRole="member" />,
+    );
+    await flush(harness);
+    expect(overlay().textContent).toContain("Generate images");
+    expect(overlay().textContent).not.toContain("Admin");
     harness.unmount();
   });
 });

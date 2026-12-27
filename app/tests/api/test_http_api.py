@@ -4969,10 +4969,8 @@ def test_publishing_inserts_into_the_cached_order(tmp_path):
     _image(newest, (16, 16))
     os.utime(newest, ns=(2**62, 2**62))
     assert catalog.register_output_paths([str(newest)])
-    cached = catalog._gallery_records
-    assert cached is not None and cached[0].relative_path == "newest.png"
-    by_sort = sorted(cached, key=catalog._order_key, reverse=True)
-    assert list(cached) == by_sort
+    ordered, _cursor, total = catalog.search()
+    assert total == 4 and ordered[0].relative_path == "newest.png"
     assert catalog.search(limit=1)[0][0].relative_path == "newest.png"
 
 

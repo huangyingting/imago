@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..access_tokens import AccessTokenStore
+from ..auth.config import AuthConfig
+from ..auth.service import AuthService
 from ..comparison_runs import ComparisonStore
+from ..db.sweeper import BlobSweeper
 from ..deployment import DEPLOYMENT_JOURNAL_ENV, DEPLOYMENT_MARKER_ENV
 from ..edit_sessions import EditSessionStore
 from ..events import DEFAULT_MAX_SUBSCRIBERS, EventHub
@@ -61,14 +64,23 @@ class ControlPlane:
         workflow_run_store: WorkflowRunStore | None = None,
         edit_session_store: EditSessionStore | None = None,
         region_redrawer: Callable[..., Any] | None = None,
+        auth_config: AuthConfig | None = None,
+        auth_service: AuthService | None = None,
     ) -> None:
         self.backfill_thumbnails = backfill_thumbnails
         self.catalog = catalog
+        self.db = catalog.db
+        self.blob_store = catalog.blob_store
+        self.sweeper = BlobSweeper(self.db, self.blob_store)
         self.status = status
         self.favorites = favorites or FavoriteStore(
             catalog.thumbnail_root.parent
         )
-        self.access_tokens = AccessTokenStore(catalog.thumbnail_root.parent)
+        self.access_tokens = AccessTokenStore(self.db)
+        resolved_auth_config = auth_config
+        if resolved_auth_config is None and job_config is not None and job_config.auth_config:
+            resolved_auth_config = AuthConfig.from_mapping(job_config.auth_config)
+        self.auth = auth_service or AuthService(self.db, resolved_auth_config)
         self.image_describer = image_describer
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
@@ -235,6 +247,7 @@ class ControlPlane:
             self.submitted_jobs.set_change_callback(None)
 
     def start_background_work(self) -> None:
+        self.sweeper.start()
         if self.submitted_jobs is not None:
             self.run_service.prune_all()
         if self.backfill_thumbnails:
@@ -258,5 +271,6 @@ class ControlPlane:
             logger.exception("thumbnail backfill failed")
 
     def close(self) -> None:
+        self.sweeper.stop()
         self.detach_observers()
         self.events.close()

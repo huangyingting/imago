@@ -17,6 +17,8 @@ import pytest
 from imago import batch, store_check
 from imago.backup import DATABASES, STATE_FILES
 from imago.comparison_runs import ComparisonStore
+from imago.db.engine import ControlPlaneDatabase
+from imago.db.schema import CONTROL_PLANE_DB_NAME
 from imago.edit_sessions import EditSessionStore
 from imago.jobs import (
     IDLE_JOB_QUEUE_DATABASE_NAME,
@@ -52,6 +54,7 @@ def _populate(root: Path) -> Path:
     (prompts / "a.txt").write_text("first\nsecond\n")
     with batch.SourceQueue(prompts / "a.txt", state) as queue:
         queue.reconcile()
+    ControlPlaneDatabase(state).close()
     SubmittedJobQueue(state).close()
     IdleJobQueue(state).close()
     for store_type in (ComparisonStore, WorkflowRunStore, EditSessionStore):
@@ -91,7 +94,10 @@ def _fingerprint(directory: Path) -> dict[str, tuple]:
 
 def test_the_check_covers_every_store_the_state_directory_keeps():
     checked = {name for _label, name, _version in store_check.JSON_STORES}
-    checked |= {name for _label, name in store_check.JOB_DATABASES} | {SOURCE_QUEUE}
+    checked |= {name for _label, name in store_check.JOB_DATABASES} | {
+        SOURCE_QUEUE,
+        CONTROL_PLANE_DB_NAME,
+    }
     assert checked == STATE_FILES | DATABASES
 
 

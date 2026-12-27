@@ -7,6 +7,7 @@ import {
 import { useContext, type ReactNode } from "react";
 
 import type {
+  AuthMeResponse,
   GenerationData,
   GenerationDefaults,
   ServiceStatus,
@@ -55,6 +56,15 @@ export function useServiceStatusQuery(
     enabled: !streamLive,
     refetchInterval: streamLive ? false : fallbackPollMs,
     staleTime: streamLive ? Infinity : 0,
+  });
+}
+
+export function useAuthMeQuery(): UseQueryResult<AuthMeResponse, Error> {
+  return useQuery({
+    queryKey: queryKeys.authMe(),
+    queryFn: ({ signal }) => api.authMe(signal),
+    retry: false,
+    staleTime: staleTimeFor(60_000),
   });
 }
 

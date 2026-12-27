@@ -47,7 +47,9 @@ from .profiles import (
 )
 from . import final_cleanup, restoration, tonal_balance
 from .image_output import QUALITY_RANGE
+from .auth.config import AuthConfig
 from .state import atomic_write_text, fsync_directory
+from .storage.factory import StorageConfig
 from .loaders import DEFAULT_MODEL_ROOT
 from .bundles import BundleError, backend_for_model, default_loras
 from .backends.registry import descriptor_for, registered_descriptors
@@ -423,14 +425,31 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
         raise SystemExit(f"{file}: expected a table of options at the top level")
 
     overrides = raw.pop("pipeline-overrides", None)
+    storage_table = raw.pop("storage", None)
+    auth_table = raw.pop("auth", None)
     unexpected_tables = [
         key for key, value in raw.items() if isinstance(value, dict)
     ]
     if unexpected_tables:
         key = unexpected_tables[0]
         raise SystemExit(
-            f"{file}: unsupported table [{key}]; only [pipeline-overrides] is allowed"
+            f"{file}: unsupported table [{key}]; only [pipeline-overrides], "
+            "[storage], and [auth] are allowed"
         )
+    if storage_table is not None:
+        if not isinstance(storage_table, dict):
+            raise SystemExit(f"{file}: storage must be a table")
+        try:
+            StorageConfig.from_mapping(storage_table)
+        except ValueError as exc:
+            raise SystemExit(f"{file}: [storage]: {exc}") from exc
+    if auth_table is not None:
+        if not isinstance(auth_table, dict):
+            raise SystemExit(f"{file}: auth must be a table")
+        try:
+            AuthConfig.from_mapping(auth_table)
+        except ValueError as exc:
+            raise SystemExit(f"{file}: [auth]: {exc}") from exc
 
     profile_metadata: dict[str, Any] = {}
     metadata_keys = {
@@ -501,6 +520,8 @@ def load_config(path: str, valid: dict[str, str]) -> dict[str, Any]:
             "config_schema": schema,
             "pipeline_profile": profile_name,
             "profile_revision": revision,
+            "storage_config": dict(storage_table) if storage_table else {},
+            "auth_config": dict(auth_table) if auth_table else {},
         }
     )
     return out
@@ -517,15 +538,32 @@ class AppliedProfile:
     removed_pipeline_keys: tuple[str, ...]
 
 
+def _render_toml_table(lines: list[str], header: str, table: dict[str, Any]) -> None:
+    scalars = {k: v for k, v in table.items() if not isinstance(v, dict)}
+    nested = {k: v for k, v in table.items() if isinstance(v, dict)}
+    if scalars or not nested:
+        lines.extend(("", f"[{header}]"))
+        for key, value in scalars.items():
+            lines.append(f"{key} = {_toml_value(value)}")
+    for subkey, subtable in nested.items():
+        _render_toml_table(lines, f"{header}.{subkey}", subtable)
+
+
 def _render_mapping(
     values: dict[str, Any],
     overrides: dict[str, Any] | None = None,
+    *,
+    extra_tables: dict[str, dict[str, Any]] | None = None,
 ) -> str:
     lines = [
         "# Imago configuration. Profile intent is resolved by the installed code.",
     ]
     for key, value in values.items():
         lines.append(f"{key} = {_toml_value(value)}")
+    if extra_tables:
+        for table_name, table_values in extra_tables.items():
+            if table_values:
+                _render_toml_table(lines, table_name, table_values)
     if overrides:
         lines.extend(("", "[pipeline-overrides]"))
         for key, value in overrides.items():
@@ -576,6 +614,11 @@ def apply_pipeline_profile(
         dict,
     ):
         raise SystemExit(f"{file}: pipeline-overrides must be a table")
+    extra_tables: dict[str, dict[str, Any]] = {}
+    for table_name in ("storage", "auth"):
+        table = raw.pop(table_name, None)
+        if table is not None:
+            extra_tables[table_name] = table
 
     for key in (
         "config-schema",
@@ -589,7 +632,7 @@ def apply_pipeline_profile(
         "profile-revision": revision,
         **raw,
     }
-    rendered = _render_mapping(rendered_values, overrides)
+    rendered = _render_mapping(rendered_values, overrides, extra_tables=extra_tables)
 
     file.parent.mkdir(parents=True, exist_ok=True)
     mode = file.stat().st_mode

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Iterable
 
 from .batch import SOURCE_QUEUE_DATABASE_NAME, THEME_PROGRESS_NAME
+from .db.schema import CONTROL_PLANE_DB_NAME
 from .identity_references import REFERENCE_DIRECTORY, REFERENCE_ID_PATTERN, reference_id
 from .jobs import IDLE_JOB_QUEUE_DATABASE_NAME, SUBMITTED_JOB_QUEUE_DATABASE_NAME
 from .state import atomic_write_text, fsync_directory, open_sqlite
@@ -23,7 +24,6 @@ from .favorites import FavoriteStore
 from .recipes import RecipeStore
 from .render_loops import IDLE_STATE_FILE
 from .workflow_templates import WorkflowTemplateStore
-from .access_tokens import AccessTokenStore
 
 logger = logging.getLogger(__name__)
 
@@ -33,14 +33,18 @@ GIB = 1024 ** 3
 #: its rollback, reading these two sets through the release it installs. Each
 #: is named by the store that owns it.
 STATE_FILES = {
-    AccessTokenStore.FILENAME,
     RecipeStore.FILENAME,
     FavoriteStore.FILENAME,
     IDLE_STATE_FILE,
     THEME_PROGRESS_NAME,
     WorkflowTemplateStore.FILENAME,
 }
-DATABASES = {SOURCE_QUEUE_DATABASE_NAME, SUBMITTED_JOB_QUEUE_DATABASE_NAME, IDLE_JOB_QUEUE_DATABASE_NAME}
+DATABASES = {
+    CONTROL_PLANE_DB_NAME,
+    SOURCE_QUEUE_DATABASE_NAME,
+    SUBMITTED_JOB_QUEUE_DATABASE_NAME,
+    IDLE_JOB_QUEUE_DATABASE_NAME,
+}
 _TEMPLATE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _TEMPLATE_PREVIEW_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}\.(?:webp|png|jpe?g)$")
 

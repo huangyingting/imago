@@ -2,6 +2,7 @@ import type { ImageFilters } from "../types/api";
 
 export const queryKeys = {
   all: ["imago"] as const,
+  authMe: () => [...queryKeys.all, "authMe"] as const,
   status: () => [...queryKeys.all, "status"] as const,
   defaults: () => [...queryKeys.all, "defaults"] as const,
   loras: () => [...queryKeys.all, "loras"] as const,

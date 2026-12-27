@@ -1356,7 +1356,7 @@ def test_service_reconciles_source_before_reporting_ready(
     monkeypatch.setattr(cli.jobs, "SubmittedJobQueue", SubmittedQueue)
     monkeypatch.setattr(cli, "HttpApiServer", ApiServer)
     monkeypatch.setattr(cli, "McpHttpServer", McpServer)
-    monkeypatch.setattr(cli, "ImageCatalog", lambda *_args: object())
+    monkeypatch.setattr(cli, "ImageCatalog", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(cli.RuntimeStatus, "ready", ready)
     monkeypatch.setattr(render_loops, "wait_for_deployment_start", wait)
     monkeypatch.setattr(render_loops, "preflight", lambda _cfg: events.append("preflight"))

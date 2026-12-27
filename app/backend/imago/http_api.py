@@ -28,6 +28,8 @@ from .api.runtime import (
     UI_CONTENT_TYPES,
     matches_server_authority as _matches_server_authority,
 )
+from .auth.config import AuthConfig
+from .auth.service import AuthService
 from .comparison_runs import ComparisonStore
 from .edit_sessions import EditSessionStore
 from .favorites import FavoriteStore
@@ -150,6 +152,8 @@ class HttpApiServer:
         workflow_run_store: WorkflowRunStore | None = None,
         edit_session_store: EditSessionStore | None = None,
         region_redrawer: Callable[..., Any] | None = None,
+        auth_config: AuthConfig | None = None,
+        auth_service: AuthService | None = None,
     ):
         self.host = host
         self.port = port
@@ -172,10 +176,14 @@ class HttpApiServer:
             workflow_run_store=workflow_run_store,
             edit_session_store=edit_session_store,
             region_redrawer=region_redrawer,
+            auth_config=auth_config,
+            auth_service=auth_service,
         )
         self.defaults_service = self.control_plane.defaults_service
         self.run_service = self.control_plane.run_service
         self.storage_service = self.control_plane.storage_service
+        self.auth = self.control_plane.auth
+        self.access_tokens = self.control_plane.access_tokens
 
         # Store and runtime handles exposed for callers and tests.
         self.backfill_thumbnails = self.control_plane.backfill_thumbnails

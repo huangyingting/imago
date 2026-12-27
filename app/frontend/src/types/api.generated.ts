@@ -8,7 +8,7 @@ export interface components {
     AccessTokenCreateRequest: {
       expires_in_days: number | null;
       name: string;
-      scope: "read" | "write";
+      scopes: ("read" | "generate" | "manage" | "admin")[];
       [key: string]: unknown;
     };
     AccessTokenCreateResponse: {
@@ -22,11 +22,83 @@ export interface components {
       id: string;
       last_used_at: string | null;
       name: string;
-      scope: "read" | "write";
+      scopes: ("read" | "generate" | "manage" | "admin")[];
+      user_id?: string | null;
+      workspace_id: string;
       [key: string]: unknown;
     };
     AccessTokensListResponse: {
       tokens: components["schemas"]["AccessTokenWire"][];
+      [key: string]: unknown;
+    };
+    AdminInvitationCreateRequest: {
+      email?: string | null;
+      expires_in_days?: number;
+      role?: "admin" | "member";
+      [key: string]: unknown;
+    };
+    AdminInvitationCreateResponse: {
+      invitation: components["schemas"]["AdminInvitationWire"];
+      invite_url: string;
+      token: string;
+      [key: string]: unknown;
+    };
+    AdminInvitationWire: {
+      created_at?: string | null;
+      email?: string | null;
+      expires_at?: string | null;
+      id: string;
+      revoked_at?: string | null;
+      role: "admin" | "member";
+      status: "pending" | "used" | "revoked" | "expired";
+      used_at?: string | null;
+      [key: string]: unknown;
+    };
+    AdminInvitationsListResponse: {
+      invitations: components["schemas"]["AdminInvitationWire"][];
+      [key: string]: unknown;
+    };
+    AdminSettingsEnvelope: {
+      settings: components["schemas"]["AdminSettingsWire"];
+      [key: string]: unknown;
+    };
+    AdminSettingsPatchRequest: {
+      registration_mode: "invite" | "open";
+      [key: string]: unknown;
+    };
+    AdminSettingsWire: {
+      providers: components["schemas"]["AuthProviderSummaryWire"][];
+      public_origin?: string | null;
+      registration_mode: "invite" | "open";
+      session_idle_days: number;
+      session_max_days: number;
+      [key: string]: unknown;
+    };
+    AdminUserEnvelope: {
+      user: components["schemas"]["AdminUserWire"];
+      [key: string]: unknown;
+    };
+    AdminUserPatchRequest: {
+      disabled?: boolean | null;
+      role?: "admin" | "member" | null;
+      [key: string]: unknown;
+    };
+    AdminUserWire: {
+      avatar_url?: string | null;
+      created_at?: string | null;
+      disabled: boolean;
+      disabled_at?: string | null;
+      display_name: string;
+      email?: string | null;
+      id: string;
+      identity_count: number;
+      role: "admin" | "member";
+      status: "active" | "disabled";
+      updated_at?: string | null;
+      [key: string]: unknown;
+    };
+    AdminUsersListResponse: {
+      users: components["schemas"]["AdminUserWire"][];
       [key: string]: unknown;
     };
     ApiErrorDetail: {
@@ -36,6 +108,57 @@ export interface components {
     };
     ApiErrorEnvelope: {
       error: components["schemas"]["ApiErrorDetail"];
+      [key: string]: unknown;
+    };
+    AuthIdentitiesResponse: {
+      identities: components["schemas"]["AuthIdentityWire"][];
+      [key: string]: unknown;
+    };
+    AuthIdentityWire: {
+      created_at?: string | null;
+      display_name?: string | null;
+      email?: string | null;
+      id: string;
+      issuer: string;
+      provider_id: string;
+      subject: string;
+      [key: string]: unknown;
+    };
+    AuthLinkStartResponse: {
+      authorize_url: string;
+      [key: string]: unknown;
+    };
+    AuthMeResponse: {
+      auth_enabled: boolean;
+      auth_kind?: "session" | "pat" | "anonymous" | null;
+      authenticated: boolean;
+      needs_setup: boolean;
+      providers: components["schemas"]["AuthProviderSummaryWire"][];
+      registration_mode: "invite" | "open";
+      scopes: string[];
+      user?: components["schemas"]["AuthUserWire"] | null;
+      [key: string]: unknown;
+    };
+    AuthProviderSummaryWire: {
+      display_name: string;
+      id: string;
+      kind: "oidc" | "github";
+      [key: string]: unknown;
+    };
+    AuthProvidersResponse: {
+      auth_enabled: boolean;
+      needs_setup: boolean;
+      providers: components["schemas"]["AuthProviderSummaryWire"][];
+      registration_mode: "invite" | "open";
+      [key: string]: unknown;
+    };
+    AuthUserWire: {
+      avatar_url?: string | null;
+      display_name: string;
+      email?: string | null;
+      id: string;
+      role: "admin" | "member";
+      workspace_id: string;
       [key: string]: unknown;
     };
     BackendModelRefWire: {
@@ -583,6 +706,290 @@ export interface paths {
       };
       responses: {
         "204": { content?: never };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/admin/invitations": {
+    get: {
+      operationId: "get_v1_admin_invitations";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AdminInvitationsListResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+    post: {
+      operationId: "post_v1_admin_invitations";
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AdminInvitationCreateRequest"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["AdminInvitationCreateResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/admin/invitations/{invite_id}": {
+    delete: {
+      operationId: "delete_v1_admin_invitations_invite_id";
+      parameters: {
+        path: {
+          invite_id: string;
+        };
+      };
+      responses: {
+        "204": { content?: never };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/admin/settings": {
+    get: {
+      operationId: "get_v1_admin_settings";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AdminSettingsEnvelope"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+    patch: {
+      operationId: "patch_v1_admin_settings";
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AdminSettingsPatchRequest"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AdminSettingsEnvelope"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/admin/users": {
+    get: {
+      operationId: "get_v1_admin_users";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AdminUsersListResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/admin/users/{user_id}": {
+    patch: {
+      operationId: "patch_v1_admin_users_user_id";
+      parameters: {
+        path: {
+          user_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AdminUserPatchRequest"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AdminUserEnvelope"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/callback/{provider_id}": {
+    get: {
+      operationId: "get_v1_auth_callback_provider_id";
+      parameters: {
+        path: {
+          provider_id: string;
+        };
+      };
+      responses: {
+        "302": {
+          content: {
+            "application/json": Record<string, unknown>;
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/identities": {
+    get: {
+      operationId: "get_v1_auth_identities";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AuthIdentitiesResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/identities/{identity_id}": {
+    delete: {
+      operationId: "delete_v1_auth_identities_identity_id";
+      parameters: {
+        path: {
+          identity_id: string;
+        };
+      };
+      responses: {
+        "204": { content?: never };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/link/{provider_id}": {
+    post: {
+      operationId: "post_v1_auth_link_provider_id";
+      parameters: {
+        path: {
+          provider_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AuthLinkStartResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/login/{provider_id}": {
+    get: {
+      operationId: "get_v1_auth_login_provider_id";
+      parameters: {
+        path: {
+          provider_id: string;
+        };
+      };
+      responses: {
+        "302": {
+          content: {
+            "application/json": Record<string, unknown>;
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/logout": {
+    post: {
+      operationId: "post_v1_auth_logout";
+      responses: {
+        "204": { content?: never };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/me": {
+    get: {
+      operationId: "get_v1_auth_me";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AuthMeResponse"];
+          };
+        };
+        default: {
+          content: {
+            "application/json": components["schemas"]["ApiErrorEnvelope"];
+          };
+        };
+      };
+    };
+  };
+  "/v1/auth/providers": {
+    get: {
+      operationId: "get_v1_auth_providers";
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AuthProvidersResponse"];
+          };
+        };
         default: {
           content: {
             "application/json": components["schemas"]["ApiErrorEnvelope"];
@@ -2517,6 +2924,8 @@ export type ApiSchema<K extends keyof components["schemas"]> = components["schem
 export type ApiPath = keyof paths;
 export type ApiOperationId =
   | "delete_v1_access_tokens_token_id"
+  | "delete_v1_admin_invitations_invite_id"
+  | "delete_v1_auth_identities_identity_id"
   | "delete_v1_comparisons_run_id"
   | "delete_v1_edit_sessions_session_id"
   | "delete_v1_edit_sessions_session_id_turns_turn_id"
@@ -2530,6 +2939,14 @@ export type ApiOperationId =
   | "delete_v1_workflow_templates_template_id_preview"
   | "get_health"
   | "get_v1_access_tokens"
+  | "get_v1_admin_invitations"
+  | "get_v1_admin_settings"
+  | "get_v1_admin_users"
+  | "get_v1_auth_callback_provider_id"
+  | "get_v1_auth_identities"
+  | "get_v1_auth_login_provider_id"
+  | "get_v1_auth_me"
+  | "get_v1_auth_providers"
   | "get_v1_capabilities"
   | "get_v1_comparisons"
   | "get_v1_comparisons_options"
@@ -2564,8 +2981,13 @@ export type ApiOperationId =
   | "get_v1_workflow_runs_run_id"
   | "get_v1_workflow_templates"
   | "get_v1_workflow_templates_template_id_previews_filename"
+  | "patch_v1_admin_settings"
+  | "patch_v1_admin_users_user_id"
   | "patch_v1_edit_sessions_session_id"
   | "post_v1_access_tokens"
+  | "post_v1_admin_invitations"
+  | "post_v1_auth_link_provider_id"
+  | "post_v1_auth_logout"
   | "post_v1_comparisons"
   | "post_v1_comparisons_preview"
   | "post_v1_edit_references"

@@ -24,10 +24,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from .access_tokens import ACCESS_TOKEN_STORE_VERSION, AccessTokenStore
 from .batch import SOURCE_QUEUE_DATABASE_NAME, THEME_PROGRESS_NAME, SourceQueue, ThemeProgress
 from .comparison_runs import ComparisonStore
 from .comparisons import COMPARISON_REVIEW_VERSION
+from .db.schema import CONTROL_PLANE_DB_NAME, CONTROL_PLANE_SCHEMA_VERSION
 from .edit_sessions import EditSessionStore
 from .favorites import FavoriteStore
 from .jobs import (
@@ -49,7 +49,6 @@ JSON_STORES: tuple[tuple[str, str, tuple[str, int] | None], ...] = (
     ("idle generation state", IDLE_STATE_FILE, ("schema", IDLE_STATE_SCHEMA_VERSION)),
     ("theme progress", THEME_PROGRESS_NAME, ("schema_version", ThemeProgress._SCHEMA_VERSION)),
     ("favorites store", FavoriteStore.FILENAME, None),
-    ("access token store", AccessTokenStore.FILENAME, ("version", ACCESS_TOKEN_STORE_VERSION)),
 )
 #: The job databases: the submitted queue holds the comparison, workflow
 #: and edit runs too.
@@ -178,6 +177,53 @@ def _check_json_store(label: str, path: Path, version: tuple[str, int] | None) -
     return []
 
 
+def _check_control_plane_database(path: Path) -> list[StoreProblem]:
+    if not path.exists():
+        return []
+    with read_only_database(path) as connection:
+        tables = _tables(connection)
+        if not tables:
+            return []
+        if "schema_meta" not in tables:
+            return [
+                StoreProblem(
+                    "control plane database",
+                    path,
+                    f"missing schema_meta table, expected version {CONTROL_PLANE_SCHEMA_VERSION}",
+                )
+            ]
+        row = connection.execute(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'"
+        ).fetchone()
+    if row is None:
+        return [
+            StoreProblem(
+                "control plane database",
+                path,
+                f"missing schema_version, expected {CONTROL_PLANE_SCHEMA_VERSION}",
+            )
+        ]
+    try:
+        version = int(row[0])
+    except (TypeError, ValueError):
+        return [
+            StoreProblem(
+                "control plane database",
+                path,
+                f"invalid schema_version {row[0]!r}, expected {CONTROL_PLANE_SCHEMA_VERSION}",
+            )
+        ]
+    if version != CONTROL_PLANE_SCHEMA_VERSION:
+        return [
+            StoreProblem(
+                "control plane database",
+                path,
+                f"schema {version}, expected {CONTROL_PLANE_SCHEMA_VERSION}",
+            )
+        ]
+    return []
+
+
 def check_stores(state_dir: str | os.PathLike) -> list[StoreProblem]:
     """Every store in ``state_dir`` this release cannot open; a store that
     does not exist yet is created by the service and passes."""
@@ -186,6 +232,7 @@ def check_stores(state_dir: str | os.PathLike) -> list[StoreProblem]:
         return []
     problems: list[StoreProblem] = []
     databases = (
+        ("control plane database", CONTROL_PLANE_DB_NAME, lambda _label, path: _check_control_plane_database(path)),
         ("source queue", SOURCE_QUEUE_DATABASE_NAME, lambda _label, path: _check_source_queue(path)),
         *((label, name, _check_job_database) for label, name in JOB_DATABASES),
     )

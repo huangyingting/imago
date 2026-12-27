@@ -23,6 +23,8 @@ from . import batch, job_requests, jobs
 from .backends.base import import_model_libraries
 from .backends.registry import require_expansion_prompt
 from .backup import create_backup, restore_backup, storage_status
+from .db.engine import ControlPlaneDatabase
+from .storage.factory import StorageConfig, build_blob_store
 from .cli_options import (
     build_config_parser,
     config_from_args,
@@ -41,6 +43,7 @@ from .http_api import HttpApiServer
 from .image_catalog import ImageCatalog
 from .runtime_status import RuntimeStatus
 from .access_tokens import AccessTokenError, AccessTokenStore
+from .auth import AuthConfig, AuthError, AuthService
 from .store_check import check_stores
 from .mcp_server import McpHttpServer, loopback_http_url
 from .profiles import DEFAULT_PROFILE, get_profile, latest_revision, profile_names, resolve_profile
@@ -440,6 +443,14 @@ def _start_service_endpoints(
     stop_event: threading.Event,
 ) -> None:
     """Serve the HTTP API and, when enabled, the MCP endpoint."""
+    db = ControlPlaneDatabase(cfg.state_dir, database_url=cfg.database_url)
+    stack.callback(db.close)
+    storage_cfg = StorageConfig.from_mapping(cfg.storage_config or None)
+    blob_store = build_blob_store(
+        storage_cfg,
+        default_disk_root=Path(cfg.state_dir) / "blobs",
+    )
+    auth_config = AuthConfig.from_mapping(cfg.auth_config or None)
     stack.enter_context(
         HttpApiServer(
             cfg.api_host,
@@ -449,6 +460,8 @@ def _start_service_endpoints(
                 cfg.state_dir,
                 cfg.job_output_dir,
                 idle_output_dir,
+                db=db,
+                blob_store=blob_store,
             ),
             runtime,
             submitted_jobs,
@@ -461,6 +474,7 @@ def _start_service_endpoints(
             recipes=recipes,
             config_path=args.config,
             config_valid=render_loops.config_destinations(),
+            auth_config=auth_config,
         )
     )
     if cfg.mcp_enabled:
@@ -472,6 +486,7 @@ def _start_service_endpoints(
                     cfg.api_host,
                     cfg.api_port,
                 ),
+                auth_enabled=auth_config.enabled,
                 failure_callback=stop_event.set,
             )
         )
@@ -589,10 +604,13 @@ def _check_stores(args: argparse.Namespace) -> int:
 
 
 def _access_tokens(args: argparse.Namespace) -> int:
-    """Create, list or revoke personal access tokens in the configured
-    state directory; the running service picks up the change at once."""
-    store = AccessTokenStore(Path(args.state_dir).expanduser().resolve())
+    """Create, list or revoke personal access tokens in the control-plane DB."""
+    db = ControlPlaneDatabase(
+        Path(args.state_dir).expanduser().resolve(),
+        database_url=getattr(args, "database_url", None),
+    )
     try:
+        store = AccessTokenStore(db)
         if args.create_access_token:
             token, secret = store.create(
                 args.create_access_token,
@@ -608,6 +626,36 @@ def _access_tokens(args: argparse.Namespace) -> int:
             print(json.dumps([token.as_json() for token in store.list()], indent=2))
     except (AccessTokenError, OSError) as exc:
         raise SystemExit(str(exc)) from exc
+    finally:
+        db.close()
+    return 0
+
+
+def _create_setup_code(args: argparse.Namespace) -> int:
+    """Issue a single-use first-admin setup code in the control-plane DB."""
+    db = ControlPlaneDatabase(
+        Path(args.state_dir).expanduser().resolve(),
+        database_url=getattr(args, "database_url", None),
+    )
+    try:
+        auth = AuthService(db, AuthConfig.from_mapping(getattr(args, "auth_config", None) or None))
+        code_id, code, expires_at = auth.issue_setup_code(
+            ttl_minutes=args.setup_code_minutes,
+        )
+        print(
+            json.dumps(
+                {
+                    "id": code_id,
+                    "setup_code": code,
+                    "expires_at": expires_at.isoformat(timespec="seconds"),
+                },
+                indent=2,
+            )
+        )
+    except (AuthError, ValueError, OSError) as exc:
+        raise SystemExit(str(exc)) from exc
+    finally:
+        db.close()
     return 0
 
 
@@ -674,6 +722,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check_stores(args)
     if args.create_access_token or args.list_access_tokens or args.revoke_access_token:
         return _access_tokens(args)
+    if args.create_setup_code:
+        return _create_setup_code(args)
     _configure_logging(args.log_level, args.verbose, args.log_file)
     mode = _resolve_input_mode(args)
     source_spec = _source_spec(args) if mode == "source" else None

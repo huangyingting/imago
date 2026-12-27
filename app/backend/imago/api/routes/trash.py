@@ -47,14 +47,18 @@ def get_trash_thumbnail(ctx: ApiContext) -> Response:
 def post_trash_restore(ctx: ApiContext) -> Response:
     plane = ctx.plane
     restored, missing, conflicts = plane.catalog.trash.restore(parse_entry_ids(ctx.body))
-    paths = [str(path) for _entry, path in restored]
-    if paths and not plane.catalog.register_output_paths(paths):
-        plane.catalog.invalidate()
+    paths = [str(path) for _entry, path in restored if path is not None]
     for entry, _path in restored:
         if entry.favorite:
             plane.favorites.add(entry.image_id, entry.relative_path)
-    if paths:
-        plane.events.publish("images", {"outputs": paths, "count": len(paths)})
+    if restored:
+        plane.events.publish(
+            "images",
+            {
+                "outputs": paths or [entry.relative_path for entry, _ in restored],
+                "count": len(restored),
+            },
+        )
     return json_response(
         ctx,
         HTTPStatus.OK,

@@ -15,6 +15,7 @@ import { preloadImageDetailDrawer } from "./components/LazyImageDetailDrawer";
 import { preloadRedrawEditorModal } from "./features/redraw/LazyRedrawEditorModal";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { QueuePanel } from "./features/queue/QueuePanel";
+import { SignInView, authErrorMessageKey } from "./components/SignInView";
 import { StatusBar } from "./components/StatusBar";
 import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 import {
@@ -27,9 +28,9 @@ import { useViewNavigation } from "./hooks/useViewNavigation";
 import { useStudioStatus } from "./features/studio/domain/studioStatus";
 import { useI18n } from "./i18n";
 import type { GenerationRemix } from "./lib/generation";
-import { EnsureQueryProvider, useDefaultsQuery } from "./lib/queries";
+import { EnsureQueryProvider, useAuthMeQuery, useDefaultsQuery } from "./lib/queries";
 import { useWorkspaceStore } from "./state/workspaceStore";
-import type { ViewId } from "./types/api";
+import type { AuthMeResponse, ViewId } from "./types/api";
 import { CreateView } from "./views/CreateView";
 
 export { serviceInstanceChanged };
@@ -74,12 +75,36 @@ function prefetchViewsWhenIdle(): () => void {
 export default function App() {
   return (
     <EnsureQueryProvider>
-      <AppWorkspace />
+      <AuthGate />
     </EnsureQueryProvider>
   );
 }
 
-function AppWorkspace() {
+function AuthGate() {
+  const authQuery = useAuthMeQuery();
+  const auth = authQuery.data;
+
+  if (auth?.auth_enabled && !auth.authenticated) {
+    return <SignInView auth={auth} />;
+  }
+
+  return (
+    <AppWorkspace
+      auth={auth}
+      onSignedOut={() => {
+        void authQuery.refetch();
+      }}
+    />
+  );
+}
+
+function AppWorkspace({
+  auth,
+  onSignedOut,
+}: {
+  auth?: AuthMeResponse;
+  onSignedOut: () => void;
+}) {
   const { t } = useI18n();
   const { view, params: routeParams, setView: navigate, updateParams } =
     useViewNavigation();
@@ -291,6 +316,28 @@ function AppWorkspace() {
   useEffect(() => prefetchViewsWhenIdle(), []);
 
   useEffect(() => {
+    if (typeof window === "undefined" || !window.location.search) return;
+    const params = new URLSearchParams(window.location.search);
+    const linked = params.get("auth_linked");
+    const authError = params.get("auth_error");
+    if (!linked && !authError) return;
+    if (linked) {
+      notify({ tone: "success", title: t("Sign-in method linked") });
+    } else if (authError) {
+      notify({
+        tone: "error",
+        title: t("Sign-in failed"),
+        description: t(authErrorMessageKey(authError)),
+      });
+    }
+    params.delete("auth_linked");
+    params.delete("auth_error");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  }, [notify, t]);
+
+  useEffect(() => {
     if (view === "gallery") {
       setGalleryVisited(true);
     }
@@ -381,6 +428,8 @@ function AppWorkspace() {
     <AppShell
       view={view}
       onNavigate={setView}
+      auth={auth}
+      onSignedOut={onSignedOut}
       notices={
         <NotificationCenter
           notifications={notifications}

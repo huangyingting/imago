@@ -283,6 +283,9 @@ class WorkflowConfig:
     mcp_enabled: bool = True
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8790
+    database_url: str | None = None
+    storage_config: dict[str, Any] = field(default_factory=dict)
+    auth_config: dict[str, Any] = field(default_factory=dict)
 
     # --- stage toggles / runtime ---
     run_tiled_redraw: bool = PIPELINE_DEFAULTS["run_tiled_redraw"]

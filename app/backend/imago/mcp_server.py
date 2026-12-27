@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from contextvars import ContextVar
 import ipaddress
 import json
 import logging
@@ -25,8 +26,9 @@ from mcp.types import CallToolResult, ImageContent, ToolAnnotations
 from pydantic import Field
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse, Response
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .access_tokens import TOKEN_PREFIX
 from .image_description import SUPPORTED_CONTENT_TYPES
 from .limits import BASE_ONLY_PRESET, MAX_PROMPT_LENGTH, MAX_SEED, MAX_THUMBNAIL_SIDE
 from .resolution import ratio_dimensions
@@ -59,6 +61,71 @@ MAX_REFERENCE_UPLOAD_BYTES = 12 * 1024 * 1024
 MCP_STARTUP_TIMEOUT = 15.0
 MCP_SHUTDOWN_TIMEOUT = 15.0
 IMAGE_MEDIA_TYPES = frozenset(SUPPORTED_CONTENT_TYPES)
+
+#: Per-request Authorization header captured by the MCP ASGI middleware and
+#: forwarded to the local Imago HTTP API.
+_MCP_AUTHORIZATION: ContextVar[str | None] = ContextVar(
+    "imago_mcp_authorization",
+    default=None,
+)
+
+
+def _wrap_mcp_bearer_auth(app: ASGIApp, *, auth_enabled: bool) -> ASGIApp:
+    """Capture ``Authorization: Bearer <pat>`` on MCP HTTP calls and enforce PAT when auth is enabled."""
+
+    async def middleware(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        if path == "/health":
+            await app(scope, receive, send)
+            return
+
+        auth_headers = [
+            value.decode("latin-1").strip()
+            for key, value in scope.get("headers", ())
+            if key == b"authorization"
+        ]
+        forwarded: str | None = None
+        if auth_headers:
+            if len(auth_headers) != 1:
+                response = JSONResponse(
+                    {
+                        "error": {
+                            "code": "invalid_token",
+                            "message": "exactly one Authorization header is allowed",
+                        }
+                    },
+                    status_code=int(HTTPStatus.UNAUTHORIZED),
+                    headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+                )
+                await response(scope, receive, send)
+                return
+            forwarded = auth_headers[0]
+        if auth_enabled:
+            scheme, _, secret = forwarded.partition(" ") if forwarded else ("", "", "")
+            if scheme.lower() != "bearer" or not secret.strip().startswith(TOKEN_PREFIX):
+                response = JSONResponse(
+                    {
+                        "error": {
+                            "code": "unauthenticated",
+                            "message": "MCP requires an Authorization: Bearer imago_pat_... personal access token",
+                        }
+                    },
+                    status_code=int(HTTPStatus.UNAUTHORIZED),
+                    headers={"WWW-Authenticate": 'Bearer realm="Imago MCP"'},
+                )
+                await response(scope, receive, send)
+                return
+
+        token = _MCP_AUTHORIZATION.set(forwarded)
+        try:
+            await app(scope, receive, send)
+        finally:
+            _MCP_AUTHORIZATION.reset(token)
+
+    return middleware
 
 
 class ImagoApiError(RuntimeError):
@@ -194,6 +261,9 @@ class ImagoApiClient:
         type. An error status raises the API's error and an unreachable API
         :class:`ImagoApiUnavailable`; ``inspect(response)`` may reject the
         response before its body is read."""
+        auth_header = _MCP_AUTHORIZATION.get()
+        if auth_header and not request.has_header("Authorization"):
+            request.add_header("Authorization", auth_header)
         try:
             with urlopen(request, timeout=self.timeout) as response:
                 if inspect is not None:
@@ -1321,11 +1391,13 @@ class McpHttpServer:
         port: int,
         *,
         api_base_url: str,
+        auth_enabled: bool = False,
         failure_callback: Callable[[], None] | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.api_base_url = api_base_url
+        self.auth_enabled = auth_enabled
         self.failure_callback = failure_callback
         self.mcp: MCPServer | None = None
         self._server: uvicorn.Server | None = None
@@ -1340,12 +1412,15 @@ class McpHttpServer:
     def __enter__(self) -> McpHttpServer:
         client = ImagoApiClient(self.api_base_url)
         self.mcp = build_mcp_server(client)
-        app: ASGIApp = self.mcp.streamable_http_app(
-            json_response=True,
-            stateless_http=True,
-            max_request_body_size=MAX_MCP_REQUEST_BYTES,
-            transport_security=transport_security(self.host, self.port),
-            host=self.host,
+        app: ASGIApp = _wrap_mcp_bearer_auth(
+            self.mcp.streamable_http_app(
+                json_response=True,
+                stateless_http=True,
+                max_request_body_size=MAX_MCP_REQUEST_BYTES,
+                transport_security=transport_security(self.host, self.port),
+                host=self.host,
+            ),
+            auth_enabled=self.auth_enabled,
         )
         config = uvicorn.Config(
             app,

@@ -19,18 +19,23 @@
             "title": "Name",
             "type": "string"
           },
-          "scope": {
-            "enum": [
-              "read",
-              "write"
-            ],
-            "title": "Scope",
-            "type": "string"
+          "scopes": {
+            "items": {
+              "enum": [
+                "read",
+                "generate",
+                "manage",
+                "admin"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
           }
         },
         "required": [
           "name",
-          "scope",
+          "scopes",
           "expires_in_days"
         ],
         "title": "AccessTokenCreateRequest",
@@ -91,19 +96,41 @@
             "title": "Name",
             "type": "string"
           },
-          "scope": {
-            "enum": [
-              "read",
-              "write"
+          "scopes": {
+            "items": {
+              "enum": [
+                "read",
+                "generate",
+                "manage",
+                "admin"
+              ],
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Scope",
+            "default": null,
+            "title": "User Id"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
             "type": "string"
           }
         },
         "required": [
           "id",
           "name",
-          "scope",
+          "scopes",
+          "workspace_id",
           "created_at",
           "expires_at",
           "last_used_at"
@@ -126,6 +153,424 @@
           "tokens"
         ],
         "title": "AccessTokensListResponse",
+        "type": "object"
+      },
+      "AdminInvitationCreateRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          },
+          "expires_in_days": {
+            "default": 7,
+            "title": "Expires In Days",
+            "type": "integer"
+          },
+          "role": {
+            "default": "member",
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "title": "AdminInvitationCreateRequest",
+        "type": "object"
+      },
+      "AdminInvitationCreateResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "invitation": {
+            "$ref": "#/components/schemas/AdminInvitationWire"
+          },
+          "invite_url": {
+            "title": "Invite Url",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invitation",
+          "token",
+          "invite_url"
+        ],
+        "title": "AdminInvitationCreateResponse",
+        "type": "object"
+      },
+      "AdminInvitationWire": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Revoked At"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "used",
+              "revoked",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Used At"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "status"
+        ],
+        "title": "AdminInvitationWire",
+        "type": "object"
+      },
+      "AdminInvitationsListResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "invitations": {
+            "items": {
+              "$ref": "#/components/schemas/AdminInvitationWire"
+            },
+            "title": "Invitations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "invitations"
+        ],
+        "title": "AdminInvitationsListResponse",
+        "type": "object"
+      },
+      "AdminSettingsEnvelope": {
+        "additionalProperties": true,
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/AdminSettingsWire"
+          }
+        },
+        "required": [
+          "settings"
+        ],
+        "title": "AdminSettingsEnvelope",
+        "type": "object"
+      },
+      "AdminSettingsPatchRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "registration_mode": {
+            "enum": [
+              "invite",
+              "open"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registration_mode"
+        ],
+        "title": "AdminSettingsPatchRequest",
+        "type": "object"
+      },
+      "AdminSettingsWire": {
+        "additionalProperties": true,
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/AuthProviderSummaryWire"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "public_origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Public Origin"
+          },
+          "registration_mode": {
+            "enum": [
+              "invite",
+              "open"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
+          },
+          "session_idle_days": {
+            "title": "Session Idle Days",
+            "type": "integer"
+          },
+          "session_max_days": {
+            "title": "Session Max Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "registration_mode",
+          "session_idle_days",
+          "session_max_days",
+          "providers"
+        ],
+        "title": "AdminSettingsWire",
+        "type": "object"
+      },
+      "AdminUserEnvelope": {
+        "additionalProperties": true,
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/AdminUserWire"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "title": "AdminUserEnvelope",
+        "type": "object"
+      },
+      "AdminUserPatchRequest": {
+        "additionalProperties": true,
+        "properties": {
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Disabled"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "admin",
+                  "member"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Role"
+          }
+        },
+        "title": "AdminUserPatchRequest",
+        "type": "object"
+      },
+      "AdminUserWire": {
+        "additionalProperties": true,
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Avatar Url"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "disabled_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Disabled At"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "identity_count": {
+            "title": "Identity Count",
+            "type": "integer"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "role",
+          "status",
+          "disabled",
+          "identity_count"
+        ],
+        "title": "AdminUserWire",
+        "type": "object"
+      },
+      "AdminUsersListResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUserWire"
+            },
+            "title": "Users",
+            "type": "array"
+          }
+        },
+        "required": [
+          "users"
+        ],
+        "title": "AdminUsersListResponse",
         "type": "object"
       },
       "ApiErrorDetail": {
@@ -158,6 +603,300 @@
           "error"
         ],
         "title": "ApiErrorEnvelope",
+        "type": "object"
+      },
+      "AuthIdentitiesResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "identities": {
+            "items": {
+              "$ref": "#/components/schemas/AuthIdentityWire"
+            },
+            "title": "Identities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "identities"
+        ],
+        "title": "AuthIdentitiesResponse",
+        "type": "object"
+      },
+      "AuthIdentityWire": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Created At"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Display Name"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "provider_id": {
+            "title": "Provider Id",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provider_id",
+          "issuer",
+          "subject"
+        ],
+        "title": "AuthIdentityWire",
+        "type": "object"
+      },
+      "AuthLinkStartResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "authorize_url": {
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "AuthLinkStartResponse",
+        "type": "object"
+      },
+      "AuthMeResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "auth_enabled": {
+            "title": "Auth Enabled",
+            "type": "boolean"
+          },
+          "auth_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "session",
+                  "pat",
+                  "anonymous"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Auth Kind"
+          },
+          "authenticated": {
+            "title": "Authenticated",
+            "type": "boolean"
+          },
+          "needs_setup": {
+            "title": "Needs Setup",
+            "type": "boolean"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/AuthProviderSummaryWire"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "registration_mode": {
+            "enum": [
+              "invite",
+              "open"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthUserWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "auth_enabled",
+          "authenticated",
+          "needs_setup",
+          "registration_mode",
+          "scopes",
+          "providers"
+        ],
+        "title": "AuthMeResponse",
+        "type": "object"
+      },
+      "AuthProviderSummaryWire": {
+        "additionalProperties": true,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "oidc",
+              "github"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "display_name"
+        ],
+        "title": "AuthProviderSummaryWire",
+        "type": "object"
+      },
+      "AuthProvidersResponse": {
+        "additionalProperties": true,
+        "properties": {
+          "auth_enabled": {
+            "title": "Auth Enabled",
+            "type": "boolean"
+          },
+          "needs_setup": {
+            "title": "Needs Setup",
+            "type": "boolean"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/AuthProviderSummaryWire"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "registration_mode": {
+            "enum": [
+              "invite",
+              "open"
+            ],
+            "title": "Registration Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "auth_enabled",
+          "needs_setup",
+          "registration_mode",
+          "providers"
+        ],
+        "title": "AuthProvidersResponse",
+        "type": "object"
+      },
+      "AuthUserWire": {
+        "additionalProperties": true,
+        "properties": {
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Avatar Url"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Email"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "role",
+          "workspace_id"
+        ],
+        "title": "AuthUserWire",
         "type": "object"
       },
       "BackendModelRefWire": {
@@ -2684,6 +3423,536 @@
         "summary": "Revoke a personal access token",
         "tags": [
           "access-tokens"
+        ]
+      }
+    },
+    "/v1/admin/invitations": {
+      "get": {
+        "operationId": "get_v1_admin_invitations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminInvitationsListResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "List user invitations (admin)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "post_v1_admin_invitations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminInvitationCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminInvitationCreateResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Create a single-use invitation link (admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/invitations/{invite_id}": {
+      "delete": {
+        "operationId": "delete_v1_admin_invitations_invite_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invite_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Revoke a pending invitation (admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/settings": {
+      "get": {
+        "operationId": "get_v1_admin_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsEnvelope"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Read authentication and registration settings (admin)",
+        "tags": [
+          "admin"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_v1_admin_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminSettingsPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettingsEnvelope"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Update registration mode ('invite' or 'open') (admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users": {
+      "get": {
+        "operationId": "get_v1_admin_users",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUsersListResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "List all Imago user accounts (admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/admin/users/{user_id}": {
+      "patch": {
+        "operationId": "patch_v1_admin_users_user_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminUserPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserEnvelope"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Change a user's role or disable/enable their account (admin)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/v1/auth/callback/{provider_id}": {
+      "get": {
+        "operationId": "get_v1_auth_callback_provider_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Complete an OIDC or GitHub OAuth callback and issue a server-side session cookie",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/identities": {
+      "get": {
+        "operationId": "get_v1_auth_identities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthIdentitiesResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "List external sign-in identities linked to the signed-in user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/identities/{identity_id}": {
+      "delete": {
+        "operationId": "delete_v1_auth_identities_identity_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Unlink a secondary external identity from the signed-in user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/link/{provider_id}": {
+      "post": {
+        "operationId": "post_v1_auth_link_provider_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLinkStartResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Start linking another OIDC or GitHub sign-in identity to the signed-in user",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/login/{provider_id}": {
+      "get": {
+        "operationId": "get_v1_auth_login_provider_id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Start an OIDC or GitHub OAuth PKCE S256 sign-in flow",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "post_v1_auth_logout",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Revoke the current server-side session and clear the session cookie",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "operationId": "get_v1_auth_me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMeResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "Return authentication mode, current user session, and configured sign-in providers",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/providers": {
+      "get": {
+        "operationId": "get_v1_auth_providers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthProvidersResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error response"
+          }
+        },
+        "summary": "List configured OIDC and GitHub OAuth sign-in providers",
+        "tags": [
+          "auth"
         ]
       }
     },

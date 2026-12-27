@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from .access_tokens import ROUTES as ACCESS_TOKEN_ROUTES
+from .admin import ROUTES as ADMIN_ROUTES
+from .auth import ROUTES as AUTH_ROUTES
 from .comparisons import ROUTES as COMPARISON_ROUTES
 from .edit_sessions import ROUTES as EDIT_SESSION_ROUTES
 from .images import ROUTES as IMAGE_ROUTES
@@ -16,6 +18,8 @@ from .workflows import ROUTES as WORKFLOW_ROUTES
 
 __all__ = [
     "ACCESS_TOKEN_ROUTES",
+    "ADMIN_ROUTES",
+    "AUTH_ROUTES",
     "COMPARISON_ROUTES",
     "EDIT_SESSION_ROUTES",
     "IMAGE_ROUTES",
