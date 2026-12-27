@@ -506,6 +506,56 @@ def test_qwen_image21_swiglu_fuses_unfused_and_enables_prequantized_int8():
         assert mlp._fused_swiglu_down is True
 
 
+def test_int8_attention_sequence_length_guard(monkeypatch):
+    from imago.quantization import int8 as int8_mod
+    from imago.seedvr2.dit.attention import _sdpa
+
+    calls: list[tuple[str, float | None]] = []
+
+    def fake_int8(q, k, v, *, scale=None):
+        calls.append(("int8", scale))
+        return torch.zeros_like(q)
+
+    def fake_sdpa(q, k, v, attn_mask=None, **options):
+        calls.append(("sdpa", options.get("scale")))
+        return torch.zeros_like(q)
+
+    monkeypatch.setattr(int8_mod, "int8_attention", fake_int8)
+    monkeypatch.setattr(torch.nn.functional, "scaled_dot_product_attention", fake_sdpa)
+
+    class _FakeCudaTensor(torch.Tensor):
+        @property
+        def is_cuda(self) -> bool:
+            return True
+
+    def make(seq_len: int, head_dim: int = 128) -> torch.Tensor:
+        return torch.empty(1, 2, seq_len, head_dim, dtype=torch.bfloat16).as_subclass(_FakeCudaTensor)
+
+    min_len = int8_mod.INT8_ATTENTION_MIN_SEQ_LEN
+    # Short sequences (e.g. SeedVR2 Swin windows, Z-Image context_refiner) stay on SDPA.
+    int8_mod.scaled_dot_product_attention(make(min_len - 1), make(min_len - 1), make(min_len - 1), use_int8=True)
+    # Asymmetric short query + long key also stays on SDPA.
+    int8_mod.scaled_dot_product_attention(make(128), make(min_len), make(min_len), use_int8=True)
+    # Causal attention or unsupported options fall back to SDPA.
+    int8_mod.scaled_dot_product_attention(make(min_len), make(min_len), make(min_len), use_int8=True, is_causal=True)
+    int8_mod.scaled_dot_product_attention(make(min_len), make(min_len), make(min_len), use_int8=True, dropout_p=0.1)
+    # Sequences >= threshold use INT8 attention and forward scale.
+    int8_mod.scaled_dot_product_attention(make(min_len), make(min_len), make(min_len), use_int8=True, scale=0.125)
+    # SeedVR2 _sdpa short window delegates through the same threshold.
+    short_bshd = torch.empty(1, 256, 2, 128, dtype=torch.bfloat16).as_subclass(_FakeCudaTensor)
+    _sdpa(short_bshd, short_bshd, short_bshd, softmax_scale=0.1, use_int8_attention=True)
+
+    assert calls == [
+        ("sdpa", None),
+        ("sdpa", None),
+        ("sdpa", None),
+        ("sdpa", None),
+        ("int8", 0.125),
+        ("sdpa", 0.1),
+    ]
+
+
+
 
 def test_qwen_image21_optimize_for_inference_does_not_double_compile():
     from imago.models.qwen_image21 import QwenImage21Transformer2DModel

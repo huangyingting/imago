@@ -92,6 +92,13 @@ def device_supports_int8_attention(
     )
 
 
+#: Shortest query/key sequence length where SM80/SM89 INT8 attention beats
+#: PyTorch FlashAttention on A100 (0.42x-0.87x slower for L <= 2048; >=1.04x
+#: at L = 3072 and 1.18x-1.33x at L = 9216).
+INT8_ATTENTION_MIN_SEQ_LEN = 3072
+_INT8_ATTENTION_OPTION_KEYS = frozenset({"is_causal", "scale"})
+
+
 def int8_attention(
     q: Tensor,
     k: Tensor,
@@ -116,15 +123,20 @@ def scaled_dot_product_attention(
 ) -> Tensor:
     """Attention over ``(B, H, L, D)``: the INT8 kernel when ``use_int8`` is
     set and it takes the inputs (CUDA, BF16/FP16, head dim 64 or 128, no
-    mask), else PyTorch's SDPA with ``attn_mask`` and ``options``."""
+    mask, non-causal, sequence length >= :data:`INT8_ATTENTION_MIN_SEQ_LEN`),
+    else PyTorch's SDPA with ``attn_mask`` and ``options``."""
     if (
         use_int8
         and attn_mask is None
+        and not options.get("is_causal", False)
+        and (not options or _INT8_ATTENTION_OPTION_KEYS.issuperset(options))
         and q.is_cuda
         and q.dtype in (torch.bfloat16, torch.float16)
         and q.shape[-1] in (64, 128)
+        and q.shape[-2] >= INT8_ATTENTION_MIN_SEQ_LEN
+        and k.shape[-2] >= INT8_ATTENTION_MIN_SEQ_LEN
     ):
-        return int8_attention(q, k, v)
+        return int8_attention(q, k, v, scale=options.get("scale"))
     return torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, **options)
 
 

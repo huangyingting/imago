@@ -206,15 +206,12 @@ class VideoDiffusionInfer():
             accel.tune_backends()
 
         if acceleration_mode == "turbo" and self.device.type == "cuda":
-            from imago.quantization.int8 import enable_int8_attention, quantize_turbo
-            from imago.seedvr2.dit.attention import FlashAttentionVarlen
+            from imago.quantization.int8 import quantize_turbo
 
+            # Keep FlashAttention for SeedVR2: Swin windows (L <= 463) are well below
+            # INT8_ATTENTION_MIN_SEQ_LEN, so INT8 attention slows A100 DiT by ~7%.
             if selected_backend not in ("native", "marlin") and hasattr(self.dit, "blocks"):
                 quantize_turbo(self.dit, self.dit.blocks, self.device, dtype, label="SeedVR2")
-            enable_int8_attention(
-                (module for module in self.dit.modules() if isinstance(module, FlashAttentionVarlen)),
-                self.device, dtype, label="SeedVR2",
-            )
 
         # Print model size.
         get_logger(__name__).info("SeedVR2 DiT parameters: %s", f"{num_params:,}")

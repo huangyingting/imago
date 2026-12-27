@@ -58,19 +58,15 @@ def _sdpa(
     use_int8_attention: bool = False,
 ) -> Tensor:
     """(b, s, h, d) -> (b, s, h, d)."""
-    if (
-        use_int8_attention
-        and not causal
-        and q.is_cuda
-        and q.dtype in (torch.bfloat16, torch.float16)
-        and q.shape[-1] in (64, 128)
-    ):
-        from imago.quantization.int8 import int8_attention
+    if use_int8_attention:
+        from imago.quantization.int8 import scaled_dot_product_attention
 
-        out = int8_attention(
-            q.transpose(1, 2).contiguous(),
-            k.transpose(1, 2).contiguous(),
-            v.transpose(1, 2).contiguous(),
+        out = scaled_dot_product_attention(
+            q.transpose(1, 2),
+            k.transpose(1, 2),
+            v.transpose(1, 2),
+            use_int8=True,
+            is_causal=causal,
             scale=softmax_scale,
         )
         return out.transpose(1, 2)
