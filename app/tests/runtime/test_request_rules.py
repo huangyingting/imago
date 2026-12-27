@@ -75,6 +75,20 @@ def test_a_snapshot_restores_the_configuration_exactly():
     assert restore_config(json.loads(json.dumps(snapshot_config(WorkflowConfig())))) == WorkflowConfig()
 
 
+def test_a_snapshot_leaves_out_service_storage_and_sign_in_settings():
+    cfg = WorkflowConfig(
+        database_url="postgresql://user:secret@db/imago",
+        storage_config={"provider": "azure-blob", "connection-string": "secret"},
+        auth_config={"enabled": True, "providers": {"github": {"client-secret": "secret"}}},
+    )
+    snapshot = snapshot_config(cfg)
+    assert not {"database_url", "storage_config", "auth_config"} & set(snapshot)
+    assert "secret" not in json.dumps(snapshot)
+    restored = restore_config(json.loads(json.dumps(snapshot)))
+    assert restored.database_url is None
+    assert restored.storage_config == {} and restored.auth_config == {}
+
+
 def test_job_loras_are_pairs_as_every_other_path_holds_them():
     rendered = JobParameters.from_json(
         {"loras": [{"name": "a.safetensors", "strength": 0.5, "triggers": []}]},

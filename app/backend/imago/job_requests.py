@@ -1360,7 +1360,12 @@ def resolve_enhancement(raw: object, base: WorkflowConfig, render_config: Workfl
 
 
 #: Service settings a job snapshot leaves to the running service.
-_UNSNAPSHOTTED_FIELDS = ("mcp_enabled", "mcp_host", "mcp_port")
+#: Service settings a job never carries: the claiming service applies its own.
+#: Storage, database and sign-in settings may also hold credentials, which a
+#: job record must not persist.
+_UNSNAPSHOTTED_FIELDS = (
+    "mcp_enabled", "mcp_host", "mcp_port", "database_url", "storage_config", "auth_config",
+)
 
 
 def snapshot_config(cfg: WorkflowConfig) -> dict[str, Any]:

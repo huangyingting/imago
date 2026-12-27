@@ -63,7 +63,7 @@ FINISHED_JOB_JSON_CACHE_SIZE = 512
 #: derive only from a job's immutable configuration snapshot.
 DERIVED_JOB_JSON_CACHE_SIZE = 1_024
 MAX_JOB_ATTEMPTS = 3
-JOB_REQUEST_SCHEMA_VERSION = 24
+JOB_REQUEST_SCHEMA_VERSION = 25
 JOB_REQUEST_FIELDS = frozenset(
     {
         "prompt",
