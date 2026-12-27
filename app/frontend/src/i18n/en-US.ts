@@ -1313,6 +1313,7 @@ export const EN_US = {
   "Create": "Create",
   "Batch": "Batch",
   "Prompt files": "Prompt files",
+  "All origins": "All origins",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;

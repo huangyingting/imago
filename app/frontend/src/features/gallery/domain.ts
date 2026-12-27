@@ -49,7 +49,7 @@ export const SORT_OPTIONS: Array<{ id: GallerySort; label: MessageKey }> = [
 ];
 
 export const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
-  { id: "all", label: "All" },
+  { id: "all", label: "All origins" },
   ...GALLERY_ORIGINS.map(({ id, label }) => ({ id, label })),
 ];
 

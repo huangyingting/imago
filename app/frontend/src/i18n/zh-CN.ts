@@ -1276,4 +1276,5 @@ export const ZH_CN: Record<MessageKey, string> = {
   "Create": "创作",
   "Batch": "批量",
   "Prompt files": "提示词文件",
+  "All origins": "全部来源",
 };

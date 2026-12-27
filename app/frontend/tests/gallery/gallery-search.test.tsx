@@ -130,21 +130,21 @@ describe("Gallery search", () => {
     expect(harness.container.querySelector(".count-chip")?.textContent).toBe(
       "1",
     );
+    const originFilter = harness.container.querySelector<HTMLButtonElement>("#gallery-origin");
+    expect(originFilter?.getAttribute("aria-label")).toBe("Filter gallery by origin");
+    expect(originFilter?.textContent).toContain("All origins");
+    // The origin filter sits in the same row as the search box.
+    expect(originFilter?.closest(".gallery-discovery")).toBe(input?.closest(".gallery-discovery"));
+    await harness.act(() => {
+      originFilter?.click();
+    });
     expect(
-      [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Filter gallery by origin"] button',
-        ),
-      ].some((button) => button.textContent === "Idle"),
-    ).toBe(true);
+      [...document.querySelectorAll<HTMLElement>(".select__option")].map((option) => option.textContent),
+    ).toEqual(expect.arrayContaining(["Create", "Prompt files", "Idle"]));
 
     await harness.act(async () => {
-      [
-        ...harness.container.querySelectorAll<HTMLButtonElement>(
-          '[aria-label="Filter gallery by origin"] button',
-        ),
-      ]
-        .find((button) => button.textContent === "Create")
+      [...document.querySelectorAll<HTMLElement>(".select__option")]
+        .find((option) => option.textContent === "Create")
         ?.click();
       await Promise.resolve();
     });

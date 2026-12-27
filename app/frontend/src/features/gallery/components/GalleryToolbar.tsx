@@ -80,7 +80,7 @@ export function GalleryToolbar({
         <SearchInput
           inputRef={searchRef}
           role="search"
-          className="min-w-[120px] flex-1 max-tablet:w-full max-tablet:basis-auto"
+          className="min-w-[160px] flex-1 max-tablet:w-full max-tablet:basis-auto"
           value={query}
           onChange={onQueryChange}
           onClear={onClearQuery}
@@ -89,16 +89,23 @@ export function GalleryToolbar({
           clearLabel={t("Clear gallery search")}
           maxLength={256}
         />
-        <div className="flex items-center gap-2 flex-none flex-wrap max-tablet:w-full max-tablet:gap-1.5 max-tablet:flex-wrap">
-          <SegmentedControl
-            options={ORIGINS.map((option) => ({
-              id: option.id,
-              label: t(option.label),
-            }))}
-            value={origin}
-            onChange={onOriginChange}
-            ariaLabel={t("Filter gallery by origin")}
-          />
+        <div className="flex items-center gap-2 flex-none max-desktop:flex-auto max-desktop:min-w-0 max-desktop:flex-wrap max-tablet:w-full max-tablet:gap-1.5">
+          <div className="gallery-origin w-[136px] flex-none max-desktop:w-[120px]">
+            <Select
+              id="gallery-origin"
+              compact
+              ariaLabel={t("Filter gallery by origin")}
+              value={origin}
+              options={ORIGINS.map((option) => ({
+                value: option.id,
+                label: t(option.label),
+              }))}
+              onChange={(value) => {
+                const option = ORIGINS.find((item) => item.id === value);
+                if (option) onOriginChange(option.id);
+              }}
+            />
+          </div>
           {(total !== null || loadedCount > 0) && (
             <Badge
               tone="neutral"
@@ -111,7 +118,7 @@ export function GalleryToolbar({
               {total === null && hasNextCursor ? "+" : ""}
             </Badge>
           )}
-          <div className="w-[132px] flex-none">
+          <div className="w-[132px] flex-none max-desktop:w-28">
             <Select
               id="gallery-sort"
               compact
@@ -136,7 +143,7 @@ export function GalleryToolbar({
             onChange={onAspectChange}
             ariaLabel={t("Gallery aspect ratio")}
           />
-          <div className="gallery-density w-28 flex-none">
+          <div className="gallery-density w-28 flex-none max-desktop:w-24">
             <Select
               id="gallery-density"
               compact

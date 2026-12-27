@@ -1,3 +1,27 @@
+/* -------------------------------------------------------- gallery header */
+
+/* The search and filter row stays under the top bar while the grid scrolls;
+   its band spans the content gutters so tiles pass beneath it. */
+.gallery-header {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: var(--z-sticky);
+  margin-inline: calc(var(--gutter) * -1);
+  padding: 8px var(--gutter);
+  background: var(--workspace-canvas);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 760px) {
+  /* Stacked on phones, it would cover too much of the grid. */
+  .gallery-header {
+    position: static;
+    margin-inline: 0;
+    padding: 0;
+    border-bottom: 0;
+  }
+}
+
 /* ---------------------------------------------------------- gallery grid */
 
 .gallery-grid {
