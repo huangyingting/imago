@@ -6,6 +6,9 @@
   position: sticky;
   top: var(--topbar-h);
   z-index: var(--z-sticky);
+  /* It rests where it sticks: directly under the top bar, not below the
+     content area's top padding. */
+  margin-top: calc(var(--main-pad) * -1);
   margin-inline: calc(var(--gutter) * -1);
   padding: 8px var(--gutter);
   background: var(--workspace-canvas);
@@ -16,6 +19,7 @@
   /* Stacked on phones, it would cover too much of the grid. */
   .gallery-header {
     position: static;
+    margin-top: 0;
     margin-inline: 0;
     padding: 0;
     border-bottom: 0;
