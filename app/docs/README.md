@@ -27,6 +27,7 @@ and future proposals.
 
 | Document | Primary question | Recommended audience |
 | --- | --- | --- |
+| [Model selection and capability boundaries](models/model-selection.md) | Which installed model family is best for photography, anime, manga, Chinese typography, UI, logos, 3D, or complex spatial prompts, and where does each hit its boundary? | Prompt authors, operators, Studio designers, and MCP integrators |
 | [Model native resolutions](models/model-resolutions.md) | What native resolutions and aspect ratios does each model family recommend upstream, and how do Imago presets compare? | Operators, prompt authors, and model engineers |
 | [LoRA metadata](models/lora-metadata.md) | How are trigger words, guidance, and source identity represented? | Maintainers and model-library operators |
 | [Loraholic controls](models/loraholic-controls.md) | Which logically grouped control files are installed, and what ranges did their authors document? | Operators and prompt authors |
