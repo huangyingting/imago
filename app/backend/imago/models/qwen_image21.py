@@ -22,11 +22,12 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from ..quantization.int8 import (
-    ConvRotInt8Linear,
     enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
     scaled_dot_product_attention,
+    swiglu_down,
+    takes_swiglu_input,
 )
 
 # 64-channel latent normalization constants from Qwen-Image-2.1 VAE.
@@ -162,23 +163,23 @@ class SwiGLUFeedForward(nn.Module):
             self.gate_layer = nn.Linear(dim, hidden_dim, bias=False)
         self.out = nn.Linear(hidden_dim, dim, bias=False)
 
+    def fuse_projections(self) -> bool:
+        if not self.fused:
+            fused = fuse_parallel_linears((self.gate_layer, self.proj))
+            if fused is not None:
+                self.gate_up = fused
+                del self.gate_layer
+                del self.proj
+                self.fused = True
+        self.update_int8_flags()
+        return self.fused
+
     def update_int8_flags(self) -> None:
-        self._fused_swiglu_down = (
-            self.fused
-            and isinstance(self.out, ConvRotInt8Linear)
-            and len(self.out.adapters) == 0
-            and self.out.convrot
-            and self.out.group_size > 0
-            and self.out.in_features % self.out.group_size == 0
-        )
+        self._fused_swiglu_down = self.fused and takes_swiglu_input(self.out)
 
     def forward(self, x: Tensor) -> Tensor:
         if self.fused:
-            gate_up = self.gate_up(x)
-            if self._fused_swiglu_down:
-                return self.out(gate_up, input_act="swiglu")
-            gate, up = gate_up.chunk(2, dim=-1)
-            return self.out(F.silu(gate).mul_(up))
+            return swiglu_down(self.out, self.gate_up(x), fused=self._fused_swiglu_down)
         return self.out(F.silu(self.gate_layer(x)).mul_(self.proj(x)))
 
 
@@ -487,10 +488,11 @@ class QwenImage21Transformer2DModel(nn.Module):
         self._uses_int8 = False
 
     def optimize_for_inference(self, *, int8_turbo: bool = False) -> int:
-        # Fuse to_q/to_k/to_v into a single to_qkv GEMM before optional INT8 quantization
-        # so input Hadamard rotation + activation quantization runs once per block instead of 3x.
+        # Fuse to_q/to_k/to_v and gate/up into single GEMMs before optional INT8 quantization
+        # so input Hadamard rotation + activation quantization runs once per block instead of 2-3x.
         for block in self.transformer_blocks:
             block.attn.fuse_qkv()
+            block.img_mlp.fuse_projections()
         param = next(self.parameters(), None)
         if param is None or not param.is_cuda:
             return 0
@@ -498,12 +500,11 @@ class QwenImage21Transformer2DModel(nn.Module):
         converted = 0
         if int8_turbo:
             converted = quantize_turbo(self, self.transformer_blocks, param.device, dtype, label="Qwen-Image-2.1")
-            if converted > 0:
-                for block in self.transformer_blocks:
-                    block.img_mlp.update_int8_flags()
             enable_int8_attention(
                 (block.attn for block in self.transformer_blocks), param.device, dtype, label="Qwen-Image-2.1",
             )
+        for block in self.transformer_blocks:
+            block.img_mlp.update_int8_flags()
         return converted
 
     def build_sequence(

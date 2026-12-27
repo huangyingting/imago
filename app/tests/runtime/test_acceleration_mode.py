@@ -418,6 +418,95 @@ def test_seedvr2_fused_rmsnorm_compat_matches_reference(dtype):
     assert torch.allclose(norm(x), expected, atol=1e-4, rtol=1e-4)
 
 
+def test_zimage_feedforward_fusion_matches_diffusers():
+    from diffusers.models.transformers.transformer_z_image import FeedForward
+    from imago.backends.z_image import _FusedZFeedForward, _optimize_z_image_transformer
+
+    torch.manual_seed(31)
+    container = nn.Module()
+    container.feed_forward = FeedForward(dim=64, hidden_dim=128).eval()
+    x = torch.randn(2, 16, 64)
+    with torch.no_grad():
+        ref = container.feed_forward(x)
+        fused = _optimize_z_image_transformer(container, use_int8_attention=False)
+        out = container.feed_forward(x)
+    assert fused == 1
+    assert isinstance(container.feed_forward, _FusedZFeedForward)
+    assert container.feed_forward._fused_swiglu_down is False
+    assert torch.allclose(out, ref, atol=1e-5, rtol=1e-5)
+
+    if torch.cuda.is_available():
+        dev = torch.device("cuda")
+        spec = ConvRotSpec(scale=torch.ones(64, dtype=torch.float32, device=dev), group_size=64)
+        q_container = nn.Module()
+        q_ff = FeedForward(dim=64, hidden_dim=128).eval()
+        q_ff.w1 = ConvRotInt8Linear(
+            torch.zeros(128, 64, dtype=torch.int8, device=dev),
+            ConvRotSpec(torch.ones(128, device=dev), 64),
+            torch.bfloat16,
+            bias=None,
+        )
+        q_ff.w3 = ConvRotInt8Linear(
+            torch.zeros(128, 64, dtype=torch.int8, device=dev),
+            ConvRotSpec(torch.ones(128, device=dev), 64),
+            torch.bfloat16,
+            bias=None,
+        )
+        q_ff.w2 = ConvRotInt8Linear(
+            torch.zeros(64, 128, dtype=torch.int8, device=dev),
+            spec,
+            torch.bfloat16,
+            bias=None,
+        )
+        q_container.feed_forward = q_ff
+        assert _optimize_z_image_transformer(q_container, use_int8_attention=False) == 1
+        assert isinstance(q_container.feed_forward, _FusedZFeedForward)
+        assert isinstance(q_container.feed_forward.gate_up, ConvRotInt8Linear)
+        assert q_container.feed_forward._fused_swiglu_down is True
+
+
+def test_qwen_image21_swiglu_fuses_unfused_and_enables_prequantized_int8():
+    from imago.models.qwen_image21 import QwenImage21Transformer2DModel
+
+    torch.manual_seed(37)
+    model = QwenImage21Transformer2DModel(
+        in_channels=16,
+        out_channels=16,
+        num_layers=1,
+        attention_head_dim=16,
+        num_attention_heads=4,
+        context_in_dim=32,
+        axes_dims_rope=(4, 6, 6),
+        mlp_ratio=2,
+        fused_mlp=False,
+    ).eval()
+    mlp = model.transformer_blocks[0].img_mlp
+    x = torch.randn(2, 8, 64)
+    with torch.no_grad():
+        ref = mlp(x)
+        model.optimize_for_inference(int8_turbo=False)
+        out = mlp(x)
+    assert mlp.fused is True
+    assert not hasattr(mlp, "gate_layer")
+    assert not hasattr(mlp, "proj")
+    assert torch.allclose(out, ref, atol=1e-5, rtol=1e-5)
+
+    # Pre-quantized ConvRot INT8 out projection activates fused SwiGLU even with int8_turbo=False.
+    if torch.cuda.is_available():
+        dev = torch.device("cuda")
+        model = model.to(dev)
+        mlp = model.transformer_blocks[0].img_mlp
+        mlp.out = ConvRotInt8Linear(
+            torch.zeros(64, 128, dtype=torch.int8, device=dev),
+            ConvRotSpec(torch.ones(64, dtype=torch.float32, device=dev), 64),
+            torch.bfloat16,
+            bias=None,
+        )
+        model.optimize_for_inference(int8_turbo=False)
+        assert mlp._fused_swiglu_down is True
+
+
+
 def test_qwen_image21_optimize_for_inference_does_not_double_compile():
     from imago.models.qwen_image21 import QwenImage21Transformer2DModel
 

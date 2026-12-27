@@ -22,7 +22,14 @@ from .base import BackendDescriptor, RenderRequest, StageTimer, model_grad_mode
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
 from .render_planning import CompiledRender, GuidancePlan, single_pass
-from ..quantization.int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
+from ..quantization.int8 import (
+    device_supports_int8_attention,
+    fuse_parallel_linears,
+    quantize_turbo,
+    scaled_dot_product_attention,
+    swiglu_down,
+    takes_swiglu_input,
+)
 
 
 if TYPE_CHECKING:
@@ -155,30 +162,53 @@ def _build_z_attn_processor(use_int8_attention: bool):
     return _FastZSingleStreamAttnProcessor(use_int8_attention)
 
 
+class _FusedZFeedForward(torch.nn.Module):
+    """Fused ``w1``/``w3`` gate+up projection with optional INT8 SwiGLU epilogue on ``w2``."""
+
+    def __init__(self, gate_up: torch.nn.Module, w2: torch.nn.Module) -> None:
+        super().__init__()
+        self.gate_up = gate_up
+        self.w2 = w2
+        self._fused_swiglu_down = takes_swiglu_input(w2)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return swiglu_down(self.w2, self.gate_up(x), fused=self._fused_swiglu_down)
+
+
 def _optimize_z_image_transformer(model: torch.nn.Module, *, use_int8_attention: bool = False) -> int:
-    """Fuse QKV projections and install the TorchInductor-friendly attention processor."""
+    """Fuse QKV and SwiGLU projections and install the TorchInductor-friendly attention processor."""
 
     proc = _build_z_attn_processor(use_int8_attention)
     fused_count = 0
-    for mod in model.modules():
-        if not (
-            hasattr(mod, "to_q")
-            and hasattr(mod, "to_k")
-            and hasattr(mod, "to_v")
-            and hasattr(mod, "set_processor")
+    for parent in list(model.modules()):
+        if (
+            hasattr(parent, "to_q")
+            and hasattr(parent, "to_k")
+            and hasattr(parent, "to_v")
+            and hasattr(parent, "set_processor")
         ):
-            continue
-        mod.set_processor(proc)
-        q, k, v = mod.to_q, mod.to_k, mod.to_v
-        if q is None or k is None or v is None:
-            continue
-        fused = fuse_parallel_linears((q, k, v))
-        if fused is None:
-            continue
-        mod._fused_qkv = fused
-        mod._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
-        mod.to_q = mod.to_k = mod.to_v = None
-        fused_count += 1
+            parent.set_processor(proc)
+            q, k, v = parent.to_q, parent.to_k, parent.to_v
+            if q is not None and k is not None and v is not None:
+                fused = fuse_parallel_linears((q, k, v))
+                if fused is not None:
+                    parent._fused_qkv = fused
+                    parent._fused_qkv_dims = (q.out_features, k.out_features, v.out_features)
+                    parent.to_q = parent.to_k = parent.to_v = None
+                    fused_count += 1
+        for child_name, child in list(parent.named_children()):
+            if (
+                hasattr(child, "w1")
+                and hasattr(child, "w2")
+                and hasattr(child, "w3")
+                and child.w1 is not None
+                and child.w2 is not None
+                and child.w3 is not None
+            ):
+                fused = fuse_parallel_linears((child.w1, child.w3))
+                if fused is not None:
+                    setattr(parent, child_name, _FusedZFeedForward(fused, child.w2))
+                    fused_count += 1
     return fused_count
 
 
@@ -310,6 +340,7 @@ class ZImageRuntime(BackendRuntime):
         vae.enable_tiling()
         if torch.device(self.models.device).type == "cuda":
             vae = accel.channels_last(vae)
+            vae.decoder = accel.compile_module(vae.decoder)
         return vae
 
     @model_grad_mode()
