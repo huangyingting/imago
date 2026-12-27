@@ -180,18 +180,29 @@ def automatic_shutdown(control: dict[str, Any]) -> bool:
             and control["desired_power"] == "deallocated")
 
 
+def additional_vms() -> frozenset[str]:
+    """Return explicitly opted-in VM names, independent of service monitoring."""
+    value = os.environ.get("IMAGO_QUEUE_STOP_ADDITIONAL_VMS", "")
+    if not value.strip():
+        return frozenset()
+    return frozenset(validate_name(name.strip()) for name in value.split(","))
+
+
 def function_inventory(key: str) -> dict[str, dict[str, Any]]:
     data = function_request(key)
     if not isinstance(data, dict) or not isinstance(data.get("vms"), list):
         raise TypeError("invalid Function inventory")
     inventory = {}
     seen = set()
+    additional = additional_vms()
     for vm in data["vms"]:
         name = validate_name(vm.get("name"))
         if name in seen:
             raise ValueError(f"duplicate Function VM {name}")
         seen.add(name)
-        if automatic_shutdown(vm["control"]) or vm["monitor_service"] and "imago" in vm["services"]:
+        if (automatic_shutdown(vm["control"])
+                or vm["monitor_service"] and "imago" in vm["services"]
+                or name in additional):
             inventory[name] = vm
     return inventory
 
@@ -205,6 +216,7 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
         raise RuntimeError("local monitor control_file is required for queue shutdown")
     controls = FileControlStore(control_file)
     inventory = {}
+    additional = additional_vms()
     for vm in config["vms"]:
         name = validate_name(vm["name"])
         control = controls.get_vm_control(vm_state_key(vm))
@@ -216,7 +228,7 @@ def local_inventory(path: Path = CONFIG) -> dict[str, dict[str, Any]]:
                 vm, control.get("service_overrides"), control.get("service_set_managed", False),
             )
         ]
-        if "imago" in names:
+        if "imago" in names or name in additional:
             inventory[name] = {**vm, "control": control}
     return inventory
 

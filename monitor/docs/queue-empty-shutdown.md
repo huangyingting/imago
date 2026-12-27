@@ -10,6 +10,11 @@ in both monitors is skipped until that overlap is resolved. Function VMs in
 changed by this policy. For local VMs, this queue-empty policy also applies to
 VMs whose service-recovery policy uses `observe_only`.
 
+By default, only VMs with Imago service monitoring enabled are eligible.
+`IMAGO_QUEUE_STOP_ADDITIONAL_VMS` can explicitly opt managed VMs into this
+policy without enabling their service monitoring. The same drain proof,
+coordination and control-generation checks apply to these VMs.
+
 ## Empty-queue verification
 
 A VM becomes a shutdown candidate only after two empty checks at least five
@@ -73,6 +78,7 @@ reads `/etc/imago-monitor/config.yaml` and its access settings from
 | `IMAGO_QUEUE_STOP_SSH_PORT` | Guest SSH port (default 22) |
 | `IMAGO_QUEUE_STOP_SSH_USER` | Guest login (default: the operator account) |
 | `IMAGO_QUEUE_STOP_SSH_KEY`, `IMAGO_QUEUE_STOP_KNOWN_HOSTS` | Default to `~<operator>/.ssh/imago-queue-stop` and `~<operator>/.ssh/imago-queue-stop-known-hosts` |
+| `IMAGO_QUEUE_STOP_ADDITIONAL_VMS` | Optional comma-separated names of managed VMs eligible even when Imago service monitoring is disabled |
 | `IMAGO_QUEUE_STOP_ENTRA_SCOPE` | Optional Entra scope; when set, the watcher calls the Function with an Azure CLI access token for that scope instead of the Function key |
 | `IMAGO_MONITOR_CONFIG` | Monitor configuration path |
 
@@ -89,7 +95,7 @@ counts, checks the source index read-only against the configured prompt
 files, and reads the status again; it prints
 `{"empty": <bool>, "instance_id": "<id>"}` and fails when it cannot decide.
 Re-running the probe installer replaces an earlier proof program. VMs whose
-monitored service is not Imago are excluded.
+monitored service is not Imago are excluded unless explicitly opted in.
 
 The restricted probe key is installed by the
 `.github/workflows/install-imago-queue-probes.yml` workflow. It reads two

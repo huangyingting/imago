@@ -274,6 +274,40 @@ class UnifiedGatewayTests(unittest.TestCase):
         with patch.object(watch, "function_request", return_value=response):
             self.assertEqual(set(watch.function_inventory("test")), {"B"})
 
+    def test_explicit_queue_shutdown_opt_in_keeps_service_monitoring_disabled(self):
+        path = self.root / "config.yaml"
+        store = FileControlStore(str(self.root / "control.json"))
+        key = vm_state_key(self.config["vms"][0])
+        store.set_service_monitoring(
+            key, service_name="imago", enabled=False,
+            requested_at="2026-12-18T00:00:00Z", requested_by="operator",
+        )
+        with patch.dict(os.environ, {"IMAGO_QUEUE_STOP_ADDITIONAL_VMS": "LOCAL"}):
+            self.assertIn("LOCAL", watch.local_inventory(path))
+            self.assertFalse(store.get_vm_control(key)["service_overrides"]["imago"])
+            store.set_vm_control(
+                key, mode="observe", desired_power=None, reason="maintenance",
+                requested_at="2026-12-18T00:01:00Z", requested_by="operator",
+            )
+            self.assertNotIn("LOCAL", watch.local_inventory(path))
+
+    def test_function_queue_shutdown_opt_in_is_explicit(self):
+        response = {
+            "vms": [
+                {"name": name, "services": [], "monitor_service": False,
+                 "control": default_vm_control()}
+                for name in ("A", "B")
+            ]
+        }
+        with (patch.dict(os.environ, {"IMAGO_QUEUE_STOP_ADDITIONAL_VMS": "A"}),
+              patch.object(watch, "function_request", return_value=response)):
+            self.assertEqual(set(watch.function_inventory("test")), {"A"})
+
+    def test_queue_shutdown_opt_in_rejects_invalid_names(self):
+        with patch.dict(os.environ, {"IMAGO_QUEUE_STOP_ADDITIONAL_VMS": "A,,B"}):
+            with self.assertRaises(ValueError):
+                watch.local_inventory(self.root / "config.yaml")
+
     def test_unix_socket_serves_the_unified_inventory(self):
         path = str(self.root / "gateway.sock")
         with (
