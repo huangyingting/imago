@@ -116,11 +116,11 @@ describe("parseApiJson", () => {
 
       await api.images(25, "abc123", undefined, {
         query: "  silver aurora  ",
-        origin: "job",
+        origin: "create",
       });
 
       expect(request).toHaveBeenCalledWith(
-        "/v1/images?limit=25&cursor=abc123&q=silver+aurora&origin=job",
+        "/v1/images?limit=25&cursor=abc123&q=silver+aurora&origin=create",
         expect.objectContaining({
           credentials: "same-origin",
         }),

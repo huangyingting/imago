@@ -14,6 +14,7 @@ exclusively from registered :class:`BackendDescriptor` declarations.
 from __future__ import annotations
 
 import functools
+import io
 import secrets
 import uuid
 from pathlib import Path
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from .storage import outputs as storage_outputs
 from .backends.base import BackendDescriptor, ReferenceMode
 
 from .bundles import descriptor_for_model
@@ -83,9 +85,9 @@ _int = functools.partial(int_field, error=InvalidEditSessionRequest)
 _reference_id = functools.partial(reference_id_field, error=InvalidEditSessionRequest)
 
 
-def _image_dimensions(path: Path) -> tuple[int, int]:
+def _image_dimensions(data: bytes) -> tuple[int, int]:
     try:
-        with Image.open(path) as img:
+        with Image.open(io.BytesIO(data)) as img:
             transposed = ImageOps.exif_transpose(img)
             return int(transposed.width), int(transposed.height)
     except (OSError, UnidentifiedImageError) as exc:
@@ -247,20 +249,20 @@ def _assign_role_images(
 
 
 def _recover_pre_upscale_base(
-    image_path: Path,
+    image: bytes,
     *,
     submitted_jobs: SubmittedJobQueue,
     base_config: WorkflowConfig,
-) -> tuple[Path, str] | None:
+) -> tuple[bytes, str] | None:
     """Walk up to ``_MAX_RECOVERY_HOPS`` of ``promoted_from`` lineage on
-    ``image_path``; if an intact pre-upscale draft image is still on disk, return
-    ``(base_path, draft_job_id)``."""
-    output_root = Path(base_config.job_output_dir).expanduser().resolve()
-    current_path = image_path
+    ``image``; if an intact pre-upscale draft is still in the store, return
+    ``(draft_bytes, draft_job_id)``."""
+    store, area = storage_outputs.target(base_config.job_output_dir)
+    current = image
     seen_jobs: set[str] = set()
     for _ in range(_MAX_RECOVERY_HOPS):
         try:
-            manifest = read_generation_manifest(current_path)
+            manifest = read_generation_manifest(current)
         except Exception:
             return None
         if not isinstance(manifest, Mapping):
@@ -279,22 +281,26 @@ def _recover_pre_upscale_base(
             return None
         if parent_job.state != "succeeded" or not parent_job.result_paths:
             return None
-        candidate_path = Path(parent_job.result_paths[0]).resolve()
-        if not candidate_path.is_relative_to(output_root) or not candidate_path.is_file():
+        candidate = parent_job.result_paths[0]
+        if not candidate.startswith(area):
+            return None
+        try:
+            with store.open(candidate) as stream:
+                current = stream.read_all()
+        except FileNotFoundError:
             return None
         if parent_job.config_snapshot and parent_job.config_snapshot.get("draft"):
-            return candidate_path, promoted_from
-        current_path = candidate_path
+            return current, promoted_from
     return None
 
 
-def _analyze_path_quality(
-    path: Path,
+def _analyze_image_quality(
+    data: bytes,
     *,
     source_size: tuple[int, int] | None = None,
     resized: bool = False,
 ) -> dict[str, Any]:
-    with Image.open(path) as opened:
+    with Image.open(io.BytesIO(data)) as opened:
         opened.load()
         transposed = ImageOps.exif_transpose(opened)
         return analyze_image_quality(
@@ -354,16 +360,17 @@ def create_edit_session(
             raise InvalidEditSessionRequest("gallery catalog is unavailable")
         source_image_id = _text(raw_image_id, "source_image_id", 256)
         record = catalog.get(source_image_id)
-        original_width, original_height = _image_dimensions(record.path)
-        inferred_title = record.path.stem[:MAX_SESSION_TITLE] or "Edit session"
+        source_bytes = catalog.read_image_bytes(record)
+        original_width, original_height = _image_dimensions(source_bytes)
+        inferred_title = Path(record.name).stem[:MAX_SESSION_TITLE] or "Edit session"
         recovered = _recover_pre_upscale_base(
-            record.path,
+            source_bytes,
             submitted_jobs=submitted_jobs,
             base_config=base_config,
         )
         if recovered is not None:
-            base_path, draft_job_id = recovered
-            stored = identity_references.put_file(base_path, "source", max_side=MAX_EDIT_BASE_SIDE)
+            draft_bytes, draft_job_id = recovered
+            stored = identity_references.put_image(draft_bytes, "source", max_side=MAX_EDIT_BASE_SIDE)
             source_ref_id = stored.reference_id
             source_width, source_height = stored.width, stored.height
             base_recovered = True
@@ -374,7 +381,7 @@ def create_edit_session(
             recovered_from_job_id = draft_job_id
             source_quality = dict(stored.quality) if stored.quality is not None else None
         else:
-            stored = identity_references.put_file(record.path, "source", max_side=MAX_EDIT_BASE_SIDE)
+            stored = identity_references.put_image(source_bytes, "source", max_side=MAX_EDIT_BASE_SIDE)
             source_ref_id = stored.reference_id
             source_width, source_height = stored.width, stored.height
             source_downscaled = (
@@ -383,10 +390,10 @@ def create_edit_session(
             source_quality = dict(stored.quality) if stored.quality is not None else None
     else:
         source_ref_id = _reference_id(raw_ref_id, "source_reference_id")
-        ref_path = identity_references.resolve(source_ref_id)
-        original_width, original_height = _image_dimensions(ref_path)
+        ref_bytes = identity_references.resolve(source_ref_id).read_bytes()
+        original_width, original_height = _image_dimensions(ref_bytes)
         if max(original_width, original_height) > MAX_EDIT_BASE_SIDE:
-            stored = identity_references.put_file(ref_path, "source", max_side=MAX_EDIT_BASE_SIDE)
+            stored = identity_references.put_image(ref_bytes, "source", max_side=MAX_EDIT_BASE_SIDE)
             source_ref_id = stored.reference_id
             source_width, source_height = stored.width, stored.height
             source_downscaled = (
@@ -395,8 +402,8 @@ def create_edit_session(
             source_quality = dict(stored.quality) if stored.quality is not None else None
         else:
             source_width, source_height = original_width, original_height
-            source_quality = _analyze_path_quality(
-                ref_path,
+            source_quality = _analyze_image_quality(
+                ref_bytes,
                 source_size=(original_width, original_height),
                 resized=False,
             )
@@ -551,11 +558,16 @@ def submit_edit_turn(
                 raise InvalidEditSessionRequest(
                     "parent turn must finish rendering before you can edit from it"
                 )
-            output_path = Path(parent_job.result_paths[0]).resolve()
-            output_root = Path(base_config.job_output_dir).expanduser().resolve()
-            if not output_path.is_relative_to(output_root) or not output_path.is_file():
-                raise InvalidEditSessionRequest("parent turn image is no longer on disk")
-            stored = identity_references.put_file(output_path, "source", max_side=MAX_EDIT_BASE_SIDE)
+            output_key = parent_job.result_paths[0]
+            store, area = storage_outputs.target(base_config.job_output_dir)
+            try:
+                if not output_key.startswith(area):
+                    raise FileNotFoundError(output_key)
+                with store.open(output_key) as stream:
+                    output_bytes = stream.read_all()
+            except FileNotFoundError:
+                raise InvalidEditSessionRequest("parent turn image is no longer in storage") from None
+            stored = identity_references.put_image(output_bytes, "source", max_side=MAX_EDIT_BASE_SIDE)
             input_ref_id = stored.reference_id
             parent_result_reference_id = input_ref_id
 

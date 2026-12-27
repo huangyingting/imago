@@ -476,7 +476,8 @@ def generation_defaults(job_config: WorkflowConfig, recipes: RecipeStore) -> dic
     params, enhancement and output, which the Studio's form starts from."""
     default = recipes.get_default()
     output = recipes.default_output()
-    output["root"] = str(Path(job_config.job_output_dir).expanduser().resolve())
+    # The workspace area the Studio's renders go to, as a store key prefix.
+    output["root"] = f"workspaces/{Path(job_config.job_output_dir).name}/"
     params = deepcopy(default.settings["params"])
     params.setdefault("acceleration_mode", job_config.acceleration_mode)
     params.setdefault("decode_vae", job_config.decode_vae_name or job_config.vae_name)

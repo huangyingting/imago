@@ -14,7 +14,7 @@ import { overlay, render } from "../harness";
 const sampleImage: ImageRecord = {
   id: "img-redraw-1",
   revision: "rev-1",
-  origin: "job",
+  origin: "create",
   path: "/data/out/job/portrait.png",
   width: 1536,
   height: 1536,

@@ -1,152 +1,114 @@
 """Images a person marked as worth keeping.
 
 A library that grows by thousands of renders a day is mostly noise, and the
-only durable signal about which frames matter is the one a human gives. The
-gallery already offers bulk delete for clearing a bad batch; this store is its
-counterpart, so the handful of keepers can be pinned and filtered back out
-without being rescued from a folder by hand.
-
-Favourites are keyed by catalog image id. Unlike the anatomy labels, that id is
-a hash of the origin and the output-relative path, so it survives a restart and
-a file rewrite, and it is exactly what the HTTP surface already speaks.
+only durable signal about which frames matter is the one a human gives. A
+favourite is a zero-byte marker at ``<area>/.favorites/<image id>`` in the blob
+store, beside the images it marks, so the store alone holds everything about an image
+and a backup of it is complete. The marker of a trashed image stays: restoring
+the image restores the mark, and purging it removes the mark.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 import threading
-from pathlib import Path
-from typing import Any, Iterable
+from datetime import timezone
+from typing import TYPE_CHECKING, Any, Iterable
 
-from .fields import utc_now
-from .state import read_json_store, write_json_store
+from .storage import layout
+from .storage.base import BlobAlreadyExistsError
+
+if TYPE_CHECKING:
+    from .image_catalog import ImageCatalog
 
 logger = logging.getLogger(__name__)
 
 
 class FavoriteStore:
-    """Thread-safe JSON-backed set of favourited catalog image ids."""
+    """Favourite markers of one catalog's workspace, cached in memory."""
 
-    #: The store's file in the state directory.
-    FILENAME = "favorites.json"
+    def __init__(self, catalog: ImageCatalog):
+        self._catalog = catalog
+        self._lock = threading.Lock()
+        self._entries: dict[str, str] | None = None
 
-    def __init__(
-        self,
-        state_dir: str | os.PathLike,
-        *,
-        filename: str = FILENAME,
-    ):
-        self.path = Path(state_dir).expanduser().resolve() / filename
-        self._lock = threading.RLock()
-        self._write_lock = threading.Lock()
-        self._entries: dict[str, dict[str, str]] = {}
-        self._ids: frozenset[str] | None = None
-        self._loaded = False
-
-    def _load_locked(self) -> None:
-        if self._loaded:
+    def reload(self) -> None:
+        """Read the markers of every area from the store again."""
+        try:
+            entries = {
+                info.key.rsplit("/", 1)[-1]: info.last_modified.astimezone(timezone.utc).isoformat()
+                for area in self._catalog.areas
+                for info in self._catalog.blob_store.list(layout.favorite_prefix(area))
+            }
+        except OSError as exc:
+            logger.warning("could not list favorites: %s", exc)
             return
-        payload = read_json_store(self.path, "favorites store")
-        if payload is None:
-            self._loaded = True
-            return
-        entries = payload.get("favorites")
-        if not isinstance(entries, list) or not all(
-            isinstance(entry, dict)
-            and set(entry) == {"id", "path", "favorited_at"}
-            and all(isinstance(entry[key], str) for key in entry)
-            and entry["id"]
-            for entry in entries
-        ):
-            raise OSError(f"invalid favorites store {self.path}")
-        loaded = {entry["id"]: dict(entry) for entry in entries}
-        self._entries = loaded
-        self._loaded = True
-
-    def _write_locked(self, entries: dict[str, dict[str, str]]) -> None:
-        write_json_store(self.path, {"favorites": list(entries.values())}, compact=True)
-
-    def ids(self) -> frozenset[str]:
-        """Every favourited image id."""
-
-        with self._lock:
-            self._load_locked()
-            if self._ids is None:
-                self._ids = frozenset(self._entries)
-            return self._ids
-
-    def _publish(self, entries: dict[str, dict[str, str]]) -> None:
-        self._write_locked(entries)
         with self._lock:
             self._entries = entries
-            self._ids = None
+
+    def _loaded(self) -> dict[str, str]:
+        with self._lock:
+            entries = self._entries
+        if entries is None:
+            self.reload()
+            with self._lock:
+                entries = self._entries if self._entries is not None else {}
+        return entries
+
+    def ids(self) -> frozenset[str]:
+        """Every marked image ID, trashed images included."""
+        return frozenset(self._loaded())
 
     def contains(self, image_id: str) -> bool:
-        with self._lock:
-            self._load_locked()
-            return image_id in self._entries
+        return image_id in self._loaded()
 
     def count(self) -> int:
-        with self._lock:
-            self._load_locked()
-            return len(self._entries)
+        """Marked images the gallery currently shows."""
+        return self._catalog.count_visible(self.ids())
 
-    def add(self, image_id: str, relative_path: str = "") -> bool:
+    def _area(self, image_id: str, area: str | None) -> str:
+        if area is not None:
+            return area
+        try:
+            return self._catalog.get(image_id, _reconcile=False).area
+        except (FileNotFoundError, ValueError):
+            entry = next((e for e in self._catalog.trash.entries() if e.image_id == image_id), None)
+            return entry.area if entry is not None else self._catalog.areas[0]
+
+    def add(self, image_id: str, relative_path: str = "", *, area: str | None = None) -> bool:
         """Mark an image. Returns ``True`` when it was not already marked."""
+        key = layout.favorite_key(self._area(image_id, area), image_id)
+        try:
+            info = self._catalog.blob_store.put(key, b"", "application/octet-stream")
+        except BlobAlreadyExistsError:
+            return False
+        entries = self._loaded()
+        with self._lock:
+            self._entries = {**entries, image_id: info.last_modified.astimezone(timezone.utc).isoformat()}
+        return True
 
-        with self._write_lock:
-            with self._lock:
-                self._load_locked()
-                if image_id in self._entries:
-                    return False
-                candidate = dict(self._entries)
-            candidate[image_id] = {
-                "id": image_id,
-                "path": relative_path,
-                "favorited_at": utc_now(),
-            }
-            self._publish(candidate)
-            return True
-
-    def remove(self, image_id: str) -> bool:
+    def remove(self, image_id: str, *, area: str | None = None) -> bool:
         """Unmark an image. Returns ``True`` when it had been marked."""
-
-        with self._write_lock:
-            with self._lock:
-                self._load_locked()
-                if image_id not in self._entries:
-                    return False
-                candidate = dict(self._entries)
-            candidate.pop(image_id)
-            self._publish(candidate)
-            return True
+        if image_id not in self._loaded():
+            return False
+        areas = (area,) if area is not None else self._catalog.areas
+        removed = any([self._catalog.blob_store.delete(layout.favorite_key(each, image_id)) for each in areas])
+        entries = self._loaded()
+        with self._lock:
+            self._entries = {key: value for key, value in entries.items() if key != image_id}
+        return removed
 
     def discard_many(self, image_ids: Iterable[str]) -> int:
-        """Drop marks for deleted images. Returns how many were removed."""
-
-        with self._write_lock:
-            with self._lock:
-                self._load_locked()
-                candidate = dict(self._entries)
-            removed = 0
-            for image_id in image_ids:
-                if candidate.pop(image_id, None) is not None:
-                    removed += 1
-            if removed:
-                self._publish(candidate)
-            return removed
+        """Drop the marks of purged images. Returns how many were removed."""
+        return sum(1 for image_id in dict.fromkeys(image_ids) if self.remove(image_id))
 
     def as_json(self) -> dict[str, Any]:
-        with self._lock:
-            self._load_locked()
-            return {
-                "favorites": [
-                    dict(entry) for entry in sorted(
-                        self._entries.values(),
-                        key=lambda entry: entry["favorited_at"],
-                        reverse=True,
-                    )
-                ],
-                "total": len(self._entries),
-            }
+        entries = self._loaded()
+        favorites = []
+        for image_id, favorited_at in sorted(entries.items(), key=lambda item: item[1], reverse=True):
+            try:
+                path = self._catalog.get(image_id, _reconcile=False).relative_path
+            except (FileNotFoundError, ValueError):
+                path = ""
+            favorites.append({"id": image_id, "path": path, "favorited_at": favorited_at})
+        return {"favorites": favorites, "total": len(favorites)}

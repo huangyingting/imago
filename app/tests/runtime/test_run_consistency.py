@@ -28,6 +28,7 @@ from imago.workflow_runs import (
     attach_workflow_job_ids,
     retry_workflow_run_item,
 )
+from gallery_layout import catalog_for
 
 
 def _call(base: str, path: str, method: str = "GET", payload: object | None = None) -> tuple[int, dict | None]:
@@ -171,8 +172,8 @@ def test_a_status_failure_after_a_job_succeeded_does_not_fail_it(tmp_path, monke
 
 
 def _server(tmp_path: Path, queue: SubmittedJobQueue | None, config: WorkflowConfig | None) -> HttpApiServer:
-    catalog = ImageCatalog(
-        tmp_path / "output", tmp_path / "state", config.job_output_dir if config is not None else None,
+    catalog = catalog_for(
+        tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state", config.job_output_dir if config is not None else None,
     )
     return HttpApiServer(
         "127.0.0.1", 0, catalog, RuntimeStatus("source"), queue, config, backfill_thumbnails=False,
@@ -203,14 +204,14 @@ def _comparison(server: HttpApiServer, run_id: str, job_id: str) -> Path:
         "schema": COMPARISON_STORE_VERSION, "id": run_id, "name": "Comparison",
         "created_at": "2026-12-25T00:00:00Z", "cases": [{"variants": [{"job_id": job_id}]}],
     })
-    output = Path(server.job_config.job_output_dir) / "comparisons" / run_id
+    output = Path(server.job_config.job_output_dir) / "compare" / run_id
     output.mkdir(parents=True)
     (output / "variant.png").write_bytes(b"png")
     return output
 
 
 def test_comparison_deletion_keeps_its_images_until_the_run_is_gone(tmp_path, monkeypatch):
-    config = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    config = WorkflowConfig(job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"))
     with SubmittedJobQueue(tmp_path / "state") as queue, _server(tmp_path, queue, config) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
@@ -242,7 +243,7 @@ def test_comparison_deletion_keeps_its_images_until_the_run_is_gone(tmp_path, mo
 
 
 def test_deleting_an_edit_session_cancels_its_queued_turns(tmp_path):
-    config = WorkflowConfig(job_output_dir=str(tmp_path / "jobs"))
+    config = WorkflowConfig(job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"))
     with SubmittedJobQueue(tmp_path / "state") as queue, _server(tmp_path, queue, config) as server:
         host, port = server.address
         session_id = "a" * 32

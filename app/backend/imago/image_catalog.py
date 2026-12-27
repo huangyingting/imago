@@ -1,21 +1,17 @@
-"""The gallery's image catalog backed by SQLAlchemy Core (DB-authoritative) and BlobStore.
+"""The gallery's image catalog: an in-memory index of the images in the blob store.
 
-All published images are written write-once to ``BlobStore`` (image blob +
-primary WebP thumbnail blob) before their ``images`` row is committed to the
-control-plane database. Gallery listing, search, pagination, favorites, and
-soft-delete trash read exclusively from the database and never call
-``BlobStore.list()``.
-
-When local ``output_roots`` ingestion is enabled (default for single-user
-``disk`` deployments), ``reconcile()`` and ``register_output_paths()`` ingest
-files written under ``output_roots`` into ``BlobStore`` + the database so
-local worker renders and direct file drops stay seamlessly visible.
+The store is the single source of truth (docs/architecture/storage.md). This
+module never keeps a record anywhere else: it lists the origin prefixes, reads
+each image's header, and keeps the result in memory. The service's own writes,
+moves and deletes update the index directly; ``watch()`` events and a periodic
+full listing pick up everything else, including files changed by hand.
+Thumbnails, favorites and the trash live in the store's reserved dot
+directories beside the images.
 """
 
 from __future__ import annotations
 
 import io
-import json
 import logging
 import os
 import re
@@ -24,69 +20,55 @@ import threading
 import time
 import zipfile
 from collections import deque
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import cached_property
-from hashlib import blake2b
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import quote
 
 from PIL import Image, ImageOps
 
-from .db.catalog import (
-    PRIMARY_THUMBNAIL_SIDE,
-    CatalogImageRow,
-    CatalogRepository,
-    encode_webp_thumbnail,
-    image_id_for_path,
-    revision_for_bytes,
-)
-from .db.engine import ControlPlaneDatabase
-from .db.schema import DEFAULT_WORKSPACE_ID
 from .image_description import open_image
-from .image_trash import ImageTrash
 from .limits import ID_PATTERN, MAX_THUMBNAIL_SIDE, THUMBNAIL_SIDES
 from .lru import LruCache
 from .metadata import manifest_from_image
-from .output_paths import comparison_run_id_from_subdir
-from .state import StatIdentity, atomic_file, stat_identity
+from .storage import layout
 from .storage.base import (
     BlobAlreadyExistsError,
+    BlobChange,
+    BlobInfo,
     BlobNotFoundError,
     BlobStore,
     BlobStream,
-    thumbnail_blob_key,
 )
 from .storage.disk import DiskBlobStore
 
 logger = logging.getLogger(__name__)
 
-
-IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 IMAGE_ID_PATTERN = re.compile(ID_PATTERN)
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+MAX_IMAGE_SEARCH_LENGTH = 256
+MAX_CACHED_MANIFESTS = 128
+#: Leading bytes read to index an image before falling back to the whole object.
+HEADER_BYTES = 1024 * 1024
+MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
 
-WARM_THUMBNAIL_SIDES = THUMBNAIL_SIDES
+#: Sides rendered as soon as an image is published; others are made on request.
+WARM_THUMBNAIL_SIDES = (512, 256)
 THUMBNAIL_WARM_WORKERS = 2
 THUMBNAIL_ENCODE_WORKERS = 4
 THUMBNAIL_WEBP_METHOD = 4
 THUMBNAIL_WEBP_QUALITY = 85
-THUMBNAIL_FILE_PATTERN = re.compile(
-    r"(?P<image_id>[0-9a-f]{32})-(?P<revision>[0-9a-f]{24})-(?P<side>[1-9][0-9]{0,3})\.webp"
-)
-THUMBNAIL_TEMP_PATTERN = re.compile(
-    r"\.[0-9a-f]{32}-[0-9a-f]{24}-(?P<side>[1-9][0-9]{0,3})\.webp\.[a-z0-9_]{8}\.tmp\.webp"
-)
-THUMBNAIL_TEMP_MAX_AGE = 3600
+#: Without a watcher, reads reuse a listing younger than this.
 RECONCILE_INTERVAL_SECONDS = 15.0
-MAX_IMAGE_SEARCH_LENGTH = 256
-MAX_CACHED_MANIFESTS = 128
-
-MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024
+#: With a watcher, a full listing still runs this often to catch dropped events.
+RESCAN_INTERVAL_SECONDS = 600.0
+#: The areas a single-user installation shows: its owner's workspace and the system area.
+DEFAULT_AREAS = (layout.workspace_area(layout.OWNER_WORKSPACE_ID), layout.SYSTEM_AREA)
 
 
 class ImageNotFoundError(FileNotFoundError):
@@ -105,8 +87,12 @@ class InvalidGenerationDataError(ValueError):
     """Raised when embedded imago metadata is invalid or unsupported."""
 
 
+class ArchiveTooLargeError(ValueError):
+    """Raised when a requested image archive would exceed the size ceiling."""
+
+
 class _ThumbnailBudget:
-    """Share decode capacity across HTTP, label, and background workers."""
+    """Share decode capacity across HTTP and background workers."""
 
     def __init__(self, workers: int = THUMBNAIL_ENCODE_WORKERS):
         self._condition = threading.Condition()
@@ -118,9 +104,7 @@ class _ThumbnailBudget:
 
     def promote(self, key: str, priority: int) -> None:
         with self._condition:
-            self._priorities[key] = min(
-                priority, self._priorities.get(key, priority),
-            )
+            self._priorities[key] = min(priority, self._priorities.get(key, priority))
             previous = self._queued.get(key)
             if previous is not None and priority < previous:
                 self._waiting[previous] -= 1
@@ -141,10 +125,7 @@ class _ThumbnailBudget:
             self._waiting[priority] += 1
             self._condition.notify_all()
             try:
-                while (
-                    self._active >= self._workers
-                    or any(self._waiting[:self._queued[ticket]])
-                ):
+                while self._active >= self._workers or any(self._waiting[:self._queued[ticket]]):
                     self._condition.wait()
                 self._active += 1
             finally:
@@ -158,86 +139,47 @@ class _ThumbnailBudget:
                 self._condition.notify_all()
 
 
-def _format_fs_identity(stat: os.stat_result) -> str:
-    return (
-        f"{stat.st_dev:x}:{stat.st_ino:x}:{stat.st_size:x}:"
-        f"{stat.st_mtime_ns:x}:{stat.st_ctime_ns:x}"
-    )
-
-
-def _parse_fs_identity(encoded: str | None) -> StatIdentity:
-    if not encoded:
-        return (0, 0, 0, 0, 0)
-    parts = encoded.split(":")
-    if len(parts) != 5:
-        return (0, 0, 0, 0, 0)
-    try:
-        return (
-            int(parts[0], 16),
-            int(parts[1], 16),
-            int(parts[2], 16),
-            int(parts[3], 16),
-            int(parts[4], 16),
-        )
-    except ValueError:
-        return (0, 0, 0, 0, 0)
-
-
-def _stat_revision(stat: os.stat_result) -> str:
-    identity = (
-        f"{stat.st_dev:x}-{stat.st_ino:x}-{stat.st_mtime_ns:x}-"
-        f"{stat.st_ctime_ns:x}-{stat.st_size:x}"
-    )
-    return blake2b(identity.encode(), digest_size=12).hexdigest()
-
-
 @dataclass(frozen=True)
 class ImageRecord:
+    """One image in the store, as the index knows it."""
+
     image_id: str
     origin: str
     relative_path: str
-    path: Path
+    key: str
+    area: str
     width: int
     height: int
     image_format: str
-    device: int
-    inode: int
     size: int
-    mtime_ns: int
-    ctime_ns: int
-    blob_key: str = ""
-    thumbnail_key: str | None = None
-    revision_override: str | None = None
-    workspace_id: str = DEFAULT_WORKSPACE_ID
-    source_fs_path: str | None = None
-    source_fs_identity: str | None = None
+    etag: str
+    modified_ns: int
 
     @property
-    def identity(self) -> StatIdentity:
-        """The file version this record describes (``state.stat_identity``)."""
-        return (self.device, self.inode, self.size, self.mtime_ns, self.ctime_ns)
-
-    def matches(self, stat: os.stat_result) -> bool:
-        """Whether ``stat`` is still the file version this record describes."""
-        return self.identity == stat_identity(stat)
-
-    @cached_property
     def revision(self) -> str:
-        """Short token that changes whenever the image version changes."""
-        if self.revision_override:
-            return self.revision_override
-        identity = (
-            f"{self.device:x}-{self.inode:x}-{self.mtime_ns:x}-"
-            f"{self.ctime_ns:x}-{self.size:x}"
-        )
-        return blake2b(identity.encode(), digest_size=12).hexdigest()
+        """Short token that changes whenever the object changes."""
+        return layout.revision(self.etag)
+
+    @property
+    def blob_key(self) -> str:
+        return self.key
+
+    @property
+    def image_key(self) -> layout.ImageKey:
+        return layout.ImageKey(self.area, self.origin, self.key[len(self.area):])
+
+    @property
+    def name(self) -> str:
+        return self.relative_path.rsplit("/", 1)[-1]
+
+    @property
+    def mtime_ns(self) -> int:
+        return self.modified_ns
 
     def as_json(self, *, favorite: bool | None = None) -> dict[str, Any]:
-        seconds, nanoseconds = divmod(self.mtime_ns, 1_000_000_000)
+        seconds, nanoseconds = divmod(self.modified_ns, 1_000_000_000)
         modified = (
-            datetime.fromtimestamp(seconds, tz=timezone.utc).strftime(
-                "%Y-%m-%dT%H:%M:%S"
-            )
+            datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
             + f".{nanoseconds:09d}+00:00"
         )
         base = f"/v1/images/{self.image_id}"
@@ -262,81 +204,69 @@ class ImageRecord:
         return payload
 
 
+@dataclass
+class _Inspection:
+    record: ImageRecord
+    manifest: dict[str, Any] | None
+    error: str | None
+
+
+ChangeListener = Callable[[list[ImageRecord], list[str]], None]
+
+
 class ImageCatalog:
-    """DB-authoritative image catalog backed by SQLAlchemy Core and BlobStore."""
+    """In-memory index of one workspace's images in a :class:`BlobStore`."""
 
     def __init__(
         self,
-        output_dir: str | os.PathLike,
-        state_dir: str | os.PathLike,
-        job_output_dir: str | os.PathLike | None = None,
-        idle_output_dir: str | os.PathLike | None = None,
+        blob_store: BlobStore,
         *,
-        db: ControlPlaneDatabase | None = None,
-        blob_store: BlobStore | None = None,
-        workspace_id: str = DEFAULT_WORKSPACE_ID,
-        ingest_output_roots: bool | None = None,
+        state_dir: str | os.PathLike,
+        areas: Iterable[str] = DEFAULT_AREAS,
     ):
-        self.output_root = Path(output_dir).expanduser().resolve()
-        self.output_roots = {"source": self.output_root}
-        for origin, configured_root in (
-            ("job", job_output_dir),
-            ("idle", idle_output_dir),
-        ):
-            if configured_root is None:
-                continue
-            root = Path(configured_root).expanduser().resolve()
-            for existing_origin, existing_root in self.output_roots.items():
-                if (
-                    root == existing_root
-                    or root.is_relative_to(existing_root)
-                    or existing_root.is_relative_to(root)
-                ):
-                    raise ValueError(
-                        f"{existing_origin} and {origin} output roots must be "
-                        "separate, non-overlapping directories"
-                    )
-            self.output_roots[origin] = root
+        self.blob_store = blob_store
         self.state_dir = Path(state_dir).expanduser().resolve()
-        self.thumbnail_root = self.state_dir / "thumbnails"
-        self.workspace_id = workspace_id
-        self._owns_db = db is None
-        self.db = db if db is not None else ControlPlaneDatabase(self.state_dir)
-        self.blob_store: BlobStore = (
-            blob_store
-            if blob_store is not None
-            else DiskBlobStore(self.state_dir / "blobs")
-        )
-        self.repo = CatalogRepository(
-            self.db,
-            self.blob_store,
-            default_workspace_id=workspace_id,
-        )
-        self._ingest_output_roots = (
-            isinstance(self.blob_store, DiskBlobStore)
-            if ingest_output_roots is None
-            else bool(ingest_output_roots)
-        )
-        self.trash = ImageTrash(
-            self.repo,
-            self.output_roots if self._ingest_output_roots else None,
-        )
+        self.areas = tuple(dict.fromkeys(areas))
+        for area in self.areas:
+            for other in self.areas:
+                if area != other and (area.startswith(other) or other.startswith(area)):
+                    raise ValueError(f"areas {area!r} and {other!r} overlap")
+        # Imported late: the trash and favorites read this catalog's layout.
+        from .favorites import FavoriteStore
+        from .image_trash import ImageTrash
+
+        self.favorites = FavoriteStore(self)
+        self.trash = ImageTrash(self)
 
         self._lock = threading.RLock()
         self._reconcile_lock = threading.Lock()
+        self._records: dict[str, ImageRecord] = {}
+        self._ids_by_key: dict[str, str] = {}
+        self._search_documents: dict[str, tuple[str, str]] = {}
+        self._manifest_cache: LruCache[str, tuple[str, dict[str, Any] | None, str | None]] = LruCache(
+            MAX_CACHED_MANIFESTS
+        )
+        self._unreadable: LruCache[str, str] = LruCache(1024)
+        self._thumbnail_keys: set[str] = set()
+        self._generation = 0
+        self._ordered_records: tuple[ImageRecord, ...] | None = None
+        self._gallery_records: tuple[ImageRecord, ...] | None = None
+        self._gallery_positions: dict[str, int] = {}
         self._reconciled_at = 0.0
-        self._direct_update_at = 0.0
-        self._scan_incomplete = False
+        self._scan_complete = False
+        # The service's own writes while a listing runs: a listing leaves the
+        # keys touched after it began alone, and an invalidation it raced
+        # keeps the next read listing again.
+        self._write_seq = 0
+        self._touched: dict[str, int] = {}
         self._invalidations = 0
-        self._manifest_cache: LruCache[
-            str, tuple[str, dict[str, Any] | None, str | None]
-        ] = LruCache(MAX_CACHED_MANIFESTS)
-        self._unreadable: LruCache[Path, StatIdentity] = LruCache(1024)
+        self._listeners: list[ChangeListener] = []
+        self._stop = threading.Event()
+        self._watchers: list[threading.Thread] = []
+
         self._thumbnail_gates: dict[str, tuple[threading.Lock, list[int]]] = {}
         self._gate_lock = threading.Lock()
         self._thumbnail_budget = _ThumbnailBudget()
-        self._thumbnail_cleanup_lock = threading.Lock()
-
         self._warm_queue: deque[str] = deque()
         self._backfill_queue: Iterable[str] = iter(())
         self._backfill_pending = False
@@ -344,329 +274,378 @@ class ImageCatalog:
         self._warm_workers = 0
         self._warm_lock = threading.Lock()
 
-    def _to_record(self, row: CatalogImageRow) -> ImageRecord:
-        dev, ino, _sz, mtime, ctime = _parse_fs_identity(row.source_fs_identity)
-        if row.source_fs_path:
-            path = Path(row.source_fs_path)
-        else:
-            root = self.output_roots.get(row.origin, self.output_root)
-            path = root / row.relative_path
-        return ImageRecord(
-            image_id=row.image_id,
-            origin=row.origin,
-            relative_path=row.relative_path,
-            path=path,
-            width=row.width,
-            height=row.height,
-            image_format=row.image_format,
-            device=dev,
-            inode=ino,
-            size=row.size,
-            mtime_ns=row.modified_at_ns if mtime == 0 else mtime,
-            ctime_ns=ctime,
-            blob_key=row.blob_key,
-            thumbnail_key=row.thumbnail_key,
-            revision_override=row.revision,
-            workspace_id=row.workspace_id,
-            source_fs_path=row.source_fs_path,
-            source_fs_identity=row.source_fs_identity,
-        )
-
-    @staticmethod
-    def _image_id(relative_path: str, origin: str = "source") -> str:
-        return image_id_for_path(relative_path, origin)
-
-    @staticmethod
-    def _safe_file(file: Path, root: Path) -> Path | None:
-        try:
-            if file.is_symlink() or not file.is_file():
-                return None
-            resolved = file.resolve()
-            resolved.relative_to(root)
-        except (OSError, ValueError):
-            return None
-        return resolved
-
-    def _skip_unreadable(self, path: Path, stat: os.stat_result, error: Exception) -> None:
-        identity = stat_identity(stat)
-        with self._lock:
-            if self._unreadable.get(path) == identity:
-                return
-            self._unreadable.put(path, identity)
-        logger.warning("gallery skips unreadable image %s: %s", path, error)
-
-    def _record(
-        self,
-        origin: str,
-        root: Path,
-        file: Path,
-        existing_row: CatalogImageRow | None,
-        scanned_stat: os.stat_result | None = None,
-    ) -> CatalogImageRow | None:
-        if (
-            scanned_stat is not None
-            and existing_row is not None
-            and existing_row.deleted_at is None
-            and existing_row.source_fs_identity == _format_fs_identity(scanned_stat)
-            and existing_row.source_fs_path == str(file)
-        ):
-            return existing_row
-        safe = self._safe_file(file, root)
-        if safe is None:
-            return None
-        try:
-            relative = safe.relative_to(root)
-        except ValueError:
-            return None
-        if any(part.startswith(".") for part in relative.parts):
-            return None
-        relative_path = relative.as_posix()
-        try:
-            stat = scanned_stat if scanned_stat is not None else safe.stat()
-        except OSError:
-            return None
-        fs_identity = _format_fs_identity(stat)
-        if (
-            existing_row is not None
-            and existing_row.deleted_at is None
-            and existing_row.source_fs_identity == fs_identity
-            and existing_row.source_fs_path == str(safe)
-        ):
-            return existing_row
-        try:
-            with open_image(safe) as image:
-                width, height = image.size
-                fmt = image.format or ""
-                try:
-                    manifest = manifest_from_image(image)
-                    meta_err = None
-                except (OSError, ValueError) as exc:
-                    manifest = None
-                    meta_err = str(exc)
-                    logger.warning("could not index image metadata for %s: %s", safe, exc)
-            raw_bytes = safe.read_bytes()
-            post_stat = safe.stat()
-        except OSError as exc:
-            self._skip_unreadable(safe, stat, exc)
-            return None
-        if fmt not in {"PNG", "JPEG", "WEBP"} or width < 1 or height < 1:
-            return None
-        if stat_identity(post_stat) != stat_identity(stat):
-            return None
-        rev = _stat_revision(stat)
-        img_id = self._image_id(relative_path, origin)
-        try:
-            row = self.repo.publish(
-                raw_bytes=raw_bytes,
-                relative_path=relative_path,
-                origin=origin,
-                workspace_id=self.workspace_id,
-                image_id=img_id,
-                revision=rev,
-                modified_at_ns=stat.st_mtime_ns,
-                source_fs_path=str(safe),
-                source_fs_identity=fs_identity,
-                generate_thumbnail=False,
-                inspected=(width, height, fmt, manifest),
-            )
-        except (OSError, ValueError) as exc:
-            self._skip_unreadable(safe, stat, exc)
-            return None
-        with self._lock:
-            self._manifest_cache.put(img_id, (rev, manifest, meta_err))
-        return row
-
-    def publish_bytes(
-        self,
-        raw_bytes: bytes,
-        relative_path: str,
+    @classmethod
+    def on_disk(
+        cls,
+        media_root: str | os.PathLike,
+        state_dir: str | os.PathLike,
         *,
-        origin: str = "job",
-        workspace_id: str | None = None,
-        owner_user_id: str | None = None,
-        job_id: str | None = None,
-        image_id: str | None = None,
-        generate_thumbnail: bool = True,
-    ) -> ImageRecord:
-        """Write an image + primary WebP thumbnail to BlobStore, then commit the DB row."""
-        row = self.repo.publish(
-            raw_bytes=raw_bytes,
-            relative_path=relative_path,
-            origin=origin,
-            workspace_id=workspace_id or self.workspace_id,
-            owner_user_id=owner_user_id,
-            job_id=job_id,
-            image_id=image_id,
-            generate_thumbnail=generate_thumbnail,
-        )
-        with self._lock:
-            self._direct_update_at = time.monotonic()
-        return self._to_record(row)
+        areas: Iterable[str] = DEFAULT_AREAS,
+    ) -> ImageCatalog:
+        """A catalog over a disk store rooted at ``media_root`` (media-dir on a
+        node); renders below the root are written through the same store."""
+        root = Path(media_root).expanduser().resolve()
+        store = DiskBlobStore(root)
+        from .storage import outputs
 
-    def _image_files(self, root: Path):
-        skip_dirs = {self.thumbnail_root, self.state_dir / "blobs"}
-        if isinstance(self.blob_store, DiskBlobStore):
-            skip_dirs.add(self.blob_store.root)
-        pending = [root]
-        while pending:
-            directory = pending.pop()
+        outputs.bind(root, store)
+        return cls(store, state_dir=state_dir, areas=areas)
+
+    # ------------------------------------------------------------------ keys
+
+    def parse_key(self, key: str) -> layout.ImageKey | None:
+        """The area, origin and path of an image key this catalog shows."""
+        for area in self.areas:
+            parsed = layout.parse_image_key(key, area)
+            if parsed is not None:
+                return parsed
+        return None
+
+    # ----------------------------------------------------------- inspection
+
+    def _inspect(self, key: str, info: BlobInfo) -> _Inspection | None:
+        parsed = self.parse_key(key)
+        if parsed is None:
+            return None
+        header = None
+        if info.size > HEADER_BYTES:
+            # PNG text chunks and JPEG EXIF precede the pixels, so the header
+            # usually holds the size and the manifest; anything else is read whole.
             try:
-                with os.scandir(directory) as entries:
-                    for entry in entries:
-                        if entry.name.startswith("."):
-                            continue
-                        file = directory / entry.name
-                        if file in skip_dirs:
-                            continue
-                        try:
-                            if entry.is_dir(follow_symlinks=False):
-                                pending.append(file)
-                            elif (
-                                file.suffix.lower() in IMAGE_SUFFIXES
-                                and entry.is_file(follow_symlinks=False)
-                            ):
-                                yield file, entry.stat(follow_symlinks=False)
-                        except (FileNotFoundError, NotADirectoryError):
-                            continue
-                        except PermissionError as exc:
-                            self._scan_incomplete = True
-                            logger.warning(
-                                "catalog skipped inaccessible entry %s: %s",
-                                file, exc,
-                            )
-            except (FileNotFoundError, NotADirectoryError):
-                if directory in self.output_roots.values():
-                    self._scan_incomplete = True
-                continue
-            except PermissionError as exc:
-                self._scan_incomplete = True
-                logger.warning(
-                    "catalog skipped inaccessible directory %s: %s",
-                    directory, exc,
-                )
+                with self.blob_store.open(key, byte_range=(0, HEADER_BYTES - 1)) as stream:
+                    header = self._read_header(stream.read_all())
+            except BlobNotFoundError:
+                return None
+            except (OSError, ValueError):
+                header = None
+        if header is None:
+            try:
+                with self.blob_store.open(key) as stream:
+                    data = stream.read_all()
+                    info = stream.info
+                header = self._read_header(data)
+            except BlobNotFoundError:
+                return None
+            except (OSError, ValueError) as exc:
+                # One file Pillow refuses is left out of the gallery, once per version.
+                self._skip_unreadable(key, info.etag, exc)
+                return None
+        width, height, image_format, manifest, error = header
+        if error is not None:
+            logger.warning("could not index image metadata for %s: %s", key, error)
+        if image_format not in {"PNG", "JPEG", "WEBP"} or width < 1 or height < 1:
+            return None
+        record = ImageRecord(
+            image_id=parsed.image_id,
+            origin=parsed.origin,
+            relative_path=parsed.relative_path,
+            key=key,
+            area=parsed.area,
+            width=width,
+            height=height,
+            image_format=image_format,
+            size=info.size,
+            etag=info.etag,
+            modified_ns=int(info.last_modified.timestamp() * 1_000_000_000),
+        )
+        return _Inspection(record, manifest, error)
 
-    def _fresh_locked(self, max_age: float) -> bool:
-        updated = max(self._reconciled_at, self._direct_update_at)
-        return max_age > 0 and updated > 0 and time.monotonic() - updated < max_age
+    @staticmethod
+    def _read_header(data: bytes) -> tuple[int, int, str, dict[str, Any] | None, str | None]:
+        """Size, format and manifest of an encoded image (or its leading bytes)."""
+        with open_image(data) as image:
+            width, height = image.size
+            image_format = image.format or ""
+            if image_format == "WEBP" and not image.info.get("exif") and len(data) == HEADER_BYTES:
+                # WebP keeps EXIF after the pixels: a header alone cannot tell.
+                raise ValueError("WebP metadata needs the whole file")
+            try:
+                return width, height, image_format, manifest_from_image(image), None
+            except (OSError, ValueError) as exc:
+                return width, height, image_format, None, str(exc)
+
+    def _skip_unreadable(self, key: str, etag: str, error: Exception) -> None:
+        with self._lock:
+            if self._unreadable.get(key) == etag:
+                return
+            self._unreadable.put(key, etag)
+        logger.warning("gallery skips unreadable image %s: %s", key, error)
+
+    # ---------------------------------------------------------------- index
+
+    def _changed_locked(self) -> None:
+        self._generation += 1
+        self._ordered_records = None
+        self._gallery_records = None
+        self._gallery_positions = {}
+
+    def _store_locked(self, inspection: _Inspection) -> None:
+        record = inspection.record
+        previous_id = self._ids_by_key.get(record.key)
+        if previous_id is not None and previous_id != record.image_id:
+            self._records.pop(previous_id, None)
+        self._records[record.image_id] = record
+        self._ids_by_key[record.key] = record.image_id
+        self._manifest_cache.put(record.image_id, (record.revision, inspection.manifest, inspection.error))
+        self._search_documents[record.image_id] = (
+            record.revision, self._document_for_record(record, inspection.manifest),
+        )
+
+    def _touch_locked(self, key: str) -> None:
+        self._write_seq += 1
+        self._touched[key] = self._write_seq
+
+    def _drop_locked(self, image_id: str) -> ImageRecord | None:
+        record = self._records.pop(image_id, None)
+        if record is not None:
+            self._ids_by_key.pop(record.key, None)
+            self._search_documents.pop(image_id, None)
+            self._manifest_cache.pop(image_id, None)
+        return record
+
+    def add_listener(self, listener: ChangeListener) -> None:
+        """Call ``listener(updated_records, removed_ids)`` after changes found
+        by a listing or the watcher (the service's own writes are not reported)."""
+        self._listeners.append(listener)
+
+    def _notify(self, updated: list[ImageRecord], removed: list[str]) -> None:
+        if not updated and not removed:
+            return
+        for listener in list(self._listeners):
+            try:
+                listener(updated, removed)
+            except Exception:
+                logger.exception("image change listener failed")
 
     def reconcile(self, *, max_age: float = 0.0) -> None:
-        """Ingest external changes under local output_roots into BlobStore + DB.
+        """List every origin prefix and bring the index in line with the store.
 
-        In pure blob/DB mode (``ingest_output_roots=False``), this is a no-op;
-        the database is already authoritative and ``BlobStore.list()`` is never
-        called.
+        ``max_age`` reuses a listing younger than that many seconds.
         """
-        if not self._ingest_output_roots:
-            return
         with self._lock:
-            if self._fresh_locked(max_age):
+            if max_age > 0 and self._reconciled_at and time.monotonic() - self._reconciled_at < max_age:
                 return
         with self._reconcile_lock:
             with self._lock:
-                if self._fresh_locked(max_age):
+                if max_age > 0 and self._reconciled_at and time.monotonic() - self._reconciled_at < max_age:
                     return
+                known = dict(self._records)
+                by_key = dict(self._ids_by_key)
+                began = self._write_seq
                 invalidations = self._invalidations
-            existing_rows = {
-                row.image_id: row
-                for row in self.repo.list_all_active(workspace_id=self.workspace_id)
-            }
-            existing_by_path = {
-                row.source_fs_path: row
-                for row in existing_rows.values()
-                if row.source_fs_path
-            }
-            seen_ids: set[str] = set()
-            stale_records: list[ImageRecord] = []
-            self._scan_incomplete = False
-            for origin, root in self.output_roots.items():
-                for file, stat in self._image_files(root):
-                    previous = existing_by_path.get(str(file))
-                    if previous is None or previous.origin != origin:
-                        img_id = self._image_id(file.relative_to(root).as_posix(), origin)
-                        previous = existing_rows.get(img_id)
-                    row = self._record(origin, root, file, previous, stat)
-                    if row is not None:
-                        seen_ids.add(row.image_id)
-                        if previous is not None and previous.revision != row.revision:
-                            stale_records.append(self._to_record(previous))
-            if not self._scan_incomplete:
-                # Only remove DB rows that were mirrored from local output_roots
-                # and subsequently deleted externally on disk. Direct blob-only
-                # rows (source_fs_path is None) are never touched.
-                for image_id, row in existing_rows.items():
-                    if row.source_fs_path and image_id not in seen_ids:
-                        stale_records.append(self._to_record(row))
-                        self.repo.hard_delete_row_and_blobs(
-                            image_id, workspace_id=self.workspace_id
-                        )
-                        with self._lock:
-                            self._manifest_cache.pop(image_id, None)
-            if stale_records:
-                self._remove_local_tiles(stale_records)
+            complete = True
+            seen: dict[str, BlobInfo] = {}
+            for prefix in self.areas:
+                try:
+                    for info in self.blob_store.list(prefix):
+                        if self.parse_key(info.key) is not None:
+                            seen[info.key] = info
+                except OSError as exc:
+                    complete = False
+                    logger.warning("catalog could not list %s: %s", prefix, exc)
+            inspections: list[_Inspection] = []
+            for key, info in seen.items():
+                current = known.get(by_key.get(key, ""))
+                if current is not None and current.etag == info.etag:
+                    continue
+                inspection = self._inspect(key, info)
+                if inspection is not None:
+                    inspections.append(inspection)
+            removed: list[str] = []
             with self._lock:
-                self._reconciled_at = (
-                    time.monotonic()
-                    if invalidations == self._invalidations and not self._scan_incomplete
-                    else 0.0
-                )
+                touched = {key for key, seq in self._touched.items() if seq > began}
+                inspections = [item for item in inspections if item.record.key not in touched]
+                for inspection in inspections:
+                    self._store_locked(inspection)
+                if complete:
+                    for image_id, record in known.items():
+                        if (
+                            record.key not in seen
+                            and record.key not in touched
+                            and self._records.get(image_id) is record
+                        ):
+                            self._drop_locked(image_id)
+                            removed.append(image_id)
+                if inspections or removed:
+                    self._changed_locked()
+                fresh = complete and self._invalidations == invalidations
+                self._reconciled_at = time.monotonic() if fresh else 0.0
+                self._scan_complete = complete
+                self._touched = {key: seq for key, seq in self._touched.items() if seq > began}
+            self.favorites.reload()
+            self._reload_thumbnail_keys()
+        self._notify([inspection.record for inspection in inspections], removed)
+        visible = [item.record.image_id for item in inspections if self._visible_in_gallery(item.record)]
+        if visible:
+            self.warm_thumbnails(visible)
 
     def invalidate(self) -> None:
-        """Force the next local reconciliation pass."""
+        """Force the next read to list the store again."""
         with self._lock:
-            self._invalidations += 1
             self._reconciled_at = 0.0
-            self._direct_update_at = 0.0
+            self._invalidations += 1
 
-    def register_output_paths(self, output_paths: Iterable[str]) -> bool:
-        """Publish completed local workflow output files into BlobStore + DB."""
-        published: list[str] = []
-        stale_records: list[ImageRecord] = []
+    def _watching(self) -> bool:
+        return bool(self._watchers) and not self._stop.is_set()
+
+    def _fresh(self) -> None:
+        if not self._watching():
+            self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
+
+    def refresh_keys(self, keys: Iterable[str]) -> list[ImageRecord]:
+        """Read ``keys`` again (written, replaced or removed) and update the index."""
+        updated: list[_Inspection] = []
+        removed: list[str] = []
+        keys = list(dict.fromkeys(keys))
         with self._lock:
-            had_snapshot = self._reconciled_at > 0.0
-            roots = tuple(self.output_roots.items())
-        complete = True
-        for output_path in dict.fromkeys(output_paths):
+            for key in keys:
+                self._touch_locked(key)
+        for key in keys:
+            info = self.blob_store.head(key) if self.parse_key(key) is not None else None
+            if info is None:
+                with self._lock:
+                    image_id = self._ids_by_key.get(key)
+                    if image_id is not None and self._drop_locked(image_id) is not None:
+                        removed.append(image_id)
+                continue
+            inspection = self._inspect(key, info)
+            if inspection is not None:
+                updated.append(inspection)
+        with self._lock:
+            for inspection in updated:
+                self._store_locked(inspection)
+            if updated or removed:
+                self._changed_locked()
+        return [inspection.record for inspection in updated]
+
+    def register_outputs(self, keys: Iterable[str]) -> bool:
+        """Publish newly written output keys; ``True`` when every key indexed."""
+        keys = [key for key in dict.fromkeys(keys) if key]
+        records = self.refresh_keys(keys)
+        visible = [record.image_id for record in records if self._visible_in_gallery(record)]
+        if visible:
+            self.warm_thumbnails(visible)
+        return len(records) == len(keys)
+
+    def _apply_changes(self, changes: list[BlobChange]) -> None:
+        changed_keys: list[str] = []
+        removed: list[str] = []
+        for change in changes:
+            if change.kind == "deleted":
+                with self._lock:
+                    doomed = [
+                        (key, image_id)
+                        for key, image_id in self._ids_by_key.items()
+                        if key == change.key or key.startswith(f"{change.key}/")
+                    ]
+                    for key, image_id in doomed:
+                        self._touch_locked(key)
+                        self._drop_locked(image_id)
+                    doomed = [image_id for _key, image_id in doomed]
+                    if doomed:
+                        self._changed_locked()
+                removed.extend(doomed)
+            elif self.parse_key(change.key) is not None:
+                changed_keys.append(change.key)
+        updated = self.refresh_keys(changed_keys) if changed_keys else []
+        self._notify(updated, removed)
+        visible = [record.image_id for record in updated if self._visible_in_gallery(record)]
+        if visible:
+            self.warm_thumbnails(visible)
+
+    def start(self) -> None:
+        """List the store, then follow its changes in the background."""
+        if self._watchers:
+            return
+        self._stop.clear()
+        self.reconcile()
+        for prefix in self.areas:
+            thread = threading.Thread(target=self._watch_loop, args=(prefix,), name="catalog-watch", daemon=True)
+            thread.start()
+            self._watchers.append(thread)
+        thread = threading.Thread(target=self._maintenance_loop, name="catalog-maintenance", daemon=True)
+        thread.start()
+        self._watchers.append(thread)
+
+    def _watch_loop(self, prefix: str) -> None:
+        while not self._stop.is_set():
             try:
-                target = Path(output_path).expanduser().resolve()
-            except (OSError, RuntimeError, ValueError):
-                complete = False
-                continue
-            location = next(
-                ((origin, root) for origin, root in roots if target.is_relative_to(root)),
-                None,
-            )
-            if location is None:
-                complete = False
-                continue
-            origin, root = location
-            rel = target.relative_to(root).as_posix()
-            img_id = self._image_id(rel, origin)
-            existing = self.repo.get(img_id, workspace_id=self.workspace_id)
-            row = self._record(origin, root, target, existing)
-            if row is None:
-                complete = False
-            else:
-                if PRIMARY_THUMBNAIL_SIDE not in row.thumbnail_keys:
-                    try:
-                        self.repo.ensure_thumbnail_blob(row, PRIMARY_THUMBNAIL_SIDE)
-                    except (OSError, ValueError):
-                        pass
-                if existing is not None and existing.revision != row.revision:
-                    stale_records.append(self._to_record(existing))
-                if row.visible_in_gallery:
-                    published.append(row.image_id)
-        if stale_records:
-            self._remove_local_tiles(stale_records)
+                for batch in self.blob_store.watch(prefix, stop=self._stop):
+                    self._apply_changes(batch)
+            except Exception:
+                logger.exception("watching %s failed; relisting", prefix)
+                self.invalidate()
+                if self._stop.wait(30):
+                    return
+                self.reconcile()
+
+    def _maintenance_loop(self) -> None:
+        while not self._stop.wait(RESCAN_INTERVAL_SECONDS):
+            try:
+                self.reconcile()
+                self.trash.purge_expired()
+                self.prune_thumbnails()
+            except Exception:
+                logger.exception("catalog maintenance failed")
+
+    # --------------------------------------------------------------- order
+
+    @staticmethod
+    def _order_key(record: ImageRecord) -> tuple[int, str, str]:
+        return (record.modified_ns, record.origin, record.relative_path)
+
+    def _gallery_snapshot(self) -> tuple[ImageRecord, ...]:
         with self._lock:
-            if complete and had_snapshot:
-                self._direct_update_at = time.monotonic()
-            elif not complete:
-                self._invalidations += 1
-                self._reconciled_at = 0.0
-                self._direct_update_at = 0.0
-        if published:
-            self.warm_thumbnails(published)
-        return complete
+            if self._gallery_records is not None:
+                return self._gallery_records
+            generation = self._generation
+            records = tuple(self._records.values())
+        ordered = tuple(sorted(records, key=self._order_key, reverse=True))
+        gallery = tuple(record for record in ordered if self._visible_in_gallery(record))
+        positions = {record.image_id: index for index, record in enumerate(gallery)}
+        with self._lock:
+            if generation == self._generation:
+                self._ordered_records = ordered
+                self._gallery_records = gallery
+                self._gallery_positions = positions
+        return gallery
+
+    @staticmethod
+    def _visible_in_gallery(record: ImageRecord) -> bool:
+        return record.origin in layout.GALLERY_ORIGINS
+
+    # -------------------------------------------------------------- search
+
+    @staticmethod
+    def _metadata_search_fields(manifest: dict[str, Any]) -> list[str]:
+        fields: list[str] = []
+        prompt = manifest.get("prompt")
+        if isinstance(prompt, dict):
+            for key in ("positive", "rendered_positive", "negative"):
+                value = prompt.get(key)
+                if isinstance(value, str):
+                    fields.append(value)
+        models = manifest.get("models")
+        if isinstance(models, dict):
+            # Every model the manifest names, whichever stage or backend recorded it.
+            fields.extend(value for value in models.values() if isinstance(value, str))
+            loras = models.get("loras")
+            if isinstance(loras, list):
+                for lora in loras:
+                    if isinstance(lora, dict) and isinstance(lora.get("name"), str):
+                        fields.append(lora["name"])
+        return fields
+
+    def _document_for_record(self, record: ImageRecord, manifest: dict[str, Any] | None) -> str:
+        fields = [
+            record.relative_path,
+            record.image_format,
+            record.origin,
+            f"{record.width}x{record.height}",
+        ]
+        if manifest is not None:
+            fields.extend(self._metadata_search_fields(manifest))
+        return "\n".join(fields).casefold()
 
     def search(
         self,
@@ -676,51 +655,52 @@ class ImageCatalog:
         query: str | None = None,
         origin: str | None = None,
         favorites: frozenset[str] | None = None,
-        workspace_id: str | None = None,
     ) -> tuple[list[ImageRecord], str | None, int]:
         if not 1 <= limit <= MAX_PAGE_SIZE:
-            raise InvalidImageRequest(
-                f"limit must be between 1 and {MAX_PAGE_SIZE}"
-            )
+            raise InvalidImageRequest(f"limit must be between 1 and {MAX_PAGE_SIZE}")
         normalized_query = (query or "").strip()
         if len(normalized_query) > MAX_IMAGE_SEARCH_LENGTH:
-            raise InvalidImageRequest(
-                "image search must be at most "
-                f"{MAX_IMAGE_SEARCH_LENGTH} characters"
-            )
-        if origin not in {None, "", "source", "job", "idle"}:
-            raise InvalidImageRequest("origin must be source, job, or idle")
-        normalized_origin = origin or None
+            raise InvalidImageRequest(f"image search must be at most {MAX_IMAGE_SEARCH_LENGTH} characters")
+        if origin and origin not in layout.GALLERY_ORIGINS:
+            raise InvalidImageRequest(f"origin must be one of: {', '.join(sorted(layout.GALLERY_ORIGINS))}")
         if cursor is not None and not IMAGE_ID_PATTERN.fullmatch(cursor):
             raise InvalidImageRequest("cursor is invalid")
         terms = tuple(normalized_query.casefold().split())
 
-        if self._ingest_output_roots:
-            self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
+        self._fresh()
+        records: tuple[ImageRecord, ...] | list[ImageRecord] = self._gallery_snapshot()
+        if origin:
+            records = [record for record in records if record.origin == origin]
+        if favorites is not None:
+            records = [record for record in records if record.image_id in favorites]
+        if terms:
+            with self._lock:
+                documents = dict(self._search_documents)
+            records = [
+                record
+                for record in records
+                if all(term in documents.get(record.image_id, ("", ""))[1] for term in terms)
+            ]
+        start = 0
+        if cursor is not None:
+            with self._lock:
+                position = self._gallery_positions.get(cursor) if records is self._gallery_records else None
+            if position is not None:
+                start = position + 1
+            else:
+                start = next((index + 1 for index, item in enumerate(records) if item.image_id == cursor), -1)
+                if start < 0:
+                    raise InvalidImageRequest("cursor no longer exists")
+        page = list(records[start : start + limit])
+        next_cursor = page[-1].image_id if page and start + len(page) < len(records) else None
+        return page, next_cursor, len(records)
 
-        try:
-            rows, next_cursor, total = self.repo.search(
-                workspace_id=workspace_id or self.workspace_id,
-                limit=limit,
-                cursor=cursor,
-                terms=terms,
-                origin=normalized_origin,
-                favorite_only=favorites is not None,
-                favorite_ids=favorites,
-            )
-        except ValueError as exc:
-            raise InvalidImageRequest(str(exc)) from exc
-        return [self._to_record(r) for r in rows], next_cursor, total
-
-    def count_visible(
-        self,
-        image_ids: frozenset[str],
-        *,
-        workspace_id: str | None = None,
-    ) -> int:
-        return self.repo.count_visible(
-            image_ids, workspace_id=workspace_id or self.workspace_id
-        )
+    def count_visible(self, image_ids: frozenset[str]) -> int:
+        """How many of ``image_ids`` the gallery currently shows."""
+        self._gallery_snapshot()
+        with self._lock:
+            positions = self._gallery_positions
+            return sum(1 for image_id in image_ids if image_id in positions)
 
     def get(
         self,
@@ -728,161 +708,65 @@ class ImageCatalog:
         *,
         revision: str | None = None,
         _reconcile: bool = True,
-        workspace_id: str | None = None,
     ) -> ImageRecord:
         if not IMAGE_ID_PATTERN.fullmatch(image_id):
             raise ImageNotFoundError(image_id)
-        ws_id = workspace_id or self.workspace_id
-        reconciled = False
-        while True:
-            row = self.repo.get(image_id, workspace_id=ws_id)
-            if row is None:
-                if reconciled or not _reconcile or not self._ingest_output_roots:
-                    raise ImageNotFoundError(image_id)
-                self.reconcile(max_age=1.0)
-                reconciled = True
-                continue
-            record = self._to_record(row)
-            if self._ingest_output_roots and row.source_fs_path:
-                root = self.output_roots.get(row.origin)
-                safe = self._safe_file(Path(row.source_fs_path), root) if root else None
-                if safe is not None:
-                    try:
-                        stat = safe.stat()
-                    except OSError:
-                        stat = None
-                    if stat is not None and _format_fs_identity(stat) == row.source_fs_identity:
-                        break
-                if reconciled or not _reconcile:
-                    raise ImageNotFoundError(image_id)
-                self.reconcile()
-                reconciled = True
-                continue
-            break
+        with self._lock:
+            record = self._records.get(image_id)
+        if record is None and _reconcile and not self._watching():
+            # Without a watcher, a miss lists the store again: the image may
+            # have been written since the last listing.
+            self.reconcile()
+            with self._lock:
+                record = self._records.get(image_id)
+        if record is None:
+            raise ImageNotFoundError(image_id)
         if revision is not None and record.revision != revision:
             raise ImageNotFoundError(f"image revision no longer exists: {image_id}")
         return record
 
-    def get_many(
-        self,
-        image_ids: Iterable[str],
-        *,
-        workspace_id: str | None = None,
-    ) -> tuple[list[ImageRecord], list[str]]:
+    def get_many(self, image_ids: Iterable[str]) -> tuple[list[ImageRecord], list[str]]:
         ids = list(dict.fromkeys(image_ids))
-        found: dict[str, ImageRecord] = {}
+        self._fresh()
+        found: list[ImageRecord] = []
         missing: list[str] = []
-        for image_id in ids:
-            try:
-                found[image_id] = self.get(
-                    image_id, _reconcile=False, workspace_id=workspace_id
-                )
-            except ImageNotFoundError:
-                missing.append(image_id)
-        if missing and self._ingest_output_roots:
-            self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-            found.clear()
-            missing.clear()
+        with self._lock:
             for image_id in ids:
-                try:
-                    found[image_id] = self.get(
-                        image_id, _reconcile=False, workspace_id=workspace_id
-                    )
-                except ImageNotFoundError:
+                record = self._records.get(image_id)
+                if record is None:
                     missing.append(image_id)
-        return [found[image_id] for image_id in ids if image_id in found], missing
+                else:
+                    found.append(record)
+        return found, missing
 
-    def resolve_output_path(
-        self,
-        output_path: str,
-        *,
-        workspace_id: str | None = None,
-    ) -> ImageRecord:
-        if not output_path or len(output_path) > 4096:
-            raise InvalidImageRequest(
-                "image output path must be a non-empty absolute path"
-            )
+    def resolve_key(self, key: str) -> ImageRecord:
+        """The record of the image stored at ``key``."""
+        if not isinstance(key, str) or not key or len(key) > 1024:
+            raise InvalidImageRequest("image key must be a non-empty store key")
+        parsed = self.parse_key(key)
+        if parsed is None:
+            raise ImageNotFoundError(f"image output not found: {key}")
+        return self.get(parsed.image_id)
+
+    # ----------------------------------------------------------- contents
+
+    def open_image_blob(self, record: ImageRecord, byte_range: tuple[int, int] | None = None) -> BlobStream:
+        """Open ``record``'s version of the image; a file removed or replaced
+        behind the service's back is re-read into the index and answers
+        not found, so new bytes never go out under the old revision."""
         try:
-            candidate = Path(output_path).expanduser()
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise InvalidImageRequest("image output path is invalid") from exc
-        if not candidate.is_absolute():
-            raise InvalidImageRequest("image output path must be absolute")
-        try:
-            target = candidate.resolve()
-        except (OSError, RuntimeError, ValueError) as exc:
-            raise InvalidImageRequest("image output path is invalid") from exc
-
-        for origin, root in self.output_roots.items():
-            try:
-                relative = target.relative_to(root).as_posix()
-            except ValueError:
-                continue
-            return self.get(
-                self._image_id(relative, origin), workspace_id=workspace_id
-            )
-        raise ImageNotFoundError(f"image output not found: {output_path}")
-
-    def generation_data(
-        self,
-        image_id: str,
-        *,
-        expected_revision: str | None = None,
-        workspace_id: str | None = None,
-    ) -> dict[str, Any]:
-        ws_id = workspace_id or self.workspace_id
-        record = self.get(image_id, revision=expected_revision, workspace_id=ws_id)
-        with self._lock:
-            cached = self._manifest_cache.get(record.image_id)
-            if cached is not None and cached[0] == record.revision:
-                if cached[2] is not None:
-                    raise InvalidGenerationDataError(cached[2])
-                if cached[1] is None:
-                    raise GenerationDataNotFoundError(image_id)
-                return deepcopy(cached[1])
-
-        row = self.repo.get(image_id, workspace_id=ws_id, revision=record.revision)
-        if row is None:
-            raise ImageNotFoundError(image_id)
-        if row.generation_data_json is not None:
-            try:
-                manifest = json.loads(row.generation_data_json)
-            except ValueError as exc:
-                raise InvalidGenerationDataError(str(exc)) from exc
-            with self._lock:
-                self._manifest_cache.put(record.image_id, (record.revision, manifest, None))
-            return deepcopy(manifest)
-
-        # No valid manifest was stored on publish — re-read from BlobStore once
-        # to distinguish missing metadata from invalid embedded metadata.
-        error: str | None = None
-        manifest = None
-        try:
-            raw = self.read_image_bytes(record)
-            with open_image(io.BytesIO(raw)) as img:
-                manifest = manifest_from_image(img)
-        except ValueError as exc:
-            error = str(exc)
+            stream = self.blob_store.open(record.key, byte_range=byte_range)
         except BlobNotFoundError as exc:
-            raise ImageNotFoundError(image_id) from exc
-
-        with self._lock:
-            self._manifest_cache.put(record.image_id, (record.revision, manifest, error))
-        if error is not None:
-            raise InvalidGenerationDataError(error)
-        if manifest is None:
-            raise GenerationDataNotFoundError(image_id)
-        return deepcopy(manifest)
-
-    def open_image_blob(
-        self,
-        record: ImageRecord,
-        byte_range: tuple[int, int] | None = None,
-    ) -> BlobStream:
-        return self.blob_store.open(record.blob_key, byte_range=byte_range)
+            self.refresh_keys([record.key])
+            raise ImageNotFoundError(record.image_id) from exc
+        if stream.info.etag != record.etag:
+            stream.close()
+            self.refresh_keys([record.key])
+            raise ImageNotFoundError(f"image revision no longer exists: {record.image_id}")
+        return stream
 
     def read_image_bytes(self, record: ImageRecord) -> bytes:
-        with self.blob_store.open(record.blob_key) as stream:
+        with self.open_image_blob(record) as stream:
             return stream.read_all()
 
     def presign_image_url(
@@ -894,31 +778,63 @@ class ImageCatalog:
         inline: bool = True,
     ) -> str | None:
         return self.blob_store.presign_get(
-            record.blob_key,
-            ttl_seconds=ttl_seconds,
-            download_name=download_name,
-            inline=inline,
+            record.key, ttl_seconds=ttl_seconds, download_name=download_name, inline=inline,
         )
 
-    def presign_thumbnail_url(
-        self,
-        blob_key: str,
-        *,
-        ttl_seconds: int = 900,
-    ) -> str | None:
+    def presign_thumbnail_url(self, blob_key: str, *, ttl_seconds: int = 900) -> str | None:
         return self.blob_store.presign_get(blob_key, ttl_seconds=ttl_seconds)
 
-    def _cached_source(self, record: ImageRecord, max_side: int) -> Path | None:
-        for side in WARM_THUMBNAIL_SIDES:
-            if side <= max_side:
-                continue
-            candidate = self._thumbnail_path(record, side)
-            if candidate.is_file() and not candidate.is_symlink():
-                return candidate
-        return None
+    def generation_data(
+        self,
+        image_id: str,
+        *,
+        expected_revision: str | None = None,
+    ) -> dict[str, Any]:
+        record = self.get(image_id, revision=expected_revision)
+        with self._lock:
+            cached = self._manifest_cache.get(record.image_id)
+        if cached is None or cached[0] != record.revision:
+            try:
+                data = self.read_image_bytes(record)
+                with open_image(data) as image:
+                    manifest, error = manifest_from_image(image), None
+            except ValueError as exc:
+                manifest, error = None, str(exc)
+            cached = (record.revision, manifest, error)
+            with self._lock:
+                self._manifest_cache.put(record.image_id, cached)
+        _revision, manifest, error = cached
+        if error is not None:
+            raise InvalidGenerationDataError(error)
+        if manifest is None:
+            raise GenerationDataNotFoundError(image_id)
+        return deepcopy(manifest)
 
-    def _encode_thumbnail(self, source: Path, target: Path, max_side: int) -> None:
-        with open_image(source) as opened:
+    # ---------------------------------------------------------- thumbnails
+
+    def _reload_thumbnail_keys(self) -> None:
+        try:
+            keys = {
+                info.key for area in self.areas for info in self.blob_store.list(layout.thumbnail_prefix(area))
+            }
+        except OSError:
+            return
+        with self._lock:
+            self._thumbnail_keys = keys
+
+    def _thumbnail_exists(self, key: str) -> bool:
+        with self._lock:
+            if key in self._thumbnail_keys:
+                return True
+        if self.blob_store.head(key) is None:
+            return False
+        with self._lock:
+            self._thumbnail_keys.add(key)
+        return True
+
+    @staticmethod
+    def _encode_thumbnail(data: bytes, max_side: int) -> bytes:
+        with open_image(data) as opened:
             try:
                 opened.draft("RGB", (max_side, max_side))
                 image = ImageOps.exif_transpose(opened)
@@ -928,13 +844,13 @@ class ImageCatalog:
             if image.mode not in {"RGB", "RGBA"}:
                 transparent = "A" in image.getbands() or "transparency" in image.info
                 image = image.convert("RGBA" if transparent else "RGB")
-            with atomic_file(Path(target), sync_directory=False) as temporary:
-                image.save(
-                    temporary,
-                    format="WEBP",
-                    quality=THUMBNAIL_WEBP_QUALITY,
-                    method=THUMBNAIL_WEBP_METHOD,
-                )
+            buffer = io.BytesIO()
+            image.save(buffer, format="WEBP", quality=THUMBNAIL_WEBP_QUALITY, method=THUMBNAIL_WEBP_METHOD)
+        return buffer.getvalue()
+
+    @staticmethod
+    def thumbnail_key(record: ImageRecord, side: int) -> str:
+        return layout.thumbnail_key(record.area, record.image_id, record.revision, side)
 
     def thumbnail_blob(
         self,
@@ -943,139 +859,49 @@ class ImageCatalog:
         *,
         expected_revision: str | None = None,
         _priority: int = 0,
-        workspace_id: str | None = None,
     ) -> tuple[str, ImageRecord, int]:
-        """Ensure the WebP thumbnail exists in BlobStore and return ``(key, record, side)``."""
+        """Make sure the WebP thumbnail is in the store; ``(key, record, side)``."""
         if not 1 <= max_side <= MAX_THUMBNAIL_SIDE:
-            raise InvalidImageRequest(
-                f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
-            )
-        canonical_side = next(side for side in THUMBNAIL_SIDES if side >= max_side)
-        ws_id = workspace_id or self.workspace_id
-        record = self.get(
-            image_id,
-            revision=expected_revision,
-            _reconcile=_priority == 0,
-            workspace_id=ws_id,
-        )
-        row = self.repo.get(image_id, workspace_id=ws_id, revision=record.revision)
-        if row is None:
-            raise ImageNotFoundError(image_id)
-        existing = row.thumbnail_keys.get(canonical_side)
-        if existing and self.blob_store.head(existing) is not None:
-            return existing, record, canonical_side
-
-        gate_name = f"{record.image_id}-{record.revision}-{canonical_side}.webp"
-        gate = self._acquire_thumbnail_gate(gate_name, _priority)
+            raise InvalidImageRequest(f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}")
+        # Thumbnails exist only at the fixed sides, so a client cannot fill
+        # the store with one object per distinct size.
+        side = next(candidate for candidate in THUMBNAIL_SIDES if candidate >= max_side)
+        record = self.get(image_id, revision=expected_revision, _reconcile=_priority == 0)
+        key = self.thumbnail_key(record, side)
+        if self._thumbnail_exists(key):
+            return key, record, side
+        gate = self._acquire_thumbnail_gate(key, _priority)
         try:
             with gate:
-                row = self.repo.get(image_id, workspace_id=ws_id, revision=record.revision)
-                if row is None:
-                    raise ImageNotFoundError(image_id)
-                existing = row.thumbnail_keys.get(canonical_side)
-                if existing and self.blob_store.head(existing) is not None:
-                    return existing, record, canonical_side
-                with self._thumbnail_budget.acquire(_priority, gate_name):
-                    key = self.repo.ensure_thumbnail_blob(row, canonical_side)
-                return key, record, canonical_side
+                if self._thumbnail_exists(key):
+                    return key, record, side
+                larger = next(
+                    (
+                        candidate_key
+                        for candidate in THUMBNAIL_SIDES
+                        if candidate > side
+                        and self._thumbnail_exists(candidate_key := self.thumbnail_key(record, candidate))
+                    ),
+                    None,
+                )
+                with self._thumbnail_budget.acquire(_priority, key):
+                    if larger is not None:
+                        with self.blob_store.open(larger) as stream:
+                            source = stream.read_all()
+                    else:
+                        source = self.read_image_bytes(record)
+                    encoded = self._encode_thumbnail(source, side)
+                try:
+                    self.blob_store.put(key, encoded, "image/webp")
+                except BlobAlreadyExistsError:
+                    pass
+                with self._lock:
+                    self._thumbnail_keys.add(key)
+                return key, record, side
         finally:
-            self._release_thumbnail_gate(gate_name)
+            self._release_thumbnail_gate(key)
 
-    def thumbnail(
-        self,
-        image_id: str,
-        max_side: int,
-        *,
-        expected_revision: str | None = None,
-        _priority: int = 0,
-        workspace_id: str | None = None,
-    ) -> Path:
-        """Ensure thumbnail exists in both BlobStore and local ``thumbnail_root``."""
-        if not 1 <= max_side <= MAX_THUMBNAIL_SIDE:
-            raise InvalidImageRequest(
-                f"max_side must be between 1 and {MAX_THUMBNAIL_SIDE}"
-            )
-        canonical_side = next(side for side in THUMBNAIL_SIDES if side >= max_side)
-        ws_id = workspace_id or self.workspace_id
-        record = self.get(
-            image_id,
-            revision=expected_revision,
-            _reconcile=_priority == 0,
-            workspace_id=ws_id,
-        )
-        target = self._thumbnail_path(record, canonical_side)
-        if target.is_file() and not target.is_symlink():
-            return target
-
-        gate = self._acquire_thumbnail_gate(target.name, _priority)
-        try:
-            with gate:
-                if target.is_file() and not target.is_symlink():
-                    return target
-                self.thumbnail_root.mkdir(parents=True, exist_ok=True)
-                row = self.repo.get(image_id, workspace_id=ws_id, revision=record.revision)
-                if row is None:
-                    raise ImageNotFoundError(image_id)
-                existing_key = row.thumbnail_keys.get(canonical_side)
-                if existing_key and self.blob_store.head(existing_key) is not None:
-                    with self.blob_store.open(existing_key) as stream:
-                        data = stream.read_all()
-                    with atomic_file(target, sync_directory=False) as temp_path:
-                        temp_path.write_bytes(data)
-                    return target
-
-                cached_larger = self._cached_source(record, canonical_side)
-                if cached_larger is not None or (record.source_fs_path and record.path.is_file()):
-                    source = cached_larger or record.path
-                    with self._thumbnail_budget.acquire(_priority, target.name):
-                        self._encode_thumbnail(source, target, canonical_side)
-                    try:
-                        current = self.get(image_id, _reconcile=_priority == 0, workspace_id=ws_id)
-                    except ImageNotFoundError:
-                        target.unlink(missing_ok=True)
-                        raise
-                    if current.revision != record.revision:
-                        target.unlink(missing_ok=True)
-                        if expected_revision is not None:
-                            raise ImageNotFoundError(
-                                f"image revision no longer exists: {image_id}"
-                            )
-                        return self.thumbnail(
-                            image_id, canonical_side, _priority=_priority, workspace_id=ws_id
-                        )
-                    b_key = thumbnail_blob_key(
-                        record.workspace_id,
-                        record.image_id,
-                        canonical_side,
-                        revision=record.revision,
-                    )
-                    try:
-                        self.blob_store.put(b_key, target.read_bytes(), "image/webp")
-                    except BlobAlreadyExistsError:
-                        pass
-                    self.repo.record_thumbnail_key(
-                        record.image_id, record.revision, canonical_side, b_key
-                    )
-                    return target
-
-                with self._thumbnail_budget.acquire(_priority, target.name):
-                    b_key = self.repo.ensure_thumbnail_blob(row, canonical_side)
-                with self.blob_store.open(b_key) as stream:
-                    data = stream.read_all()
-                with atomic_file(target, sync_directory=False) as temp_path:
-                    temp_path.write_bytes(data)
-                return target
-        finally:
-            self._release_thumbnail_gate(target.name)
-
-    def _thumbnail_path(self, record: ImageRecord, max_side: int) -> Path:
-        return self.thumbnail_root / (
-            f"{record.image_id}-{record.revision}-{max_side}.webp"
-        )
-
-    def _acquire_thumbnail_gate(
-        self, name: str, priority: int = 0,
-    ) -> threading.Lock:
+    def _acquire_thumbnail_gate(self, name: str, priority: int = 0) -> threading.Lock:
         with self._gate_lock:
             entry = self._thumbnail_gates.get(name)
             if entry is None:
@@ -1095,31 +921,24 @@ class ImageCatalog:
                 self._thumbnail_gates.pop(name, None)
                 self._thumbnail_budget.forget(name)
 
-    def warm_thumbnails(
-        self, image_ids: Iterable[str], *, backfill: bool = False,
-    ) -> None:
+    def warm_thumbnails(self, image_ids: Iterable[str], *, backfill: bool = False) -> None:
+        """Render the common thumbnail sides off the request path."""
         with self._warm_lock:
             if backfill:
                 self._backfill_queue = iter(image_ids)
                 self._backfill_pending = True
             else:
                 for image_id in dict.fromkeys(image_ids):
-                    if image_id in self._warming:
-                        continue
-                    self._warming.add(image_id)
-                    self._warm_queue.append(image_id)
+                    if image_id not in self._warming:
+                        self._warming.add(image_id)
+                        self._warm_queue.append(image_id)
             starting = min(
                 THUMBNAIL_WARM_WORKERS - self._warm_workers,
-                THUMBNAIL_WARM_WORKERS
-                if self._backfill_pending else len(self._warm_queue),
+                THUMBNAIL_WARM_WORKERS if self._backfill_pending else len(self._warm_queue),
             )
             self._warm_workers += max(0, starting)
         for _ in range(max(0, starting)):
-            threading.Thread(
-                target=self._warm_loop,
-                name="thumbnail-warm",
-                daemon=True,
-            ).start()
+            threading.Thread(target=self._warm_loop, name="thumbnail-warm", daemon=True).start()
 
     def _warm_loop(self) -> None:
         while True:
@@ -1138,8 +957,8 @@ class ImageCatalog:
                         continue
                     self._warming.add(image_id)
             try:
-                for side in sorted(WARM_THUMBNAIL_SIDES, reverse=True):
-                    self.thumbnail(image_id, side, _priority=priority)
+                for side in WARM_THUMBNAIL_SIDES:
+                    self.thumbnail_blob(image_id, side, _priority=priority)
             except (ImageNotFoundError, InvalidImageRequest, OSError) as exc:
                 logger.debug("thumbnail warm skipped for %s: %s", image_id, exc)
             except Exception:
@@ -1149,34 +968,13 @@ class ImageCatalog:
                     self._warming.discard(image_id)
 
     def warm_missing_thumbnails(self) -> int:
-        if self._ingest_output_roots:
-            try:
-                self.reconcile(max_age=RECONCILE_INTERVAL_SECONDS)
-            except OSError:
-                logger.debug("thumbnail backfill skipped: catalog walk failed")
-                return 0
-            if not self._scan_incomplete:
-                try:
-                    removed = self.prune_thumbnails()
-                    if removed:
-                        logger.info("removed %d orphaned or obsolete thumbnails", removed)
-                except OSError:
-                    logger.exception("thumbnail cache cleanup failed")
-        rows = self.repo.list_all_active(workspace_id=self.workspace_id)
-        largest = max(WARM_THUMBNAIL_SIDES)
-        try:
-            with os.scandir(self.thumbnail_root) as entries:
-                cached = {entry.name for entry in entries}
-        except FileNotFoundError:
-            cached = set()
+        """Queue the images whose common thumbnails are not in the store."""
+        self._fresh()
+        records = self._gallery_snapshot()
         pending = [
-            row.image_id
-            for row in rows
-            if row.visible_in_gallery
-            and (
-                largest not in row.thumbnail_keys
-                or self._thumbnail_path(self._to_record(row), largest).name not in cached
-            )
+            record.image_id
+            for record in records
+            if not all(self._thumbnail_exists(self.thumbnail_key(record, side)) for side in WARM_THUMBNAIL_SIDES)
         ]
         if pending:
             logger.info("warming %d missing thumbnail sets", len(pending))
@@ -1193,173 +991,137 @@ class ImageCatalog:
         with self._warm_lock:
             return not self._warming and not self._backfill_pending
 
+    def delete_thumbnails(self, area: str, image_id: str) -> int:
+        """Delete every thumbnail of ``image_id`` (any revision and side)."""
+        prefix = f"{layout.thumbnail_prefix(area)}{image_id[:2]}/"
+        removed = 0
+        for info in list(self.blob_store.list(prefix)):
+            parsed = layout.parse_thumbnail_key(info.key)
+            if parsed is not None and parsed[0] == image_id and self.blob_store.delete(info.key):
+                removed += 1
+                with self._lock:
+                    self._thumbnail_keys.discard(info.key)
+        return removed
+
+    def prune_thumbnails(self) -> int:
+        """Delete thumbnails of images that are neither indexed (at their
+        current revision) nor in the trash. Runs only after a complete listing."""
+        with self._lock:
+            if not self._scan_complete:
+                return 0
+            current = {record.image_id: record.revision for record in self._records.values()}
+        trashed = {entry.image_id for entry in self.trash.entries()}
+        removed = 0
+        thumbnails = [info for area in self.areas for info in self.blob_store.list(layout.thumbnail_prefix(area))]
+        for info in thumbnails:
+            parsed = layout.parse_thumbnail_key(info.key)
+            if parsed is None:
+                continue
+            image_id, revision, side = parsed
+            if image_id in trashed or (current.get(image_id) == revision and side in THUMBNAIL_SIDES):
+                continue
+            with self._gate_lock:
+                if info.key in self._thumbnail_gates:
+                    continue
+            if self.blob_store.delete(info.key):
+                removed += 1
+                with self._lock:
+                    self._thumbnail_keys.discard(info.key)
+        if removed:
+            logger.info("removed %d obsolete thumbnails", removed)
+        return removed
+
+    # -------------------------------------------------------------- delete
+
+    def delete(
+        self,
+        image_id: str,
+        *,
+        _reconcile: bool = True,
+    ) -> ImageRecord:
+        """Move an image into the trash; its thumbnails and favorite marker stay
+        so a restore brings it back as it was."""
+        record = self.get(image_id, _reconcile=_reconcile)
+        target = layout.trash_key(time.time_ns(), record.image_key)
+        with self._lock:
+            self._touch_locked(record.key)
+        try:
+            self.blob_store.rename(record.key, target)
+        except BlobNotFoundError as exc:
+            with self._lock:
+                self._drop_locked(image_id)
+                self._changed_locked()
+            raise ImageNotFoundError(image_id) from exc
+        with self._lock:
+            self._drop_locked(image_id)
+            self._changed_locked()
+        return record
+
+    def delete_many(
+        self,
+        image_ids: Iterable[str],
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Move several images into the trash; one failure does not stop the rest."""
+        records, missing = self.get_many(image_ids)
+        deleted: list[str] = []
+        failed: list[str] = []
+        for record in records:
+            try:
+                self.delete(record.image_id, _reconcile=False)
+            except ImageNotFoundError:
+                missing.append(record.image_id)
+            except OSError:
+                logger.exception("bulk image deletion failed for %s", record.image_id)
+                failed.append(record.image_id)
+            else:
+                deleted.append(record.image_id)
+        return deleted, missing, failed
+
+    def remove_tree(self, prefix: str) -> int:
+        """Delete for good every image under the key ``prefix`` (a comparison
+        run's outputs) with its thumbnails and favorite marker."""
+        prefix = prefix.rstrip("/") + "/"
+        removed = 0
+        for info in list(self.blob_store.list(prefix)):
+            parsed = self.parse_key(info.key)
+            with self._lock:
+                self._touch_locked(info.key)
+            if self.blob_store.delete(info.key):
+                removed += 1
+            if parsed is not None:
+                self.delete_thumbnails(parsed.area, parsed.image_id)
+                self.favorites.remove(parsed.image_id, area=parsed.area)
+                with self._lock:
+                    if self._drop_locked(parsed.image_id) is not None:
+                        self._changed_locked()
+        return removed
+
     def close(self) -> None:
+        self._stop.set()
+        for thread in self._watchers:
+            thread.join(timeout=5)
+        self._watchers.clear()
         with self._warm_lock:
             for image_id in self._warm_queue:
                 self._warming.discard(image_id)
             self._warm_queue.clear()
             self._backfill_queue = iter(())
             self._backfill_pending = False
-        if self._owns_db:
-            self.db.close()
-
-    def delete(
-        self,
-        image_id: str,
-        *,
-        favorite: bool = False,
-        _reconcile: bool = True,
-        _cleanup: bool = True,
-        _index_sync: bool = True,
-        workspace_id: str | None = None,
-    ) -> ImageRecord:
-        """Soft-delete an image into DB trash; keep blobs until purged or expired."""
-        ws_id = workspace_id or self.workspace_id
-        record = self.get(image_id, _reconcile=_reconcile, workspace_id=ws_id)
-        deleted_row = self.repo.soft_delete(
-            image_id, favorite=favorite, workspace_id=ws_id
-        )
-        if deleted_row is None:
-            raise ImageNotFoundError(image_id)
-        # Remove local output_roots mirror if present so local reconcile does
-        # not re-ingest it; blobs remain safely in BlobStore for restore.
-        if self._ingest_output_roots and record.source_fs_path:
-            try:
-                Path(record.source_fs_path).unlink(missing_ok=True)
-            except OSError as exc:
-                logger.warning(
-                    "could not unlink local mirror %s after soft-delete: %s",
-                    record.source_fs_path,
-                    exc,
-                )
-        with self._lock:
-            self._manifest_cache.pop(image_id, None)
-            self._direct_update_at = time.monotonic()
-        if _cleanup:
-            self._remove_local_tiles((record,))
-        return record
-
-    def delete_many(
-        self,
-        image_ids: Iterable[str],
-        *,
-        favorite_ids: frozenset[str] = frozenset(),
-        workspace_id: str | None = None,
-    ) -> tuple[list[str], list[str], list[str]]:
-        deleted: list[ImageRecord] = []
-        records, missing = self.get_many(image_ids, workspace_id=workspace_id)
-        failed: list[str] = []
-        for record in records:
-            image_id = record.image_id
-            try:
-                record = self.delete(
-                    image_id,
-                    favorite=image_id in favorite_ids,
-                    _reconcile=False,
-                    _cleanup=False,
-                    _index_sync=False,
-                    workspace_id=workspace_id,
-                )
-            except ImageNotFoundError:
-                missing.append(image_id)
-            except OSError:
-                logger.exception("bulk image deletion failed for %s", image_id)
-                failed.append(image_id)
-            else:
-                deleted.append(record)
-        self._remove_local_tiles(deleted)
-        return [record.image_id for record in deleted], missing, failed
-
-    def prune_thumbnails(self) -> int:
-        """Remove obsolete local cached thumbnail files under ``thumbnail_root``."""
-        with self._thumbnail_cleanup_lock:
-            with self._lock:
-                if self._ingest_output_roots and (
-                    self._reconciled_at == 0.0 or self._scan_incomplete
-                ):
-                    return 0
-            active_revisions = {
-                row.image_id: row.revision
-                for row in self.repo.list_all_active(workspace_id=self.workspace_id)
-            }
-            try:
-                entries = os.scandir(self.thumbnail_root)
-            except FileNotFoundError:
-                return 0
-            removed = 0
-            with entries:
-                for entry in entries:
-                    match = THUMBNAIL_FILE_PATTERN.fullmatch(entry.name)
-                    if match is None:
-                        temp_match = THUMBNAIL_TEMP_PATTERN.fullmatch(entry.name)
-                        if temp_match is None or int(temp_match["side"]) > MAX_THUMBNAIL_SIDE:
-                            continue
-                        target_name = entry.name[1:].split(".webp.", 1)[0] + ".webp"
-                        with self._gate_lock:
-                            if target_name in self._thumbnail_gates:
-                                continue
-                        try:
-                            if (
-                                entry.is_file(follow_symlinks=False)
-                                and time.time() - entry.stat(follow_symlinks=False).st_mtime
-                                > THUMBNAIL_TEMP_MAX_AGE
-                            ):
-                                Path(entry.path).unlink()
-                                removed += 1
-                        except FileNotFoundError:
-                            pass
-                        continue
-                    if int(match["side"]) > MAX_THUMBNAIL_SIDE:
-                        continue
-                    image_id = match["image_id"]
-                    revision = match["revision"]
-                    with self._gate_lock:
-                        if entry.name in self._thumbnail_gates:
-                            continue
-                    if (
-                        active_revisions.get(image_id) == revision
-                        and int(match["side"]) in THUMBNAIL_SIDES
-                    ):
-                        continue
-                    try:
-                        if entry.is_file(follow_symlinks=False):
-                            Path(entry.path).unlink()
-                            removed += 1
-                    except FileNotFoundError:
-                        pass
-            return removed
-
-    def _remove_local_tiles(self, records: Iterable[ImageRecord]) -> None:
-        for record in records:
-            for side in THUMBNAIL_SIDES:
-                try:
-                    self._thumbnail_path(record, side).unlink()
-                except FileNotFoundError:
-                    pass
-
-
-class ArchiveTooLargeError(ValueError):
-    """Raised when a requested image archive would exceed the size ceiling."""
 
 
 def _build_image_archive(
     catalog: ImageCatalog,
     image_ids: Iterable[str],
-    *,
-    workspace_id: str | None = None,
 ) -> tuple[Path, int, list[str]]:
-    """Pack the requested catalog images from BlobStore into a temporary ZIP file."""
-    records, skipped = catalog.get_many(image_ids, workspace_id=workspace_id)
+    """Pack the requested images from the store into a temporary ZIP file."""
+    records, skipped = catalog.get_many(image_ids)
     total = 0
     for record in records:
         total += record.size
         if total > MAX_ARCHIVE_BYTES:
-            raise ArchiveTooLargeError(
-                f"the selected images exceed {MAX_ARCHIVE_BYTES} bytes"
-            )
+            raise ArchiveTooLargeError(f"the selected images exceed {MAX_ARCHIVE_BYTES} bytes")
     if not records:
         raise ImageNotFoundError("none of the requested images are available")
-
     handle, raw_path = tempfile.mkstemp(prefix="imago-archive-", suffix=".zip")
     os.close(handle)
     archive = Path(raw_path)
@@ -1370,15 +1132,11 @@ def _build_image_archive(
                 name = f"{record.origin}/{record.relative_path}"
                 if name in used:
                     stem = Path(name)
-                    name = (
-                        f"{stem.with_suffix('')}-{record.image_id[:8]}"
-                        f"{stem.suffix}"
-                    )
+                    name = f"{stem.with_suffix('')}-{record.image_id[:8]}{stem.suffix}"
                 used.add(name)
-                with catalog.open_image_blob(record) as stream:
-                    with bundle.open(name, "w") as member:
-                        for chunk in stream.iter_chunks():
-                            member.write(chunk)
+                with catalog.open_image_blob(record) as stream, bundle.open(name, "w") as member:
+                    for chunk in stream.iter_chunks():
+                        member.write(chunk)
     except BaseException:
         archive.unlink(missing_ok=True)
         raise

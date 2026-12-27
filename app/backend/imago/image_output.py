@@ -1,21 +1,24 @@
-"""Atomic image output and portable generation parameters."""
+"""Image output through the blob store, and portable generation parameters."""
 
 from __future__ import annotations
 
+import io
 import logging
-import os
+import re
 import socket
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from datetime import datetime
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any
 
 from torch import Tensor
 
 from . import metadata as image_metadata
 from .image_ops import tensor_to_pil
-from .state import atomic_file
+from .storage import outputs
+from .storage.base import BlobAlreadyExistsError, BlobStore
+from .storage.layout import content_type
 
 logger = logging.getLogger(__name__)
 
@@ -72,8 +75,13 @@ _JPEG_MAX_EXIF_BYTES = 65_531
 _JPEG_PROMPT_TRUNCATION_SUFFIX = "... [truncated for JPEG EXIF]"
 
 
+_UNSAFE_KEY_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]+")
+
+
 def _sanitize(name: str) -> str:
-    return "".join(ch for ch in name if ch not in '\\/:*?"<>|').strip()
+    """``name`` as a store key segment: runs of other characters become ``-``
+    and it starts with a letter or digit."""
+    return _UNSAFE_KEY_CHARACTERS.sub("-", name).lstrip("-._").strip()
 
 
 def resolve_output_target(
@@ -84,8 +92,9 @@ def resolve_output_target(
     counter: int,
     width: int,
     height: int,
-) -> tuple[Path, str]:
-    """Resolve and validate the destination directory and base filename."""
+) -> tuple[BlobStore, str, str]:
+    """The store, the key prefix of the destination directory (ending in
+    ``/``) and the base filename of a render."""
     now = datetime.now()
     name = filename
     name = name.replace("%date", now.strftime("%Y-%m-%d"))
@@ -93,19 +102,23 @@ def resolve_output_target(
     name = name.replace("%counter", str(counter))
     name = name.replace("%width", str(width))
     name = name.replace("%height", str(height))
-    directory, basename = os.path.split(name)
+    directory, _, basename = name.replace("\\", "/").rpartition("/")
     basename = _sanitize(basename) or "image"
 
-    output_root = Path(output_dir).expanduser().resolve()
-    resolved_subdir = subdir.replace("%hostname", socket.gethostname())
-    target_dir = (output_root / resolved_subdir / directory).resolve()
-    try:
-        target_dir.relative_to(output_root)
-    except ValueError as exc:
-        raise ValueError(
-            f"output subdirectory escapes its output root: {target_dir}"
-        ) from exc
-    return target_dir, basename
+    store, root_prefix = outputs.target(output_dir)
+    resolved_subdir = subdir.replace("%hostname", socket.gethostname()).replace("%month", now.strftime("%Y-%m"))
+    parts: list[str] = []
+    for part in PurePosixPath(resolved_subdir, directory).parts:
+        if part in {"", "."}:
+            continue
+        if part == ".." or part.startswith("/"):
+            raise ValueError(f"output subdirectory escapes its output root: {resolved_subdir}/{directory}")
+        safe = _sanitize(part)
+        if not safe:
+            raise ValueError(f"output subdirectory has an empty segment: {resolved_subdir}/{directory}")
+        parts.append(safe)
+    prefix = root_prefix + "".join(f"{part}/" for part in parts)
+    return store, prefix, basename
 
 
 def _truncate_text(value: str, limit: int) -> str:
@@ -265,7 +278,7 @@ def save_image_batch(
 
     ``metadata`` is one parameters string for every image, or one per image.
     """
-    target_dir, basename = resolve_output_target(
+    store, prefix, basename = resolve_output_target(
         output_dir,
         filename,
         subdir,
@@ -274,7 +287,6 @@ def save_image_batch(
         image.shape[2],
         image.shape[1],
     )
-    target_dir.mkdir(parents=True, exist_ok=True)
     # JPEG cannot store an alpha channel; promote 4-channel RGBA outputs to PNG.
     effective_extension = (
         ALPHA_OUTPUT_FORMAT
@@ -306,30 +318,28 @@ def save_image_batch(
         for index in range(batch)
     ]
 
-    paths: list[str] = []
+    keys: list[str] = []
     try:
         for index, payload in enumerate(payloads):
             suffix = "" if batch == 1 else f"_{index:02d}"
-            image_file = tensor_to_pil(image, index)
-            path = _publish_new(
-                target_dir, f"{basename}{suffix}", effective_extension,
-                lambda temporary: _encode(image_file, temporary, image_format, quality, payload),
-            )
-            paths.append(str(path))
-            logger.info("saved %s", path)
+            encoded = _encode(tensor_to_pil(image, index), image_format, quality, payload)
+            key = _publish_new(store, prefix, f"{basename}{suffix}", effective_extension, encoded)
+            keys.append(key)
+            logger.info("saved %s", key)
     except BaseException:
-        remove_saved(paths)
+        remove_saved(output_dir, keys)
         raise
-    return paths
+    return keys
 
 
-def remove_saved(paths: Sequence[str]) -> None:
-    """Delete the files a failed save already wrote.
+def remove_saved(output_dir: str, keys: Sequence[str]) -> None:
+    """Delete the images a failed save already wrote below ``output_dir``.
 
     A save is whole or not at all: an orphan from a failed save would appear
     in the gallery with no job that produced it."""
-    for written in paths:
-        Path(written).unlink(missing_ok=True)
+    store, _prefix = outputs.target(output_dir)
+    for key in keys:
+        store.delete(key)
 
 
 def _metadata_payload(
@@ -364,31 +374,30 @@ def _metadata_payload(
     return options
 
 
-def _encode(image_file: Any, temporary: Path, image_format: str, quality: int, payload: dict[str, Any]) -> None:
+def _encode(image_file: Any, image_format: str, quality: int, payload: dict[str, Any]) -> bytes:
     options = dict(payload)
     if image_format != "PNG":
         options["quality"] = quality
-    image_file.save(temporary, format=image_format, **options)
+    buffer = io.BytesIO()
+    image_file.save(buffer, format=image_format, **options)
+    return buffer.getvalue()
 
 
-def _publish_new(directory: Path, stem: str, extension: str, write: Any) -> Path:
-    """Write a new file ``stem.extension`` in ``directory``, or
+def _publish_new(store: BlobStore, prefix: str, stem: str, extension: str, data: bytes) -> str:
+    """Write ``data`` at the new key ``prefix + stem.extension``, or
     ``stem_NN.extension`` with the first free ``NN``. Publishing never
-    replaces a file, so concurrent savers that pick the same name each get
+    replaces an object, so concurrent savers that pick the same name each get
     their own."""
     collision = 0
     while True:
         name = f"{stem}.{extension}" if not collision else f"{stem}_{collision:02d}.{extension}"
-        path = directory / name
+        key = f"{prefix}{name}"
         collision += 1
-        if os.path.lexists(path):
-            continue
         try:
-            with atomic_file(path, replace=False) as temporary:
-                write(temporary)
-        except FileExistsError:
+            store.put(key, data, content_type(key))
+        except BlobAlreadyExistsError:
             continue
-        return path
+        return key
 
 
 def build_a1111_parameters(

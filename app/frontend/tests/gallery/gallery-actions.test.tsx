@@ -10,7 +10,7 @@ function image(id: string): ImageRecord {
   return {
     id,
     revision: `rev-${id}`,
-    origin: "job",
+    origin: "create",
     path: `job/${id}.jpg`,
     width: 1024,
     height: 1024,

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 import torch
+from .storage import outputs as storage_outputs
 from . import cuda_capture
 from torch import Tensor
 from PIL import Image, ImageOps
@@ -1304,7 +1305,9 @@ def _run_promotion(
     ):
         raise ValueError("promotion cannot rerun tiled redraw or color matching")
     with _stage(timings, "load_base", cfg, width, height):
-        with Image.open(cfg.promote_image) as source:
+        # The draft's key names its base image in the job output store.
+        draft = storage_outputs.read(cfg.job_output_dir, cfg.promote_image)
+        with Image.open(io.BytesIO(draft)) as source:
             # Drafts of alpha-capable models are saved as RGBA PNGs.
             base = image_ops.pil_to_tensor(source, keep_alpha=True)
     if image_dimensions(base)[:2] != (width, height):
@@ -1312,7 +1315,7 @@ def _run_promotion(
     stages = {"base": base}
     # The prompt the draft's model rendered (a Magic Prompt expansion, say),
     # as the draft recorded it; a redraw conditions on it like a render's.
-    draft_prompt = (metadata.read_generation_manifest(cfg.promote_image) or {}).get("prompt", {})
+    draft_prompt = (metadata.read_generation_manifest(draft) or {}).get("prompt", {})
     rendered_prompt = draft_prompt.get("rendered_positive") or cfg.resolve_effective_prompt()
     finishing_input = _run_dlss5(cfg, base, stages, timings, say, width, height, position="before-upscale")
     # RGB-only finishing stages run without alpha; it is re-attached at the end.
@@ -1598,6 +1601,6 @@ def _save_workflow(output: _WorkflowOutput) -> None:
                         generation_manifest=manifest, image_stage=name,
                     )
             except BaseException:
-                image_output.remove_saved(written)
+                image_output.remove_saved(cfg.output_dir, written)
                 raise
         result.paths = paths

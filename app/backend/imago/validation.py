@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import tempfile
+import uuid
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -142,8 +143,8 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         ("blend-mode", cfg.blend_mode),
         ("visual-relay-mode", cfg.visual_relay_mode),
         ("state-dir", cfg.state_dir),
-        ("media-dir/source", cfg.output_dir),
-        ("media-dir/jobs", cfg.job_output_dir),
+        ("prompt batch directory", cfg.output_dir),
+        ("workspace area", cfg.job_output_dir),
         ("filename", cfg.filename),
         ("extension", cfg.extension),
         ("time-format", cfg.time_format),
@@ -438,18 +439,6 @@ def _validate_runtime_settings(cfg: WorkflowConfig) -> None:
         and cfg.mcp_port == cfg.api_port
     ):
         raise ValueError("mcp-port must differ from api-port on the same host")
-    if cfg.service_mode:
-        output_root = Path(
-            os.path.abspath(os.path.expanduser(cfg.output_dir))
-        )
-        job_output_root = Path(
-            os.path.abspath(os.path.expanduser(cfg.job_output_dir))
-        )
-        if _paths_overlap(output_root, job_output_root):
-            raise ValueError(
-                "media-dir/source and media-dir/jobs must be separate, "
-                "non-overlapping directories"
-            )
 
 
 def _validate_sampling_and_edit(cfg: WorkflowConfig) -> None:
@@ -959,19 +948,9 @@ def prepare_output(cfg: WorkflowConfig) -> None:
     if not cfg.save:
         return
     prepare_writable_directory(cfg.state_dir, "state-dir")
-    path = prepare_writable_directory(cfg.output_dir, "media-dir/source")
-    if cfg.service_mode:
-        job_path = prepare_writable_directory(
-            cfg.job_output_dir,
-            "media-dir/jobs",
-        )
-        if _paths_overlap(path.resolve(), job_path.resolve()):
-            raise ValueError(
-                "media-dir/source and media-dir/jobs must resolve to separate, "
-                "non-overlapping directories"
-            )
+    path = prepare_writable_directory(cfg.output_dir, "the prompt batch directory")
     width, height = cfg.resolve_size()
-    target, _basename = image_output.resolve_output_target(
+    store, prefix, _basename = image_output.resolve_output_target(
         str(path),
         cfg.filename,
         cfg.subdir,
@@ -980,12 +959,13 @@ def prepare_output(cfg: WorkflowConfig) -> None:
         width,
         height,
     )
+    # A probe object that is not an image name, so no catalog lists it.
+    probe = f"{prefix}imago-write-check-{uuid.uuid4().hex}.tmp"
     try:
-        target.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=target):
-            pass
+        store.put(probe, b"", "application/octet-stream")
+        store.delete(probe)
     except OSError as exc:
-        raise OSError(f"cannot write to output destination {target}: {exc}") from exc
+        raise OSError(f"cannot write to output destination {prefix}: {exc}") from exc
 
 
 def preflight(cfg: WorkflowConfig) -> None:

@@ -22,7 +22,7 @@ const harnesses: RenderHarness[] = [];
 function image(index: number): ImageRecord {
   const id = String(index);
   return {
-    id, revision: `rev-${id}`, path: `image-${id}.jpg`, origin: "job",
+    id, revision: `rev-${id}`, path: `image-${id}.jpg`, origin: "create",
     width: 1024, height: 1024, format: "jpeg", size: 1000,
     modified_at: new Date(Date.UTC(2026, 8, 1) - index * 1000).toISOString(),
     urls: {

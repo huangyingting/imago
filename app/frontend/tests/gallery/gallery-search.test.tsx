@@ -58,7 +58,7 @@ afterEach(() => {
 
 describe("Gallery search", () => {
   it("keeps density in a compact picker beside search without a decorative heading", async () => {
-    vi.spyOn(api, "images").mockResolvedValue({ images: [image("density", "job")], next_cursor: null, total: 0, favorites: 0, max_bulk_ids: 500 });
+    vi.spyOn(api, "images").mockResolvedValue({ images: [image("density", "create")], next_cursor: null, total: 0, favorites: 0, max_bulk_ids: 500 });
     const harness = render(view());
     await harness.act(() => Promise.resolve());
     expect(harness.container.querySelector(".gallery-header h1")).toBeNull();
@@ -76,8 +76,8 @@ describe("Gallery search", () => {
   });
 
   it("searches the whole server catalog and combines an origin filter", async () => {
-    const unfiltered = image("newest", "source");
-    const matched = image("matched", "job");
+    const unfiltered = image("newest", "batch");
+    const matched = image("matched", "create");
     const images = vi.spyOn(api, "images")
       .mockResolvedValueOnce({
         images: [unfiltered],
@@ -144,7 +144,7 @@ describe("Gallery search", () => {
           '[aria-label="Filter gallery by origin"] button',
         ),
       ]
-        .find((button) => button.textContent === "Studio")
+        .find((button) => button.textContent === "Create")
         ?.click();
       await Promise.resolve();
     });
@@ -153,13 +153,13 @@ describe("Gallery search", () => {
       50,
       null,
       expect.any(AbortSignal),
-      { query: "silver aurora", origin: "job" },
+      { query: "silver aurora", origin: "create" },
     );
     harness.unmount();
   });
 
   it("explains empty filtered results and restores the library", async () => {
-    const restored = image("restored", "source");
+    const restored = image("restored", "batch");
     vi.spyOn(api, "images")
       .mockResolvedValueOnce({
         images: [restored],

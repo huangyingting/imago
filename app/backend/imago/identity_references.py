@@ -131,11 +131,10 @@ class IdentityReferenceStore:
         normalized, size, source_size, quality = self._normalize(data, content_type)
         return self._store(normalized, size, source_size, quality=quality)
 
-    def put_file(self, path: Path, kind: str | None = None, *, max_side: int | None = None) -> IdentityReference:
-        """Store an image file (a gallery image or a job output) as a
+    def put_image(self, data: bytes, kind: str | None = None, *, max_side: int | None = None) -> IdentityReference:
+        """Store an encoded image (a gallery image or a job output) as a
         reference, or as an edit ``kind`` upload, in the format it holds."""
         try:
-            data = path.read_bytes()
             with open_image(data) as opened:
                 image_format = opened.format
         except OSError as exc:

@@ -14,11 +14,10 @@ from ..access_tokens import AccessTokenStore
 from ..auth.config import AuthConfig
 from ..auth.service import AuthService
 from ..comparison_runs import ComparisonStore
-from ..db.sweeper import BlobSweeper
+from ..db.engine import ControlPlaneDatabase
 from ..deployment import DEPLOYMENT_JOURNAL_ENV, DEPLOYMENT_MARKER_ENV
 from ..edit_sessions import EditSessionStore
 from ..events import DEFAULT_MAX_SUBSCRIBERS, EventHub
-from ..favorites import FavoriteStore
 from ..api.routes.regions import RedrawPreviewStore
 from ..identity_references import IdentityReferenceStore
 from ..image_catalog import ImageCatalog
@@ -52,7 +51,6 @@ class ControlPlane:
         job_config: WorkflowConfig | None = None,
         deployment_marker: str | os.PathLike[str] | None = None,
         max_event_streams: int = DEFAULT_MAX_SUBSCRIBERS,
-        favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
         recipes: RecipeStore | None = None,
@@ -66,16 +64,17 @@ class ControlPlane:
         region_redrawer: Callable[..., Any] | None = None,
         auth_config: AuthConfig | None = None,
         auth_service: AuthService | None = None,
+        db: ControlPlaneDatabase | None = None,
     ) -> None:
         self.backfill_thumbnails = backfill_thumbnails
         self.catalog = catalog
-        self.db = catalog.db
+        # The control-plane database holds accounts, sessions and tokens; images
+        # live only in the blob store.
+        self._owns_db = db is None
+        self.db = db if db is not None else ControlPlaneDatabase(catalog.state_dir)
         self.blob_store = catalog.blob_store
-        self.sweeper = BlobSweeper(self.db, self.blob_store)
         self.status = status
-        self.favorites = favorites or FavoriteStore(
-            catalog.thumbnail_root.parent
-        )
+        self.favorites = catalog.favorites
         self.access_tokens = AccessTokenStore(self.db)
         resolved_auth_config = auth_config
         if resolved_auth_config is None and job_config is not None and job_config.auth_config:
@@ -85,7 +84,7 @@ class ControlPlane:
         self.submitted_jobs = submitted_jobs
         self.job_config = job_config
         self.workflow_templates = workflow_templates or WorkflowTemplateStore(
-            catalog.thumbnail_root.parent
+            catalog.state_dir
         )
         self.workflow_runs = self._run_store(
             workflow_run_store, WorkflowRunStore, "workflow run"
@@ -101,7 +100,7 @@ class ControlPlane:
             if identity_references is not None
             else (
                 IdentityReferenceStore(
-                    catalog.thumbnail_root.parent,
+                    catalog.state_dir,
                     lambda: (
                         set(submitted_jobs.active_reference_ids())
                         | self.workflow_runs.protected_reference_ids()
@@ -113,7 +112,7 @@ class ControlPlane:
             )
         )
         self.recipes = recipes or RecipeStore(
-            catalog.thumbnail_root.parent,
+            catalog.state_dir,
             default_recipe_id=(
                 job_config.default_recipe_id
                 if job_config is not None
@@ -169,6 +168,15 @@ class ControlPlane:
         else:
             if purged:
                 logger.info("purged %d expired trash entries", purged)
+        self.catalog.add_listener(self._publish_catalog_changes)
+
+    def _publish_catalog_changes(self, updated: list[Any], removed: list[str]) -> None:
+        """Tell browsers about images the store gained or lost outside the
+        service's own writes (a file copied in or deleted by hand)."""
+        payload: dict[str, Any] = {"outputs": [record.key for record in updated], "count": len(updated)}
+        if removed:
+            payload["deleted"] = removed
+        self.events.publish("images", payload)
 
     def _run_store(
         self,
@@ -179,7 +187,7 @@ class ControlPlane:
         """Return ``store`` (sharing the jobs database) or construct one."""
         if store is None:
             return kind(
-                self.catalog.thumbnail_root.parent,
+                self.catalog.state_dir,
                 database_path=(
                     self.submitted_jobs.path
                     if self.submitted_jobs is not None
@@ -199,7 +207,7 @@ class ControlPlane:
         snapshot = dict(payload)
         outputs = snapshot.pop("outputs", None)
         if reason in {"completed", "outputs"}:
-            registered = bool(outputs) and self.catalog.register_output_paths(
+            registered = bool(outputs) and self.catalog.register_outputs(
                 outputs
             )
             if not registered:
@@ -247,7 +255,6 @@ class ControlPlane:
             self.submitted_jobs.set_change_callback(None)
 
     def start_background_work(self) -> None:
-        self.sweeper.start()
         if self.submitted_jobs is not None:
             self.run_service.prune_all()
         if self.backfill_thumbnails:
@@ -271,6 +278,7 @@ class ControlPlane:
             logger.exception("thumbnail backfill failed")
 
     def close(self) -> None:
-        self.sweeper.stop()
         self.detach_observers()
         self.events.close()
+        if self._owns_db:
+            self.db.close()

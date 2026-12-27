@@ -742,7 +742,7 @@ restore_queue_state
 
 def test_rollback_snapshot_reads_the_state_list_from_backup():
     """The installer snapshots exactly the stores imago.backup names."""
-    from imago import backup, batch, favorites, jobs, recipes, render_loops, workflow_templates
+    from imago import backup, batch, jobs, recipes, render_loops, workflow_templates
     from imago.db.engine import CONTROL_PLANE_DB_NAME
 
     script = INSTALLER.read_text()
@@ -762,7 +762,6 @@ def test_rollback_snapshot_reads_the_state_list_from_backup():
     state = Path("/nonexistent-state")
     assert backup.STATE_FILES == {
         recipes.RecipeStore(state).path.name,
-        favorites.FavoriteStore(state).path.name,
         workflow_templates.WorkflowTemplateStore(state).path.name,
         render_loops.IDLE_STATE_FILE,
         batch.THEME_PROGRESS_NAME,

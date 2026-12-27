@@ -28,7 +28,6 @@ from ..runtime import (
     blob_response,
     empty_response,
     error_response,
-    file_response,
     json_response,
     matches_etag,
     not_modified_response,
@@ -92,7 +91,7 @@ def get_image_resolve(ctx: ApiContext) -> Response:
     output_path = query.get("path")
     if not output_path:
         raise InvalidImageRequest("path query parameter is required")
-    resolved = ctx.plane.catalog.resolve_output_path(output_path)
+    resolved = ctx.plane.catalog.resolve_key(output_path)
     return json_response(
         ctx,
         HTTPStatus.OK,
@@ -110,20 +109,22 @@ def get_image_file(ctx: ApiContext) -> Response:
     requested_revision = query.get("rev")
     record = ctx.plane.catalog.get(image_id, revision=requested_revision)
     media_type = CONTENT_TYPES_BY_FORMAT[record.image_format]
-    disposition = "inline; filename*=UTF-8''" + quote(record.path.name, safe="")
+    disposition = "inline; filename*=UTF-8''" + quote(record.name, safe="")
     return blob_response(
         ctx,
         ctx.plane.catalog.blob_store,
         record.blob_key,
         media_type,
         disposition=disposition,
-        download_name=record.path.name,
+        download_name=record.name,
         cache_control=(
             IMAGE_CACHE_CONTROL
             if requested_revision is not None
             else "private, no-cache"
         ),
         etag=f'"{record.image_id}-{record.revision}"',
+        expected_etag=record.etag,
+        on_stale=lambda: ctx.plane.catalog.refresh_keys([record.key]),
     )
 
 
@@ -285,11 +286,8 @@ def _requested_image_ids(payload: object) -> list[str]:
 
 def post_bulk_delete(ctx: ApiContext) -> Response:
     image_ids = _requested_image_ids(ctx.body)
-    deleted, missing, failed = ctx.plane.catalog.delete_many(
-        image_ids, favorite_ids=ctx.plane.favorites.ids() & frozenset(image_ids),
-    )
-    if deleted or missing:
-        ctx.plane.favorites.discard_many([*deleted, *missing])
+    # Favorite markers stay with trashed images, so a restore keeps the mark.
+    deleted, missing, failed = ctx.plane.catalog.delete_many(image_ids)
     if deleted:
         ctx.plane.events.publish(
             "images",
@@ -328,10 +326,7 @@ def post_archive(ctx: ApiContext) -> Response:
 
 def delete_image(ctx: ApiContext) -> Response:
     try:
-        record = ctx.plane.catalog.delete(
-            ctx.parts[2], favorite=ctx.plane.favorites.contains(ctx.parts[2]),
-        )
-        ctx.plane.favorites.remove(record.image_id)
+        record = ctx.plane.catalog.delete(ctx.parts[2])
         ctx.plane.events.publish(
             "images",
             {"outputs": [], "count": 0, "deleted": [record.image_id]},
@@ -392,7 +387,7 @@ ROUTES: tuple[ApiRoute, ...] = (
         openapi_path="/v1/images/resolve",
         matches=lambda path, _q, _p: path == "/v1/images/resolve",
         handler=get_image_resolve,
-        summary="Resolve an output file path to its catalog record",
+        summary="Resolve a result's store key to its catalog record",
         tag="images",
         allowed_query=frozenset({"path"}),
         response_model=ImageEnvelope,

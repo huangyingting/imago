@@ -46,6 +46,7 @@ import { isEditableTarget } from "../lib/keyboard";
 import { writeStored } from "../lib/storage";
 import type { ImageRecord } from "../types/api";
 import type { GalleryFocus, GalleryUpdate } from "../types/workspace";
+import { isGalleryOrigin } from "../lib/imageOrigins";
 
 export type { GalleryFocus, GalleryUpdate };
 
@@ -102,9 +103,7 @@ function GalleryViewComponent({
   );
   const [origin, setOrigin] = useState<GalleryOrigin>(() => {
     const param = routeParams?.origin;
-    return param === "job" || param === "source" || param === "idle"
-      ? param
-      : "all";
+    return isGalleryOrigin(param) ? param : "all";
   });
   const [favoritesOnly, setFavoritesOnly] = useState(
     () => routeParams?.fav === "1",

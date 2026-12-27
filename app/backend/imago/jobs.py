@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 
+from .storage import outputs as storage_outputs
 from .lru import LruCache
 from .image_output import ALPHA_OUTPUT_FORMAT
 from .planning import (
@@ -45,6 +46,7 @@ from .job_requests import (
     resolve_enhancement,
     restore_config,
     snapshot_config,
+    job_output_subdir,
     normalize_job_output,
     validate_lora_trigger_policy,
 )
@@ -278,6 +280,9 @@ _NEXT_QUEUED_SQL = "SELECT * FROM submitted_jobs WHERE state = 'queued' ORDER BY
 
 class SubmittedJobQueue:
     """Thread-safe persistent queue shared by HTTP request and worker threads."""
+
+    #: Jobs write below a workspace area, in the directory of their feature.
+    _OUTPUTS_IN_WORKSPACE = True
 
     _SCHEMA_VERSION = 2
     _STATES = {"queued", "running", "succeeded", "failed"}
@@ -547,12 +552,13 @@ class SubmittedJobQueue:
             raise InvalidJobRequest("promotion requires the original draft prompt and one base image")
         if set(parameters.as_json()) - {"seed"} or (parameters.seed is not None and parameters.seed != original.config_snapshot.get("seed")):
             raise InvalidJobRequest("promotion preserves the draft model and settings; only its original seed may be supplied")
-        path = Path(original.result_paths[0]).resolve()
-        if not path.is_relative_to(Path(base_config.job_output_dir).resolve()) or not path.is_file():
+        key = original.result_paths[0]
+        store, area = storage_outputs.target(base_config.job_output_dir)
+        if not key.startswith(area) or store.head(key) is None:
             raise InvalidJobRequest("draft base image is unavailable")
         render_config = replace(
             restore_config(original.config_snapshot), prompt=prompt, subdir=output_subdir,
-            promote_job_id=promote, promote_image=str(path), draft=False,
+            promote_job_id=promote, promote_image=key, draft=False,
         )
         enhancement_base = (
             replace(base_config, run_tiled_redraw=False, run_color_match=False)
@@ -626,10 +632,13 @@ class SubmittedJobQueue:
         if default_output is not None and (raw_output is None or isinstance(raw_output, dict)):
             inherited_subdir, inherited_format = default_output
             raw_output = {"subdir": inherited_subdir, "format": inherited_format, **(raw_output or {})}
-        output_subdir, output_format = normalize_job_output(
+        client_subdir, output_format = normalize_job_output(
             raw_output,
             allow_reserved_output=allow_reserved_output,
         )
+        # The client named at most a folder of its Create images; the job
+        # writes below the workspace area in the directory of its feature.
+        output_subdir = job_output_subdir(client_subdir) if self._OUTPUTS_IN_WORKSPACE else client_subdir
         config_snapshot = None
         enhancement = None
         if base_config is not None:
@@ -699,7 +708,7 @@ class SubmittedJobQueue:
             draft or promote is not None or parameters.as_json()
             or payload.get("enhancement") is not None
             or references is not None
-            or output_subdir
+            or client_subdir
             or output_format is not None
         ):
             raise InvalidJobRequest(
@@ -1415,3 +1424,5 @@ class IdleJobQueue(SubmittedJobQueue):
     """Persistent queue reserved for lowest-priority generated work."""
 
     _DATABASE_NAME = IDLE_JOB_QUEUE_DATABASE_NAME
+    # Idle renders go straight into the system area's idle directory.
+    _OUTPUTS_IN_WORKSPACE = False

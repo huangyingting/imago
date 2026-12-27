@@ -183,7 +183,7 @@ function comparisonImage(id: string) {
   return {
     id,
     revision: `${id}-revision`,
-    origin: "job" as const,
+    origin: "create" as const,
     path: `comparisons/${run.id}/${id}/result.webp`,
     width: 1024,
     height: 1024,
@@ -2113,7 +2113,7 @@ describe("CompareView", () => {
             image: {
               id: `focus-image-${index}`,
               revision: `focus-revision-${index}`,
-              origin: "job",
+              origin: "create",
               path: `comparisons/${run.id}/${variant.id}/result.webp`,
               width: 1024,
               height: 1024,
@@ -2193,7 +2193,7 @@ describe("CompareView", () => {
             image: {
               id: `image-${index}`,
               revision: `revision-${index}`,
-              origin: "job",
+              origin: "create",
               path: `comparisons/${run.id}/${variant.id}/result.webp`,
               width: 1024,
               height: 1024,
@@ -2221,7 +2221,7 @@ describe("CompareView", () => {
             image: {
               id: `next-image-${index}`,
               revision: `next-revision-${index}`,
-              origin: "job",
+              origin: "create",
               path: `comparisons/${run.id}/second-${variant.id}/result.webp`,
               width: 1024,
               height: 1024,

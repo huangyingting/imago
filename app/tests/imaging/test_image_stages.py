@@ -17,6 +17,7 @@ from imago import (
     resolution,
 )
 from imago.planning import resolve_execution_plan
+from imago.storage import outputs
 
 
 # --- resolution ---------------------------------------------------------------------
@@ -215,20 +216,27 @@ def test_color_match_supports_all_documented_methods(method):
 
 # --- image output -------------------------------------------------------------------
 
+def _save(image, output_dir, *args, **kwargs) -> list[str]:
+    """Save through ``image_output`` and return the files of the saved keys."""
+    keys = image_output.save_image_batch(image, str(output_dir), *args, **kwargs)
+    root = outputs.target(output_dir)[0].root
+    return [str(root / key) for key in keys]
+
+
 def test_save_image_tokens_and_batch(tmp_path):
     image = torch.rand(2, 8, 16, 3)
-    paths = image_output.save_image_batch(
+    keys = image_output.save_image_batch(
         image,
         str(tmp_path),
         "%width-%height-%counter",
         subdir="renders",
         extension="png",
     )
-    assert len(paths) == 2
-    assert paths[0].endswith("16-8-0_00.png")   # batch index suffix
-    assert paths[1].endswith("16-8-0_01.png")
-    for path in paths:
-        assert "renders" in path
+    # An unbound output directory is keyed below its parent.
+    assert keys == [
+        f"{tmp_path.name}/renders/16-8-0_00.png",   # batch index suffix
+        f"{tmp_path.name}/renders/16-8-0_01.png",
+    ]
 
 
 def test_batch_images_record_their_own_seeds(tmp_path):
@@ -242,9 +250,9 @@ def test_batch_images_record_their_own_seeds(tmp_path):
         "base": {"seed": 100, "steps": 8},
         "stages": {"tiled_redraw": {"enabled": True, "seed": 7}},
     }
-    paths = image_output.save_image_batch(
+    paths = _save(
         torch.rand(3, 8, 8, 3),
-        str(tmp_path),
+        tmp_path,
         "batch",
         extension="png",
         metadata=[f"Seed: {100 + index}" for index in range(3)],
@@ -267,7 +275,7 @@ def test_save_image_resolves_hostname_subdirectory(tmp_path, monkeypatch):
         lambda: "render-worker-01",
     )
 
-    (path,) = image_output.save_image_batch(
+    (key,) = image_output.save_image_batch(
         torch.rand(1, 8, 8, 3),
         str(tmp_path),
         "host-output",
@@ -275,7 +283,7 @@ def test_save_image_resolves_hostname_subdirectory(tmp_path, monkeypatch):
         extension="png",
     )
 
-    assert Path(path).parent == tmp_path / "render-worker-01"
+    assert key == f"{tmp_path.name}/render-worker-01/host-output.png"
 
 
 def test_save_image_jpeg_with_metadata(tmp_path):
@@ -292,9 +300,9 @@ def test_save_image_jpeg_with_metadata(tmp_path):
         64,
         "model.safetensors",
     )
-    (path,) = image_output.save_image_batch(
+    (path,) = _save(
         torch.rand(1, 64, 64, 3),
-        str(tmp_path),
+        tmp_path,
         "meta",
         extension="jpg",
         quality=100,
@@ -321,9 +329,9 @@ def test_save_image_jpeg_truncates_oversized_prompt_metadata(tmp_path, caplog):
         64, 64, cfg.dit_model_name,
     )
 
-    (path,) = image_output.save_image_batch(
+    (path,) = _save(
         torch.rand(1, 64, 64, 3),
-        str(tmp_path),
+        tmp_path,
         "large-metadata",
         extension="jpg",
         metadata=parameters,
@@ -364,9 +372,9 @@ def test_save_image_png_keeps_oversized_prompt_metadata(tmp_path):
         64, 64, cfg.dit_model_name,
     )
 
-    (path,) = image_output.save_image_batch(
+    (path,) = _save(
         torch.rand(1, 16, 16, 3),
-        str(tmp_path),
+        tmp_path,
         "large-metadata",
         extension="png",
         metadata=parameters,
@@ -390,8 +398,8 @@ def test_metadata_is_written_during_initial_encoding(tmp_path, monkeypatch, exte
         raise AssertionError("encoded image was rewritten for metadata")
 
     monkeypatch.setattr(piexif, "insert", reject_rewrite)
-    (path,) = image_output.save_image_batch(
-        torch.rand(1, 16, 16, 3), str(tmp_path), "embedded",
+    (path,) = _save(
+        torch.rand(1, 16, 16, 3), tmp_path, "embedded",
         extension=extension, metadata="cafe \u00e9",
     )
     with Image.open(path) as image:
@@ -471,9 +479,9 @@ def test_generation_manifest_round_trips_in_every_output_format(tmp_path, extens
         cfg.prompt, "", cfg.steps, cfg.sampler_name, cfg.cfg, cfg.seed,
         640, 384, cfg.dit_model_name,
     )
-    paths = image_output.save_image_batch(
+    paths = _save(
         torch.rand(2, 12, 20, 3),
-        str(tmp_path),
+        tmp_path,
         f"manifest-{extension}",
         extension=extension,
         metadata=parameters,
@@ -692,9 +700,9 @@ def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
     from imago.workflow_config import WorkflowConfig
 
     cfg = WorkflowConfig(prompt="a prompt")
-    (path,) = image_output.save_image_batch(
+    (path,) = _save(
         torch.rand(1, 8, 8, 3),
-        str(tmp_path),
+        tmp_path,
         "metadata",
         extension="png",
         metadata="A1111 parameters",
@@ -706,8 +714,8 @@ def test_png_keeps_a1111_parameters_alongside_generation_manifest(tmp_path):
 
 
 def test_manifest_reader_returns_none_for_an_unrelated_image(tmp_path):
-    (path,) = image_output.save_image_batch(
-        torch.rand(1, 8, 8, 3), str(tmp_path), "plain", extension="png"
+    (path,) = _save(
+        torch.rand(1, 8, 8, 3), tmp_path, "plain", extension="png"
     )
     assert metadata.read_generation_manifest(path) is None
 

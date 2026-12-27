@@ -195,6 +195,8 @@ class RunStore:
                 self._write(connection, run)
             stored = run
 
+        # A run's jobs write to its feature's own directory of the workspace.
+        submit_kwargs.setdefault("allow_reserved_output", True)
         jobs = queue.submit_many(requests, base_config, before_commit=persist, **submit_kwargs)
         if stored is None:
             raise RuntimeError(f"{self.label} was not persisted")

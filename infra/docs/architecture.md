@@ -117,7 +117,7 @@ tasks are not reused as independent roles.
     ├── hf/cache/
     ├── imago/
     │   ├── imago.toml               # active configuration
-    │   ├── media/                   # generated images (source, jobs, idle, evaluations)
+    │   ├── media/                   # image store (workspaces/<id>/, system/idle)
     │   ├── prompts/                 # source prompt inputs
     │   ├── state/                   # recipes and SQLite queues
     │   ├── training/                # optional training workspace

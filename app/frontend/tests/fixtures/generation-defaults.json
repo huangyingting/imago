@@ -57,7 +57,7 @@
   "original_recipe_id": "default",
   "output": {
     "format": "jpg",
-    "root": "/data/imago/output",
+    "root": "workspaces/owner/",
     "subdir": ""
   },
   "params": {

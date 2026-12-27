@@ -10,7 +10,7 @@ import { overlay, render, type RenderHarness } from "../harness";
 const record: ImageRecord = {
   id: "abc123",
   revision: "rev-1",
-  origin: "job",
+  origin: "create",
   path: "job/abc123.jpg",
   width: 1024,
   height: 1024,

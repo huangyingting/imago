@@ -116,12 +116,12 @@ Scopes follow `read` (GET/HEAD) < `generate` (generation, edit, workflow, compar
 ### Trash
 
 Deleting images in Gallery (or with `DELETE /v1/images/{id}` and
-`POST /v1/images/delete`) soft-deletes their rows in the control-plane database
-(`deleted_at` / `trash_expires_at`) while keeping their blobs intact in
-`BlobStore`. Gallery's trash button lists them, restores them to their original
-path and ID (favorites included), or purges them permanently (deleting the
-underlying blobs once unreferenced). Entries expire automatically after 30 days
-and are reclaimed by `BlobSweeper`. The API is `GET /v1/trash`,
+`POST /v1/images/delete`) renames each image into its area's `.trash/` in the
+blob store, so it leaves the gallery while its bytes, thumbnails and favourite
+marker stay. Gallery's trash button lists the entries, restores them to their
+original path and ID (favorites included), or purges them permanently together
+with their thumbnails and marker. Entries expire automatically after 30 days.
+The API is `GET /v1/trash`,
 `GET /v1/trash/{id}/thumbnail`, and `POST /v1/trash/restore`,
 `/v1/trash/purge` (both `{"ids": [...]}`) and `/v1/trash/empty`.
 
@@ -360,7 +360,7 @@ scenarios. Female-genital, male-genital, breast, anal, bondage, adult-style, and
 adult-detail profiles keep purpose-specific prompts and checks. Sensitive LoRAs
 and profiles containing only adult scenarios require `include_sensitive=true`.
 Results are always WebP under
-`media-dir/jobs/comparisons/<run-id>/<case-id>/<variant>/`. Compare resolves
+`media-dir/workspaces/<id>/compare/<run-id>/<case-id>/<variant>/`. Compare resolves
 them through the image catalog so thumbnails and generation metadata remain
 available, but this dedicated evaluation tree is excluded from Gallery search,
 browsing, and Gallery thumbnail prewarming. The
@@ -791,12 +791,13 @@ tile, and **Select loaded** takes everything fetched so far. The selection can
 then be downloaded as one ZIP grouped by origin or deleted in a single request
 behind a confirmation, which keeps clearing a bad batch to a couple of clicks
 rather than one dialog per image. Bulk delete answers what to throw away; the
-heart on a tile answers what to keep. Saved images are recorded in
-`state/favorites.json` by catalog id, so a mark survives a restart, and the
-heart in the Gallery header filters the grid down to them. Marks are written
-through optimistically and roll back with a notification if the service rejects
-one, and deleting an image — singly or in bulk — drops its mark so the count
-cannot drift.
+heart on a tile answers what to keep. Saved images are marked by an empty
+object under their area's `.favorites/` in the blob store, so a mark survives a
+restart, and the heart in the Gallery header filters the grid down to them.
+Marks are written through optimistically and roll back with a notification if
+the service rejects one. A deleted image keeps its mark in the trash, so a
+restore brings it back marked, and the favourites count only includes images in
+the gallery.
 The image dialog keeps every control — browsing, favourite, describe, full
 resolution, download, delete, and close — on one icon toolbar above the
 artwork, split by a hairline into creative actions and file utilities, so
@@ -875,12 +876,14 @@ Setting only `negative_prompt` does not implicitly enable negative guidance.
 When the inherited strength is zero, submit
 `negative_guidance_strength` as well.
 
-Submitted images are written below `media-dir/jobs`; source and theme images
-use `media-dir/source`. `output.subdir` is optional, relative, limited to
-1,024 characters, and cannot contain hidden components, `..`, or escape the
-configured job root. `media-dir` and `state-dir` must not overlap, and
-`media-dir` cannot be the filesystem root. The `comparisons` and `idle`
-subdirectories are reserved.
+Submitted images are written below `create/` in the workspace area
+(`media-dir/workspaces/<id>/create/`); without `output.subdir` they go to
+`create/<YYYY-MM>/`. Source and theme images use the owner workspace's
+`batch/prompts/`. `output.subdir` is optional, relative, limited to 1,024
+characters, and cannot contain hidden components or `..`, or start with a
+service-owned directory (`create`, `workflows`, `edits`, `redraw`, `compare`,
+`batch`). `media-dir` and `state-dir` must not overlap, and `media-dir` cannot
+be the filesystem root.
 
 Probe and benchmark scripts use `media-dir/evaluations`, outside all three
 catalogued subdirectories, so their evidence is never indexed as user output.
@@ -970,7 +973,7 @@ library, thumbnail cache, or release environments.
 | `POST /v1/program/preview` | Like `/v1/generation/validate`, with an optional prompt |
 | `GET\|POST /v1/edit-sessions`, `GET\|PATCH\|DELETE /v1/edit-sessions/{id}` | List, create, read, rename (`PATCH` with `{title}`), or delete conversational edit sessions on an uploaded or Gallery source |
 | `POST /v1/edit-sessions/{id}/turns`, `POST /v1/edit-sessions/{id}/turns/{turn}/retry\|promote` | Queue an edit turn, retry it as a sibling attempt, or promote it to final 4K output |
-| `GET /v1/regions/capabilities`, `POST /v1/regions/detect\|segment\|redraw\|save`, `GET /v1/regions/previews/{id}` | Face, hand and object detection, SAM 2.1 segmentation, and masked region redraw; saved results go to `media-dir/jobs/redraw/` with a `region_redraw` manifest whose `rounds` list each redraw round |
+| `GET /v1/regions/capabilities`, `POST /v1/regions/detect\|segment\|redraw\|save`, `GET /v1/regions/previews/{id}` | Face, hand and object detection, SAM 2.1 segmentation, and masked region redraw; saved results go to `media-dir/workspaces/<id>/redraw/` with a `region_redraw` manifest whose `rounds` list each redraw round |
 | `GET /v1/capabilities` | Model-specific composer policies and shared typed finish ports. |
 | `POST /v1/generation/validate` | Preview the same plan as submission without enqueueing or loading models. |
 | `POST /v1/edit-references?kind=source\|mask` | Upload a lossless source or mask for generic editing; existing `/v1/identity-references/{id}` URLs can read either. |
@@ -979,8 +982,8 @@ library, thumbnail cache, or release environments.
 | `GET /v1/jobs?limit=50&cursor=ID` | Newest-first submitted jobs plus state counts; `limit` accepts 1–200 |
 | `GET /v1/jobs/{id}` | Return submitted job state, timestamps, attempts, output paths, or error |
 | `DELETE /v1/jobs?state=queued` | Drop the whole backlog and return `cleared` plus fresh counts; running work is left to finish |
-| `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=job&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `source`, `job`, or `idle`, and `favorite=true` narrows to saved images |
-| `GET /v1/images/resolve?path=…` | Resolve an absolute workflow result path to its exact catalog image |
+| `GET /v1/images?limit=50&cursor=ID&q=TEXT&origin=create&favorite=true` | Newest-first catalog plus filtered `total` and the catalog-wide `favorites` count; `q` matches paths and embedded prompt/model metadata, `origin` accepts `create`, `workflow`, `edit`, `redraw`, `batch`, or `idle`, and `favorite=true` narrows to saved images |
+| `GET /v1/images/resolve?path=…` | Resolve a result's store key (as listed in job and run results) to its exact catalog image |
 | `POST /v1/images/describe` | Describe one raw PNG, JPEG, or WebP upload with resident Qwen3-VL-4B; returns an editable generation prompt and image dimensions |
 | `POST /v1/identity-references` | Validate and preprocess one raw PNG, JPEG, or WebP managed input for Identity Edit, Style Reference, or structure control; persist it under the state directory and return its opaque id, prepared dimensions, and preview URL |
 | `GET /v1/identity-references` | Return up to 24 most recently uploaded prepared references |
@@ -1050,7 +1053,7 @@ curl http://127.0.0.1:8787/v1/jobs/JOB_ID
 curl -X DELETE http://127.0.0.1:8787/v1/jobs/JOB_ID
 curl -X DELETE 'http://127.0.0.1:8787/v1/jobs?state=queued'
 curl 'http://127.0.0.1:8787/v1/images?limit=20'
-curl 'http://127.0.0.1:8787/v1/images?q=night+market&origin=job'
+curl 'http://127.0.0.1:8787/v1/images?q=night+market&origin=create'
 curl -o thumbnail.webp \
   'http://127.0.0.1:8787/v1/images/IMAGE_ID/thumbnail?max_side=1024'
 curl http://127.0.0.1:8787/v1/images/IMAGE_ID/generation-data
@@ -1094,18 +1097,18 @@ must be UTF-8 JSON no larger than 64 KiB, contain only `prompt`, `params`,
 non-empty prompt of at most 32,768 characters. Submission can
 temporarily return HTTP 503 while a deployment health check is in progress.
 
-The catalog is derived from complete PNG, JPEG, and WebP files beneath
-`media-dir/source`, `media-dir/jobs`, and `media-dir/idle`, so manual additions and
-deletions are reflected without a second database. Each image record includes
-`origin: "source" | "job" | "idle"` plus an opaque `revision`; IDs include the
-origin namespace so equal relative paths cannot collide, while revisions
-change when the file behind an ID is replaced. Hidden files, unsupported files, unsafe symlinks, and
-incomplete atomic-save temporary files are excluded. Generated thumbnails are
-cached under `state-dir/thumbnails`; deleting a media subdirectory while idle
-remains safe. Image IDs are opaque hashes of origin and relative output path
-and therefore change if files are renamed. A missing manifest returns 404;
-malformed or unsupported embedded data returns 422. Deletion is immediate and
-irreversible.
+The catalog is derived from the PNG, JPEG, and WebP objects in the blob store
+below `media-dir` (`workspaces/<id>/` and `system/`; see
+[storage.md](../architecture/storage.md)), so manual additions and deletions
+are reflected without a database. Each image record includes an `origin`
+(`create`, `workflow`, `edit`, `redraw`, `compare`, `batch`, or `idle`, the
+first directory in its area) plus an opaque `revision`; IDs hash the area and
+the path within it, while revisions change when the object behind an ID is
+replaced. Hidden keys and unsupported files are excluded. Thumbnails are
+objects under the area's `.thumbnails/`. Image IDs change if files are renamed.
+A missing manifest returns 404; malformed or unsupported embedded data returns
+422. Deletion moves the image into the area's `.trash/`, where it can be
+restored for 30 days.
 Deleting an image does not reset source/theme completion state, so it will not
 automatically regenerate; use `--reset-status` when regeneration is intended.
 

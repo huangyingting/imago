@@ -235,7 +235,8 @@ def post_workflow_template_preview(ctx: ApiContext) -> Response:
     def _resolve_image_id(raw: object, field: str) -> Any:
         if not isinstance(raw, str) or not raw.strip():
             raise InvalidImageRequest(f"{field} must be a non-empty image ID")
-        return ctx.plane.catalog.get(raw.strip()).path
+        catalog = ctx.plane.catalog
+        return catalog.read_image_bytes(catalog.get(raw.strip()))
 
     def _resolve_ref_id(raw: object, field: str) -> Any:
         if ctx.plane.identity_references is None:
@@ -511,9 +512,9 @@ def _export_item_reference(
     if job.state != "succeeded" or not job.result_paths:
         return None
     try:
-        record = ctx.plane.catalog.resolve_output_path(job.result_paths[0])
-        return ctx.plane.identity_references.put_file(
-            record.path, "source" if kind == "source" else None
+        record = ctx.plane.catalog.resolve_key(job.result_paths[0])
+        return ctx.plane.identity_references.put_image(
+            ctx.plane.catalog.read_image_bytes(record), "source" if kind == "source" else None
         )
     except (
         ImageNotFoundError,
@@ -627,8 +628,8 @@ def post_workflow_references_from_images(ctx: ApiContext) -> Response:
     for image_id in deduped_ids:
         try:
             record = ctx.plane.catalog.get(image_id)
-            ref = ctx.plane.identity_references.put_file(
-                record.path, kind if kind in {"source", "mask"} else None
+            ref = ctx.plane.identity_references.put_image(
+                ctx.plane.catalog.read_image_bytes(record), kind if kind in {"source", "mask"} else None
             )
         except (
             ImageNotFoundError,
@@ -642,7 +643,7 @@ def post_workflow_references_from_images(ctx: ApiContext) -> Response:
             {
                 **ref.as_json(),
                 "source_image_id": record.image_id,
-                "source_label": record.path.name,
+                "source_label": record.name,
             }
         )
 

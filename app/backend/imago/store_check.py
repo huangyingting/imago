@@ -29,7 +29,6 @@ from .comparison_runs import ComparisonStore
 from .comparisons import COMPARISON_REVIEW_VERSION
 from .db.schema import CONTROL_PLANE_DB_NAME, CONTROL_PLANE_SCHEMA_VERSION
 from .edit_sessions import EditSessionStore
-from .favorites import FavoriteStore
 from .jobs import (
     IDLE_JOB_QUEUE_DATABASE_NAME,
     JOB_REQUEST_SCHEMA_VERSION,
@@ -48,7 +47,6 @@ JSON_STORES: tuple[tuple[str, str, tuple[str, int] | None], ...] = (
     ("workflow template store", WorkflowTemplateStore.FILENAME, ("version", TEMPLATE_STORE_VERSION)),
     ("idle generation state", IDLE_STATE_FILE, ("schema", IDLE_STATE_SCHEMA_VERSION)),
     ("theme progress", THEME_PROGRESS_NAME, ("schema_version", ThemeProgress._SCHEMA_VERSION)),
-    ("favorites store", FavoriteStore.FILENAME, None),
 )
 #: The job databases: the submitted queue holds the comparison, workflow
 #: and edit runs too.

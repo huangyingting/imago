@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from imago import image_output
-from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
 from imago.services import ControlPlane, StorageStatusService
+from gallery_layout import catalog_for
 
 
 def test_resolve_output_format_enforces_single_policy():
@@ -24,7 +24,7 @@ def test_resolve_output_format_enforces_single_policy():
 
 
 def test_storage_status_service_caches_and_refreshes(tmp_path):
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     svc = StorageStatusService(catalog)
     first = svc.snapshot()
     second = svc.snapshot()
@@ -35,7 +35,7 @@ def test_storage_status_service_caches_and_refreshes(tmp_path):
 
 
 def test_control_plane_composes_services_without_http_transport(tmp_path):
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     status = RuntimeStatus("source")
     plane = ControlPlane(catalog=catalog, status=status, backfill_thumbnails=False)
     try:

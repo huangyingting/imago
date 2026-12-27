@@ -10,12 +10,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from imago.storage.azure_blob import AzureBlobStore
+import threading
+import time
+
+from imago.storage import layout
 from imago.storage.base import (
     BlobAlreadyExistsError,
+    BlobChange,
     BlobNotFoundError,
     BlobStore,
-    image_blob_key,
-    thumbnail_blob_key,
     validate_blob_key,
 )
 from imago.storage.disk import DiskBlobStore
@@ -23,7 +26,8 @@ from imago.storage.factory import StorageConfig, build_blob_store
 
 
 def _run_blob_store_contract(store: BlobStore) -> None:
-    key = image_blob_key("ws-1", "img001", "png", revision="rev1")
+    area = layout.workspace_area("ws-1")
+    key = f"{area}create/2026-12-27/a.png"
     payload = b"0123456789abcdef" * 4
 
     assert store.head(key) is None
@@ -49,11 +53,25 @@ def _run_blob_store_contract(store: BlobStore) -> None:
     with store.open(key, byte_range=(10, 15)) as partial:
         assert partial.read_all() == payload[10:16]
 
-    # Prefix listing.
-    other = thumbnail_blob_key("ws-1", "img001", 512, revision="rev1")
-    store.put(other, b"webp-bytes", "image/webp")
-    listed = {m.key for m in store.list("workspaces/ws-1/")}
-    assert {key, other}.issubset(listed)
+    # Listing skips the dot directories below the prefix, but lists inside one.
+    image_id = layout.image_id(area, "create/2026-12-27/a.png")
+    thumbnail = layout.thumbnail_key(area, image_id, "0" * 24, 512)
+    store.put(thumbnail, b"webp-bytes", "image/webp")
+    assert {m.key for m in store.list(area)} == {key}
+    assert {m.key for m in store.list(layout.thumbnail_prefix(area))} == {thumbnail}
+
+    # Rename moves without overwriting.
+    trashed = layout.trash_key(1, layout.parse_image_key(key, area))
+    moved = store.rename(key, trashed)
+    assert moved.key == trashed and store.head(key) is None
+    with store.open(trashed) as stream:
+        assert stream.read_all() == payload
+    with pytest.raises(BlobNotFoundError):
+        store.rename(key, trashed)
+    store.put(key, b"taken again", "image/png")
+    with pytest.raises(BlobAlreadyExistsError):
+        store.rename(trashed, key)
+    assert store.head(trashed) is not None
 
     # Delete is idempotent.
     assert store.delete(key) is True
@@ -66,7 +84,55 @@ def _run_blob_store_contract(store: BlobStore) -> None:
 def test_disk_blob_store_contract(tmp_path):
     store = DiskBlobStore(tmp_path / "blobs")
     _run_blob_store_contract(store)
-    assert store.presign_get("workspaces/ws-1/images/a.png") is None
+    assert store.presign_get("workspaces/ws-1/source/a.png") is None
+
+
+def _collect_changes(store: BlobStore, prefix: str, action, *, poll_interval: float) -> list[BlobChange]:
+    stop = threading.Event()
+    seen: list[BlobChange] = []
+    started = threading.Event()
+
+    def run() -> None:
+        started.set()
+        for batch in store.watch(prefix, stop=stop, poll_interval=poll_interval):
+            seen.extend(batch)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    started.wait(5)
+    time.sleep(0.5)
+    action()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and not any(change.kind == "deleted" for change in seen):
+        time.sleep(0.1)
+    stop.set()
+    thread.join(10)
+    return seen
+
+
+def test_disk_watch_reports_changes_below_the_prefix_and_skips_dot_directories(tmp_path):
+    store = DiskBlobStore(tmp_path / "blobs")
+    key = "source/day/a.png"
+
+    def action() -> None:
+        store.put(key, b"png", "image/png")
+        store.put(".thumbnails/ab/x.webp", b"webp", "image/webp")
+        store.put("source/.trash/hidden.png", b"png", "image/png")
+        time.sleep(1)
+        store.delete(key)
+
+    seen = _collect_changes(store, "source/", action, poll_interval=1.0)
+    assert BlobChange("added", key) in seen
+    assert BlobChange("deleted", key) in seen
+    assert all(change.key.startswith("source/") and "/." not in change.key for change in seen)
+
+
+def test_blob_keys_accept_only_the_reserved_dot_segments():
+    assert validate_blob_key(".trash/1-x/source/a.png")
+    assert validate_blob_key("workspaces/w/.favorites/abc")
+    for bad in (".hidden/a.png", "source/.git/config", "a/.thumbnail/b"):
+        with pytest.raises(ValueError):
+            validate_blob_key(bad)
 
 
 def test_blob_key_validation_rejects_traversal_and_bad_characters():
@@ -214,7 +280,7 @@ def test_azure_blob_store_contract_and_user_delegation_sas(monkeypatch):
     store = _make_fake_azure_store(monkeypatch, use_connection_string=False)
     _run_blob_store_contract(store)
 
-    key = image_blob_key("ws-1", "img002", "png", revision="r1")
+    key = f"{layout.workspace_area('ws-1')}create/img002.png"
     store.put(key, b"png-bytes", "image/png")
     url = store.presign_get(key, ttl_seconds=600, download_name="sunset.png", inline=True)
     assert url is not None
@@ -229,9 +295,25 @@ def test_azure_blob_store_contract_and_user_delegation_sas(monkeypatch):
 
 def test_azure_blob_store_account_key_sas(monkeypatch):
     store = _make_fake_azure_store(monkeypatch, use_connection_string=True)
-    key = image_blob_key("ws-1", "img003", "webp", revision="r1")
+    key = f"{layout.SYSTEM_AREA}idle/img003.webp"
     store.put(key, b"webp-bytes", "image/webp")
     url = store.presign_get(key, ttl_seconds=300, download_name="photo.webp", inline=False)
     assert url is not None
     assert "attachment" in url
     assert store._service.get_user_delegation_key.call_count == 0
+
+
+def test_azure_watch_compares_listings(monkeypatch):
+    store = _make_fake_azure_store(monkeypatch)
+    key = f"{layout.workspace_area('ws-1')}create/a.png"
+
+    def action() -> None:
+        store.put(key, b"png", "image/png")
+        store.put(layout.favorite_key(layout.workspace_area("ws-1"), "0" * 32), b"", "application/octet-stream")
+        time.sleep(0.6)
+        store.delete(key)
+
+    seen = _collect_changes(store, "workspaces/ws-1/", action, poll_interval=0.2)
+    assert BlobChange("added", key) in seen
+    assert BlobChange("deleted", key) in seen
+    assert all(".favorites" not in change.key for change in seen)

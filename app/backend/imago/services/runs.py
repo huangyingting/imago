@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import logging
-import shutil
 import sqlite3
 import threading
 from collections.abc import Callable, Iterable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..storage import outputs as storage_outputs
 from ..comparison_runs import ComparisonStore, summarize_comparison_run
 from ..edit_sessions import EditSessionStore, summarize_edit_session
 from ..favorites import FavoriteStore
@@ -58,7 +57,7 @@ class RunManagementService:
     def catalog_image(self, output_path: str) -> dict[str, Any] | None:
         """A job output's catalog record, or None when it is not in the catalog."""
         try:
-            record = self._catalog.resolve_output_path(output_path)
+            record = self._catalog.resolve_key(output_path)
         except (ImageNotFoundError, InvalidImageRequest, OSError):
             return None
         return record.as_json(favorite=self._favorites.contains(record.image_id))
@@ -124,27 +123,8 @@ class RunManagementService:
             != run_id
         ):
             raise OSError("invalid comparison run ID")
-        comparison_root = (
-            Path(self._job_config.job_output_dir).expanduser().resolve()
-            / COMPARISON_OUTPUT_DIRECTORY
-        )
-        if comparison_root.is_symlink():
-            raise OSError(
-                "comparison output directory must not be a symlink"
-            )
-        run_directory = comparison_root / run_id
-        if run_directory.is_symlink():
-            raise OSError(
-                "comparison run directory must not be a symlink"
-            )
-        if run_directory.resolve().parent != comparison_root.resolve():
-            raise OSError("comparison output directory is outside its root")
-        if not run_directory.exists():
-            return False
-        if not run_directory.is_dir():
-            raise OSError("comparison output path is not a directory")
-        shutil.rmtree(run_directory)
-        return True
+        _store, area = storage_outputs.target(self._job_config.job_output_dir)
+        return self._catalog.remove_tree(f"{area}{COMPARISON_OUTPUT_DIRECTORY}/{run_id}") > 0
 
     def delete_run(
         self,

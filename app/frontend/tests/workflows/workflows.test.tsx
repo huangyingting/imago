@@ -1015,7 +1015,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
                   thumbnail: "/v1/images/img-out-0/thumbnail",
                   generation_data: "/v1/images/img-out-0/generation-data",
                 },
-                origin: "job",
+                origin: "create",
                 format: "png",
                 size: 1000,
                 modified_at: "2026-05-01T10:01:00Z",
@@ -1040,7 +1040,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
                   thumbnail: "/v1/images/img-out-1/thumbnail",
                   generation_data: "/v1/images/img-out-1/generation-data",
                 },
-                origin: "job",
+                origin: "create",
                 format: "png",
                 size: 1000,
                 modified_at: "2026-05-01T10:02:00Z",
@@ -1247,7 +1247,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
         {
           id: "gal-1",
           revision: "r1",
-          origin: "job",
+          origin: "create",
           path: "job/gal-1.png",
           width: 1024,
           height: 1024,
@@ -1448,7 +1448,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
               image: {
                 id: "img-draft-0",
                 path: "draft-0.png",
-                origin: "job",
+                origin: "create",
                 format: "png",
                 size: 1234,
                 modified_at: "2026-05-01T10:01:00Z",
@@ -1630,7 +1630,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
               image: {
                 id: "img-custom-0",
                 path: "custom-out.png",
-                origin: "job",
+                origin: "create",
                 format: "png",
                 size: 1024,
                 modified_at: "2026-05-01T10:01:00Z",
@@ -1742,7 +1742,7 @@ describe("WorkflowsView end-to-end UI flow", () => {
     const OUTPUT_IMAGE = {
       id: "wf-img-1",
       revision: "rev-1",
-      origin: "job" as const,
+      origin: "create" as const,
       path: "workflows/wf-img-1.png",
       width: 1024,
       height: 1536,
@@ -1865,7 +1865,7 @@ describe("GalleryPickerModal", () => {
   const makeImage = (id: string, overrides: Partial<import("../../src/types/api").ImageRecord> = {}) => ({
     id,
     revision: `rev-${id}`,
-    origin: "job" as const,
+    origin: "create" as const,
     path: `job/${id}.png`,
     width: 1024,
     height: 1536,
@@ -1885,7 +1885,7 @@ describe("GalleryPickerModal", () => {
   });
 
   it("filters by origin and favorites while retaining selections across filter switches", async () => {
-    const imgA = makeImage("gal-a", { origin: "job", favorite: true });
+    const imgA = makeImage("gal-a", { origin: "create", favorite: true });
     const imgB = makeImage("gal-b", { origin: "idle", path: "idle/gal-b.png" });
     const imagesSpy = vi.spyOn(api, "images").mockImplementation(async (_limit, _cursor, _signal, filters) => {
       const list = [imgA, imgB].filter((item) => {
@@ -1955,7 +1955,7 @@ describe("GalleryPickerModal", () => {
 
     // Filter by Studio origin to verify origin SegmentedControl wiring
     const studioRadio = [...document.querySelectorAll<HTMLButtonElement>('.gallery-picker__filters [role="radio"]')].find(
-      (btn) => btn.textContent?.trim() === "Studio",
+      (btn) => btn.textContent?.trim() === "Create",
     );
     expect(studioRadio).toBeDefined();
     await harness.act(async () => {
@@ -1966,7 +1966,7 @@ describe("GalleryPickerModal", () => {
       36,
       null,
       expect.any(AbortSignal),
-      { query: undefined, origin: "job", favorite: true },
+      { query: undefined, origin: "create", favorite: true },
     );
 
     const confirmBtn = [...document.querySelectorAll<HTMLButtonElement>(".gallery-picker__actions button")].find(

@@ -115,9 +115,9 @@ _HELP_OVERRIDES = {
     "references": "ROLE=PATH images for reference-mode, by the roles the mode declares",
     "edit_prompt_prefix": "Text prepended once in reference modes that take a prompt prefix, such as identifying the reference person as the main character; omitted uses the mode's own prefix and an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
-    "media_dir": "Media root: source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories; relative paths resolve from the working directory",
+    "media_dir": "Media root and the blob store's root: workspaces/<id>/ holds each workspace's images and system/idle holds idle renders; uncatalogued evaluations sit beside it; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
-    "subdir": "Subdirectory below media-dir/source; supports %hostname; an empty string writes directly to the source root",
+    "subdir": "Subdirectory below the prompt batch directory (media-dir/workspaces/owner/batch/prompts); supports %hostname; an empty string writes directly to it",
     "quality": "JPEG/WebP quality from {} to {}; PNG ignores this value".format(*QUALITY_RANGE),
     "run_tonal_balance": "After every enhancement stage, expand CIELAB lightness and correct a conservative global color cast without removing color",
     "run_final_cleanup": "After blend, suppress low-contrast high-frequency artifacts while protecting structural edges",
@@ -159,7 +159,7 @@ _GROUP_INTROS = {
     ),
     "idle generation": (
         "Idle generation is opt-in and expands the bundled wildcard prompt templates.",
-        "Submitted jobs and source/theme work always take priority; one idle job is held in a separate lowest-priority queue and written under media-dir/idle.",
+        "Submitted jobs and source/theme work always take priority; one idle job is held in a separate lowest-priority queue and written under media-dir/system/idle.",
         "A running render finishes safely, then newly arrived foreground work runs before the next idle job.",
         "Failed idle jobs use exponential backoff instead of creating a tight retry loop.",
     ),
@@ -177,7 +177,7 @@ _GROUP_INTROS = {
     ),
     "output": (
         "PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible parameters.",
-        "Set media-dir once; source, jobs, idle, and uncatalogued evaluations live in separate managed subdirectories.",
+        "Set media-dir once; each workspace, idle renders and uncatalogued evaluations get their own managed directories.",
         "Relative state and output paths resolve from the process working directory, not from the TOML file location.",
     ),
     "HTTP service": (

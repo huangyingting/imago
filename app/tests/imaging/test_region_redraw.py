@@ -44,6 +44,7 @@ from imago.region_redraw import (
     redraw_regions,
 )
 from imago.workflow_config import WorkflowConfig
+from gallery_layout import catalog_for
 
 
 def _make_circle_mask(width: int, height: int, cx: int, cy: int, radius: int) -> np.ndarray:
@@ -314,7 +315,7 @@ def test_redraw_regions_applies_multiple_regions_sequentially(tmp_path):
     cfg = WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="krea2/krea2.safetensors",
-        output_dir=str(tmp_path / "out"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch"),
     )
     res = redraw_regions(
         cfg,
@@ -340,14 +341,15 @@ def test_redraw_regions_applies_multiple_regions_sequentially(tmp_path):
 
 
 def _start_region_api(tmp_path: Path, *, region_redrawer=None):
-    out_dir = tmp_path / "outputs"
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    out_dir = workspace / "batch" / "prompts"
     state_dir = tmp_path / "state"
     out_dir.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True, exist_ok=True)
     src_img_path = out_dir / "portrait.png"
     Image.new("RGB", (256, 256), (90, 110, 130)).save(src_img_path)
 
-    catalog = ImageCatalog(
+    catalog = catalog_for(
         output_dir=out_dir,
         state_dir=state_dir,
     )
@@ -356,7 +358,7 @@ def _start_region_api(tmp_path: Path, *, region_redrawer=None):
         model_root=str(tmp_path / "models"),
         dit_model_name="krea2/krea2.safetensors",
         output_dir=str(out_dir),
-        job_output_dir=str(out_dir),
+        job_output_dir=str(workspace),
     )
     server = HttpApiServer(
         host="127.0.0.1",
@@ -510,7 +512,10 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         )
         assert code == 201
         assert saved_default["image"]["format"] == "jpeg"
-        assert catalog.get(saved_default["image"]["id"]).path.suffix == ".jpg"
+        saved_default_record = catalog.get(saved_default["image"]["id"])
+        assert saved_default_record.origin == "redraw"
+        assert saved_default_record.key.startswith("workspaces/owner/redraw/")
+        assert saved_default_record.key.endswith(".jpg")
 
         code, saved = _http_json(
             f"{base}/v1/regions/save",
@@ -520,7 +525,8 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         assert code == 201
         saved_id = saved["image"]["id"]
         assert saved_id != img_id
-        assert catalog.get(saved_id).path.exists()
+        media = catalog.blob_store.root
+        assert (media / catalog.get(saved_id).key).is_file()
         code, listing2 = _http_json(f"{base}/v1/images")
         assert code == 200
         assert len(listing2["images"]) == 3
@@ -533,7 +539,7 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         assert manifest["prompt"]["positive"] == "detailed portrait face\ndefault hand prompt"
         assert manifest["rounds"][0][0]["steps"] == 8
         assert manifest["rounds"][0][0]["color_match"]["strength"] == pytest.approx(0.65)
-        with Image.open(catalog.get(saved_id).path) as stored:
+        with Image.open(media / catalog.get(saved_id).key) as stored:
             assert "Steps: 1" not in stored.info["parameters"]
 
         # Concurrent saves of one preview never share or overwrite a file.
@@ -551,7 +557,8 @@ def test_http_region_endpoints_full_lifecycle(tmp_path):
         assert [code for code, _ in results] == [201] * 4
         saved_ids = {body["image"]["id"] for _, body in results}
         assert len(saved_ids) == 4
-        assert all(catalog.get(image_id).path.exists() for image_id in saved_ids)
+        assert len({catalog.get(image_id).key for image_id in saved_ids}) == 4
+        assert all((media / catalog.get(image_id).key).is_file() for image_id in saved_ids)
 
 
 def test_region_summaries_record_what_ran_and_honour_zero_color_match(tmp_path):
@@ -576,7 +583,7 @@ def test_region_summaries_record_what_ran_and_honour_zero_color_match(tmp_path):
     cfg = WorkflowConfig(
         model_root=str(tmp_path),
         dit_model_name="krea2/krea2.safetensors",
-        output_dir=str(tmp_path / "out"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch"),
     )
     result = redraw_regions(
         cfg, img, [spec], installed_models=["krea2/krea2.safetensors"], patch_runner=stub_runner,

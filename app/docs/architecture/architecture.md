@@ -368,35 +368,34 @@ and within its declared dimension, pixel and aspect limits.
 | `.imago-source-queue.sqlite3` | Source file index and completion | SQLite WAL |
 | `.imago-submitted-job-queue.sqlite3` | Submitted prompt jobs and results, plus comparison runs and reviews, workflow runs and edit sessions | SQLite WAL |
 | `.imago-idle-job-queue.sqlite3` | Lowest-priority generated prompt jobs and results | SQLite WAL |
-| `.imago-control-plane.sqlite3` | Authoritative SQLAlchemy Core control-plane database (SQLite default or PostgreSQL via `database-url`): image catalog, soft-delete trash, blob references, users, `(issuer, subject)` identities, server-side sessions, invitations, setup codes, personal access tokens, and audit events (`CONTROL_PLANE_SCHEMA_VERSION`) | SQLAlchemy Core (SQLite WAL or PostgreSQL) |
+| `.imago-control-plane.sqlite3` | Authoritative SQLAlchemy Core control-plane database (SQLite default or PostgreSQL via `database-url`): users, `(issuer, subject)` identities, server-side sessions, invitations, setup codes, personal access tokens, and audit events (`CONTROL_PLANE_SCHEMA_VERSION`) | SQLAlchemy Core (SQLite WAL or PostgreSQL) |
 | `.imago-idle-generation.json` | Idle retry and generator ownership state | Atomic replace |
 | `.imago-theme-progress.json` | Theme index and resolved seeds | Atomic replace |
 | `recipes.json` | Immutable Original recipe, named recipes, and active default pointer | Atomic replace |
-| `favorites.json` | Favorited catalog image IDs | Atomic replace |
 | `workflow-templates.json` | Custom workflow templates | Atomic replace |
 | `identity-references/` | Content-addressed managed images shared by reference-mode, workflow, region-redraw and edit-session jobs | Protected while queued/running |
-| `thumbnails/` | Derived WebP cache | Disposable |
 
 The databases open through `state.open_sqlite` (rows by name, a 30 s busy
 wait, WAL with `synchronous=NORMAL`), and the JSON stores read and write
 through `state.read_json_store` and `state.write_json_store`: a store that
 cannot be read or carries another version raises instead of being treated as
 empty. `imago --check-stores` opens every store read-only and names each one
-this release would reject.
+this release would reject. Images, their thumbnails, favourite markers and
+trash are not state: they are objects in the blob store below `media-dir`
+(see [storage.md](storage.md)).
 
-Deleting a gallery image renames it into `<root>/.trash/<deleted-ns>-<image-id>/`
-at its original relative path, with a `.favorite` marker when it was a
-favorite. The catalog walk skips dot-entries, so the entry leaves the gallery;
-`/v1/trash` lists, previews, restores and purges entries, and entries older than
-30 days are removed when the service starts and whenever the trash is listed.
-Restoring renames the file back, so the image keeps its ID and modification
-time. Each entry describes itself, so the trash keeps no separate store.
+Deleting a gallery image renames it into its area's
+`.trash/<deleted-ns>-<image-id>/` at its original path; its favourite marker
+stays under `.favorites/`. Listings skip dot segments, so the entry leaves the
+gallery; `/v1/trash` lists, previews, restores and purges entries, and entries
+older than 30 days are removed by the catalog's maintenance pass. Restoring
+renames the object back, so the image keeps its ID and revision. Each entry
+describes itself, so the trash keeps no separate store.
 
-Source/theme, submitted-job, and generated idle images use separate configured
-roots. All are deliberately outside operational state; deleting an image root
-while the worker is idle does not reset queue completion. The roots must be
-pairwise distinct and non-overlapping so every catalog record has one
-unambiguous `source`, `job`, or `idle` namespace.
+Workspace and idle images live in separate areas of the same store
+(`workspaces/<id>/`, `system/`), and the first directory in an area names an
+image's origin. All are deliberately outside operational state; deleting
+images while the worker is idle does not reset queue completion.
 
 The runtime opens only canonical Imago queue names under `/data/imago/state`.
 
@@ -858,11 +857,10 @@ The supplied installer targets a Debian/Ubuntu systemd host:
   imago.toml             preserved installation config
   state/                 queue and API state, including comparison plans
   prompts/               default source root
-  media/
-    source/              source/theme images
-    jobs/                submitted-job images
-    idle/                lowest-priority generated images
-    evaluations/         uncatalogued probe and benchmark evidence
+  media/                 image store (docs/architecture/storage.md)
+    workspaces/owner/    create, workflows, edits, redraw, compare, batch
+    system/idle/         lowest-priority generated images
+  evaluations/           uncatalogued probe and benchmark evidence
 
 /usr/local/libexec/imago-service
 /etc/systemd/system/imago.service

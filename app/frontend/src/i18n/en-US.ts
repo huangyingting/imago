@@ -1310,6 +1310,8 @@ export const EN_US = {
   "Configured providers": "Configured providers",
   "{days} days": "{days} days",
   "Loading settings": "Loading settings",
+  "Create": "Create",
+  "Batch": "Batch",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;

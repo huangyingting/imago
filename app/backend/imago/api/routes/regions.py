@@ -162,7 +162,7 @@ def _resolve_region_source(
     if isinstance(image_id, str) and image_id.strip():
         iid = image_id.strip()
         record = ctx.plane.catalog.get(iid)
-        img = _open_rgb(record.path)
+        img = _open_rgb(ctx.plane.catalog.read_image_bytes(record))
         source_prompt = ""
         try:
             gen = ctx.plane.catalog.generation_data(
@@ -242,7 +242,7 @@ def _load_region_reference(
                 f"reference image not found: {reference_image_id}"
             ) from exc
         return (
-            image_ops.pil_to_tensor(_open_rgb(record.path)),
+            image_ops.pil_to_tensor(_open_rgb(ctx.plane.catalog.read_image_bytes(record))),
             f"img:{record.image_id}:{record.revision}",
         )
     return None, None
@@ -293,8 +293,8 @@ def _save_redraw_to_gallery(
         )
     if not saved_paths:
         raise RuntimeError("redraw image was not written to disk")
-    ctx.plane.catalog.register_output_paths(saved_paths)
-    record = ctx.plane.catalog.resolve_output_path(saved_paths[0])
+    ctx.plane.catalog.register_outputs(saved_paths)
+    record = ctx.plane.catalog.resolve_key(saved_paths[0])
     ctx.plane.events.publish(
         "images",
         {"outputs": saved_paths, "count": len(saved_paths)},

@@ -11,7 +11,7 @@ function entry(id: string, path: string): TrashEntry {
   return {
     id: `source-1700000000000000000-${id.padEnd(32, "0")}`,
     image_id: id.padEnd(32, "0"),
-    origin: "source",
+    origin: "batch",
     path,
     size: 2048,
     favorite: false,

@@ -1488,6 +1488,15 @@
             "type": "string"
           },
           "origin": {
+            "enum": [
+              "create",
+              "workflow",
+              "edit",
+              "redraw",
+              "compare",
+              "batch",
+              "idle"
+            ],
             "title": "Origin",
             "type": "string"
           },
@@ -2761,8 +2770,12 @@
           },
           "origin": {
             "enum": [
-              "source",
-              "job",
+              "create",
+              "workflow",
+              "edit",
+              "redraw",
+              "compare",
+              "batch",
               "idle"
             ],
             "title": "Origin",
@@ -5411,7 +5424,7 @@
             "description": "Error response"
           }
         },
-        "summary": "Resolve an output file path to its catalog record",
+        "summary": "Resolve a result's store key to its catalog record",
         "tags": [
           "images"
         ]

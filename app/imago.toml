@@ -106,8 +106,8 @@ negative-prompt = ""
 # --- Idle generation ---
 # Idle generation is opt-in and uses the bundled wldga seed archive and wildcard
 # catalogs. Submitted jobs and source/theme work always take priority; one idle job
-# is held in a separate lowest-priority queue and written under media-dir/idle. A
-# running render finishes safely, then newly arrived foreground work runs before the
+# is held in a separate lowest-priority queue and written under media-dir/system/idle.
+# A running render finishes safely, then newly arrived foreground work runs before the
 # next idle job. Failed idle jobs use exponential backoff instead of creating a tight
 # retry loop.
 #
@@ -170,9 +170,11 @@ seedvr2-seed = "random"
 # --- Output ---
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
 # parameters.
-# Source/theme images use media-dir/source; submitted jobs use media-dir/jobs;
-# generated idle images use media-dir/idle. Probe and benchmark evidence goes
-# under media-dir/evaluations and is never catalogued by Studio.
+# media-dir is the image store: each workspace has media-dir/workspaces/<id>/
+# (create, workflows, edits, redraw, compare, batch); source/theme images use the
+# owner workspace's batch/prompts; idle images use media-dir/system/idle. Probe and
+# benchmark evidence goes to an evaluations directory beside media-dir and is never
+# catalogued by Studio.
 # Relative state and output paths resolve from the process working directory, not
 # from the TOML file location.
 #
@@ -189,8 +191,8 @@ media-dir = "media"
 # Filename recipe supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely
 filename = "%time"
-# Subdirectory below media-dir/source; supports %hostname; an empty string writes directly
-# to the output root
+# Subdirectory below media-dir/workspaces/owner/batch/prompts; supports %hostname; an
+# empty string writes directly to it
 subdir = "%hostname"
 # Output image format: png, jpg, jpeg, or webp
 extension = "jpg"

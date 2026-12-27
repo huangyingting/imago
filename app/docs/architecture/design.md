@@ -328,25 +328,24 @@ opening an image renders the cached 512 px frame immediately and fetches a
 1024 px WebP preview, and the original file is transferred only for an explicit
 full-resolution view or download.
 
-The catalog treats `media-dir/source`, `media-dir/jobs`, and `media-dir/idle`
-as untrusted mutable storage. Probe and benchmark evidence lives under
-`media-dir/evaluations` and is intentionally outside the catalog:
+The catalog treats the blob store below `media-dir` as untrusted mutable
+storage and the only record of an image (see [storage.md](storage.md)). Probe
+and benchmark evidence lives in an `evaluations` directory beside `media-dir`
+and is intentionally outside the catalog:
 
-- symlinks, hidden files, incomplete files, and unsupported formats are
-  excluded;
-- resolved files must remain below the configured root;
-- cached inode and timestamp data are revalidated before use;
-- thumbnail cache data stays under `state-dir`, not among original outputs;
-- an image that cannot be opened is skipped, not fatal to the gallery.
-- a delete renames the image into a `.trash` entry inside its own root, so it
-  leaves the gallery but can be restored for 30 days.
+- hidden keys, non-image objects, and unsupported formats are excluded;
+- the index is rebuilt from store listings and kept current by the store's
+  change watch, so images added or removed by hand appear or leave on their own;
+- thumbnails are objects in the image's own area under `.thumbnails/`;
+- an image that cannot be opened is skipped, not fatal to the gallery;
+- a delete renames the image into its area's `.trash/`, so it leaves the
+  gallery but can be restored for 30 days.
 
 Requests cannot replace any output root. Jobs may select only a normalized
-relative `output.subdir` below `media-dir/jobs`; traversal and absolute paths
-are rejected before persistence and output resolution rechecks containment
-before every save. Source, submitted-job, and idle roots are distinct managed
-subdirectories. Catalog IDs include the source/job/idle namespace and the path
-within that subdirectory.
+relative `output.subdir`, written below `create/` in the workspace area;
+traversal, absolute paths and the service-owned directories (`workflows`,
+`edits`, `redraw`, `compare`, `batch`) are rejected before persistence. Catalog
+IDs hash the area and the path within it.
 
 Job generation overrides are an explicit API allowlist rather than arbitrary
 TOML keys. Type/range validation runs before insertion, model values are

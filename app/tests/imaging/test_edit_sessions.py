@@ -17,6 +17,7 @@ from imago.jobs import JobNotFoundError, SubmittedJobQueue
 from imago.metadata import PNG_KEY, SCHEMA, SCHEMA_VERSION
 from imago.runtime_status import RuntimeStatus
 from imago.workflow_config import WorkflowConfig
+from gallery_layout import catalog_for, key_of
 
 
 IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
@@ -58,8 +59,8 @@ def _base_config(tmp_path: Path) -> WorkflowConfig:
     return WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(model_root),
         dit_model_name=QWEN_MODEL,
-        output_dir=str(tmp_path / "source_out"),
-        job_output_dir=str(tmp_path / "job_out"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         width=1024,
         height=1024,
         steps=25,
@@ -99,10 +100,10 @@ def test_edit_session_multi_turn_branching_extra_refs_and_promotion(tmp_path: Pa
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -196,7 +197,7 @@ def test_edit_session_multi_turn_branching_extra_refs_and_promotion(tmp_path: Pa
         out_dir.mkdir(parents=True, exist_ok=True)
         t0_path = out_dir / "turn0.png"
         t0_path.write_bytes(_png_bytes((1536, 1024), (220, 140, 80)))
-        queue.complete(claimed0.job_id, [str(t0_path)])
+        queue.complete(claimed0.job_id, [key_of(catalog, t0_path)])
 
         # 3. Submit Turn 1 chained from Turn 0 with an extra reference attachment
         code, t1_body = _http_json(
@@ -319,26 +320,29 @@ def test_edit_session_recovers_pre_upscale_base_from_promoted_gallery_image(
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
-    # Seed a completed 1280x960 draft job on disk
+    create = job_out / "create" / "2026-12"
+    create.mkdir(parents=True)
+
+    # Seed a completed 1280x960 draft job in the store
     draft_job = queue.submit(
         {"prompt": "Studio portrait", "draft": True, "params": {"seed": 7}},
         cfg,
     )
     claimed = queue.claim_next()
     assert claimed is not None and claimed.job_id == draft_job.job_id
-    draft_path = job_out / "draft_base.png"
+    draft_path = create / "draft_base.png"
     draft_path.write_bytes(_png_bytes((1280, 960), (60, 90, 130)))
-    queue.complete(draft_job.job_id, [str(draft_path)])
+    queue.complete(draft_job.job_id, [key_of(catalog, draft_path)])
 
     # Write a 4K promoted gallery image whose manifest points back to draft_job.job_id
-    promoted_path = job_out / "promoted_4k.png"
+    promoted_path = create / "promoted_4k.png"
     promoted_path.write_bytes(
         _png_bytes(
             (3840, 2880),
@@ -350,7 +354,7 @@ def test_edit_session_recovers_pre_upscale_base_from_promoted_gallery_image(
             },
         )
     )
-    promoted_record = catalog.resolve_output_path(str(promoted_path))
+    promoted_record = catalog.resolve_key(key_of(catalog, promoted_path))
     assert promoted_record is not None
 
     with HttpApiServer(
@@ -390,15 +394,18 @@ def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
+    create = job_out / "create" / "2026-12"
+    create.mkdir(parents=True)
+
     # 1. Standalone 4K JPEG with NO draft lineage -> automatic Lanczos downscale <= 2048px
-    standalone_4k = job_out / "standalone_4k.jpg"
+    standalone_4k = create / "standalone_4k.jpg"
     Image.new("RGB", (4096, 3072), (80, 120, 160)).save(standalone_4k, format="JPEG")
 
     # 2. Two-hop promoted lineage: draft -> hop1 -> hop2
@@ -407,16 +414,16 @@ def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
         cfg,
     )
     queue.claim_next()
-    draft_path = job_out / "hop_draft.png"
+    draft_path = create / "hop_draft.png"
     draft_path.write_bytes(_png_bytes((1024, 1024), (90, 90, 90)))
-    queue.complete(draft_job.job_id, [str(draft_path)])
+    queue.complete(draft_job.job_id, [key_of(catalog, draft_path)])
 
     hop1_job = queue.submit(
         {"prompt": "Hop 1", "draft": False, "params": {"seed": 2}},
         cfg,
     )
     queue.claim_next()
-    hop1_path = job_out / "hop1.png"
+    hop1_path = create / "hop1.png"
     hop1_path.write_bytes(
         _png_bytes(
             (2048, 2048),
@@ -428,9 +435,9 @@ def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
             },
         )
     )
-    queue.complete(hop1_job.job_id, [str(hop1_path)])
+    queue.complete(hop1_job.job_id, [key_of(catalog, hop1_path)])
 
-    hop2_path = job_out / "hop2_4k.png"
+    hop2_path = create / "hop2_4k.png"
     hop2_path.write_bytes(
         _png_bytes(
             (4096, 4096),
@@ -444,12 +451,12 @@ def test_edit_session_4k_downscale_fallback_multihop_retry_and_missing_image(
     )
 
     # 3. Gallery record whose backing file was deleted after indexing -> clean 404
-    deleted_path = job_out / "vanished.png"
+    deleted_path = create / "vanished.png"
     deleted_path.write_bytes(_png_bytes((512, 512), (40, 40, 40)))
     catalog.reconcile()
-    standalone_record = catalog.resolve_output_path(str(standalone_4k))
-    hop2_record = catalog.resolve_output_path(str(hop2_path))
-    deleted_record = catalog.resolve_output_path(str(deleted_path))
+    standalone_record = catalog.resolve_key(key_of(catalog, standalone_4k))
+    hop2_record = catalog.resolve_key(key_of(catalog, hop2_path))
+    deleted_record = catalog.resolve_key(key_of(catalog, deleted_path))
     assert standalone_record is not None
     assert hop2_record is not None
     assert deleted_record is not None
@@ -586,10 +593,10 @@ def test_edit_session_masked_turn_attaches_edit_mask_and_preserves_on_retry(tmp_
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -676,10 +683,10 @@ def test_delete_edit_turn_cancels_queued_job_reparents_children_and_keeps_indice
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -726,7 +733,7 @@ def test_delete_edit_turn_cancels_queued_job_reparents_children_and_keeps_indice
         t0_out.write_bytes(_png_bytes((512, 512), (120, 80, 70)))
         claimed = queue.claim_next()
         assert claimed is not None and claimed.job_id == t0["job_id"]
-        queue.complete(claimed.job_id, [str(t0_out)])
+        queue.complete(claimed.job_id, [key_of(catalog, t0_out)])
 
         code, t1_body = _http_json(
             f"{base}/v1/edit-sessions/{sess_id}/turns",

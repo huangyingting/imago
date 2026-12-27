@@ -16,7 +16,11 @@ from . import loaders, restoration, visual_relay
 from .backends.base import BACKEND_TOGGLES, BackendDescriptor, features_off
 from .identity_references import InvalidIdentityReference
 from .image_output import ALPHA_OUTPUT_FORMAT, normalize_output_format
-from .output_paths import COMPARISON_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
+from .output_paths import (
+    CREATE_OUTPUT_DIRECTORY,
+    DEFAULT_CREATE_SUBDIR,
+    SERVICE_OUTPUT_DIRECTORIES,
+)
 from .planning import ACCELERATION_MODES, ExecutionPlan, resolve_execution_plan
 from .defaults import PIPELINE_DEFAULTS
 from .profiles import enhancement_preset_names, get_enhancement_preset, profile_field, resolve_enhancement_preset
@@ -215,6 +219,15 @@ def validate_lora_trigger_policy(
         )
 
 
+def job_output_subdir(subdir: str) -> str:
+    """Where a job writes below its workspace area: a feature's own directory
+    as it is, anything else a folder of Create images (one a month by default)."""
+    first = subdir.split("/", 1)[0]
+    if first in SERVICE_OUTPUT_DIRECTORIES:
+        return subdir
+    return f"{CREATE_OUTPUT_DIRECTORY}/{subdir}" if subdir else DEFAULT_CREATE_SUBDIR
+
+
 def normalize_job_output(
     value: object,
     *,
@@ -245,16 +258,10 @@ def normalize_job_output(
             "output.subdir must not contain hidden path components"
         )
     normalized_subdir = Path(*parts).as_posix() if parts else ""
-    reserved_directories = {
-        COMPARISON_OUTPUT_DIRECTORY: "evaluations",
-        IDLE_OUTPUT_DIRECTORY: "idle generation",
-    }
-    if parts and parts[0] in reserved_directories and not allow_reserved_output:
-        reserved = parts[0]
-        raise InvalidJobRequest(
-            f"output.subdir directory {reserved!r} is reserved for "
-            f"{reserved_directories[reserved]}"
-        )
+    if parts and parts[0] in SERVICE_OUTPUT_DIRECTORIES and not allow_reserved_output:
+        # A client's subdirectory is a folder of its Create images; these
+        # directories of a workspace belong to the features that write them.
+        raise InvalidJobRequest(f"output.subdir directory {parts[0]!r} is reserved")
     raw_format = value.get("format")
     if raw_format is None:
         return normalized_subdir, None

@@ -23,8 +23,8 @@ LIMITS_FIXTURE = FIXTURES / "composer-limits.json"
 DEFAULTS_FIXTURE = FIXTURES / "generation-defaults.json"
 OPTIONS_FIXTURE = FIXTURES / "composer-options.json"
 WORKFLOW_CATALOG_FIXTURE = FIXTURES / "workflow-catalog.json"
-#: Where the exported service writes images; ``/v1/defaults`` reports it.
-OUTPUT_ROOT = "/data/imago/output"
+#: The owner workspace jobs write to; ``/v1/defaults`` reports its area.
+OUTPUT_ROOT = "/data/imago/media/workspaces/owner"
 #: File name of the undeclared checkpoint exported for each backend that
 #: accepts local finetunes, after the family directory and checkpoint prefix.
 LOCAL_FINETUNE = "local-finetune__bf16.safetensors"

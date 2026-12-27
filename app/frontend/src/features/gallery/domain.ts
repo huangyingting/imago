@@ -2,6 +2,7 @@ import type { MessageKey } from "../../i18n";
 import { readStored } from "../../lib/storage";
 import { STORAGE_KEYS } from "../../lib/storageKeys";
 import type { ImageOrigin, ImageRecord } from "../../types/api";
+import { GALLERY_ORIGINS } from "../../lib/imageOrigins";
 
 export type GalleryDensity = "compact" | "cozy" | "roomy";
 export type GalleryOrigin = "all" | ImageOrigin;
@@ -49,9 +50,7 @@ export const SORT_OPTIONS: Array<{ id: GallerySort; label: MessageKey }> = [
 
 export const ORIGINS: Array<{ id: GalleryOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
-  { id: "job", label: "Studio" },
-  { id: "idle", label: "Idle" },
-  { id: "source", label: "Source" },
+  ...GALLERY_ORIGINS.map(({ id, label }) => ({ id, label })),
 ];
 
 export function initialDensity(): GalleryDensity {

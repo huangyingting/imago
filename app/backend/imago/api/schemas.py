@@ -12,6 +12,11 @@ from pydantic.json_schema import models_json_schema
 from .runtime import ApiRoute
 
 
+#: How an image was made: the first directory of its key in its area
+#: (docs/architecture/storage.md).
+ImageOrigin = Literal["create", "workflow", "edit", "redraw", "compare", "batch", "idle"]
+
+
 class WireModel(BaseModel):
     """Base schema for API wire payloads; allows forward-compatible extra fields."""
 
@@ -230,7 +235,7 @@ class ImageUrlsWire(WireModel):
 
 class ImageRecordWire(WireModel):
     id: str
-    origin: str
+    origin: ImageOrigin
     relative_path: str
     filename: str
     format: str
@@ -283,7 +288,7 @@ class TrashEntryUrls(WireModel):
 class TrashEntryWire(WireModel):
     id: str
     image_id: str
-    origin: Literal["source", "job", "idle"]
+    origin: ImageOrigin
     path: str
     size: int
     favorite: bool

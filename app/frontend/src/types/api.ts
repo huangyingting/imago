@@ -854,7 +854,7 @@ export type ImageUrls = Pick<
   "image" | "thumbnail" | "generation_data"
 >;
 
-export type ImageOrigin = "source" | "job" | "idle";
+export type ImageOrigin = ApiSchema<"ImageRecordWire">["origin"];
 
 export interface ImageRecord {
   id: string;

@@ -40,7 +40,6 @@ from imago.limits import (
 from imago import limits as limits_module
 
 from imago.backends.krea2_contract import bundled_asset
-from imago import favorites as favorites_module
 from imago.api.routes import images as http_images
 from imago import composer_options, depth_estimation, http_api, image_catalog, job_requests, metadata
 from imago.cli_options import build_config_parser
@@ -59,6 +58,8 @@ from imago.jobs import SubmittedJobQueue
 from imago.job_requests import JobEnhancement
 from imago.recipes import RECIPE_STORE_VERSION, RecipeStore
 from imago.workflow_config import WorkflowConfig
+from imago.storage import layout
+from gallery_layout import catalog_for, key_of, thumbnail_file
 
 
 @pytest.fixture(autouse=True)
@@ -152,7 +153,7 @@ def test_request_authority_must_match_bound_loopback(
 
 def test_http_api_rejects_missing_foreign_and_duplicate_host_headers(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -183,7 +184,7 @@ def test_http_api_rejects_missing_foreign_and_duplicate_host_headers(tmp_path):
 
 
 def test_image_catalog_lists_only_safe_supported_images(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     state = tmp_path / "state"
     first = output / "nested" / "first.png"
     second = output / "second.jpg"
@@ -195,7 +196,7 @@ def test_image_catalog_lists_only_safe_supported_images(tmp_path):
     _image(outside)
     (output / "escape.png").symlink_to(outside)
 
-    catalog = ImageCatalog(output, state)
+    catalog = catalog_for(output, state)
     records, cursor, _total = catalog.search()
 
     assert cursor is None
@@ -218,122 +219,100 @@ def test_image_catalog_lists_only_safe_supported_images(tmp_path):
         r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{9}\+00:00",
         payload["modified_at"],
     )
-    assert payload["origin"] == "source"
+    assert payload["origin"] == "batch"
 
 
-def test_image_catalog_separates_source_job_and_idle_output_roots(tmp_path):
-    source_output = tmp_path / "source-output"
-    job_output = tmp_path / "job-output"
-    idle_output = tmp_path / "idle-output"
-    _image(source_output / "same.png")
-    _image(job_output / "same.png")
+def test_image_catalog_separates_origins_and_areas(tmp_path):
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    idle_output = tmp_path / "media" / "system" / "idle"
+    _image(workspace / "batch" / "same.png")
+    _image(workspace / "create" / "same.png")
     _image(idle_output / "same.png")
-    _image(job_output / "client-a" / "job.png")
-    _image(job_output / "comparisons" / "legacy.png")
+    _image(workspace / "create" / "client-a" / "job.png")
+    _image(workspace / "edits" / "session" / "edit.png")
     comparison = (
-        job_output
-        / "comparisons"
+        workspace
+        / "compare"
         / ("a" * 32)
         / "case"
         / "comparison.webp"
     )
     _image(comparison)
+    # Directories that are not an origin, and other workspaces, are not shown.
+    _image(workspace / "inputs" / "upload.png")
+    _image(workspace / "unknown" / "stray.png")
+    _image(tmp_path / "media" / "workspaces" / "other" / "create" / "theirs.png")
 
-    catalog = ImageCatalog(
-        source_output,
-        tmp_path / "state",
-        job_output,
-        idle_output,
-    )
+    catalog = catalog_for(workspace / "batch", tmp_path / "state")
     records, cursor, _total = catalog.search()
 
     assert cursor is None
     assert {(item.origin, item.relative_path) for item in records} == {
-        ("source", "same.png"),
-        ("job", "same.png"),
+        ("batch", "same.png"),
+        ("create", "same.png"),
         ("idle", "same.png"),
-        ("job", "client-a/job.png"),
-        ("job", "comparisons/legacy.png"),
+        ("create", "client-a/job.png"),
+        ("edit", "session/edit.png"),
     }
     same = [item for item in records if item.relative_path == "same.png"]
     assert len({item.image_id for item in same}) == 3
     assert (
-        catalog.resolve_output_path(str(job_output / "same.png")).origin
-        == "job"
+        catalog.resolve_key(key_of(catalog, workspace / "create" / "same.png")).origin
+        == "create"
     )
-    assert (
-        catalog.resolve_output_path(str(idle_output / "same.png")).origin
-        == "idle"
-    )
+    idle = catalog.resolve_key(key_of(catalog, idle_output / "same.png"))
+    assert (idle.origin, idle.area) == ("idle", layout.SYSTEM_AREA)
     assert {
         item.relative_path
         for item in catalog.search(origin="idle")[0]
     } == {"same.png"}
-    assert catalog.search(query="source", origin="idle")[2] == 0
-    resolved_comparison = catalog.resolve_output_path(str(comparison))
-    assert resolved_comparison.relative_path.startswith("comparisons/")
+    assert catalog.search(query="batch", origin="idle")[2] == 0
+    resolved_comparison = catalog.resolve_key(key_of(catalog, comparison))
+    assert resolved_comparison.origin == "compare"
+    assert resolved_comparison.relative_path == f"{'a' * 32}/case/comparison.webp"
     assert catalog.get(resolved_comparison.image_id) == resolved_comparison
     assert resolved_comparison not in catalog.search(limit=200)[0]
     assert resolved_comparison not in catalog.search(query="comparison")[0]
 
 
-def test_image_catalog_resolves_a_new_job_result_path(tmp_path):
-    source_output = tmp_path / "source-output"
-    job_output = tmp_path / "job-output"
-    catalog = ImageCatalog(
-        source_output,
-        tmp_path / "state",
-        job_output,
-    )
+def test_image_catalog_resolves_a_new_job_result_key(tmp_path):
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    catalog = catalog_for(workspace / "batch", tmp_path / "state")
     assert catalog.search()[0] == []
-    result = job_output / "client-a" / "result.png"
+    result = workspace / "create" / "client-a" / "result.png"
     _image(result)
 
-    record = catalog.resolve_output_path(str(result))
+    record = catalog.resolve_key(key_of(catalog, result))
 
-    assert record.origin == "job"
+    assert record.origin == "create"
     assert record.relative_path == "client-a/result.png"
-    with pytest.raises(InvalidImageRequest, match="absolute"):
-        catalog.resolve_output_path("client-a/result.png")
+    assert record.key == "workspaces/owner/create/client-a/result.png"
+    with pytest.raises(InvalidImageRequest, match="non-empty store key"):
+        catalog.resolve_key("")
     with pytest.raises(ImageNotFoundError, match="not found"):
-        catalog.resolve_output_path(str(tmp_path / "outside.png"))
+        catalog.resolve_key("workspaces/owner/inputs/result.png")
+    with pytest.raises(ImageNotFoundError):
+        catalog.resolve_key("workspaces/owner/create/client-a/missing.png")
 
 
-@pytest.mark.parametrize(
-    ("source", "jobs"),
-    [
-        ("output", "output"),
-        ("output", "output/jobs"),
-        ("output/source", "output"),
-    ],
-)
-def test_image_catalog_rejects_overlapping_roots(tmp_path, source, jobs):
-    with pytest.raises(ValueError, match="separate, non-overlapping"):
+def test_image_catalog_rejects_overlapping_areas(tmp_path):
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
+    with pytest.raises(ValueError, match="overlap"):
         ImageCatalog(
-            tmp_path / source,
-            tmp_path / "state",
-            tmp_path / jobs,
-        )
-
-
-def test_image_catalog_rejects_idle_root_overlapping_another_root(tmp_path):
-    with pytest.raises(ValueError, match="separate, non-overlapping"):
-        ImageCatalog(
-            tmp_path / "source",
-            tmp_path / "state",
-            tmp_path / "jobs",
-            tmp_path / "jobs" / "idle",
+            catalog.blob_store,
+            state_dir=tmp_path / "state",
+            areas=("workspaces/", layout.workspace_area("owner")),
         )
 
 
 def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     for index in range(3):
         path = output / f"{index}.png"
         _image(path, (32, 32))
         path.touch()
 
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     first, cursor, _total = catalog.search(limit=2)
     second, final_cursor, _total = catalog.search(limit=2, cursor=cursor)
 
@@ -351,8 +330,9 @@ def test_image_catalog_paginates_with_stable_opaque_cursors(tmp_path):
 
 
 def test_image_catalog_searches_unloaded_metadata_and_filters_origin(tmp_path):
-    source_output = tmp_path / "source-output"
-    job_output = tmp_path / "job-output"
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    source_output = workspace / "batch"
+    job_output = workspace / "create"
 
     def manifest(prompt: str, model: str) -> dict:
         return {
@@ -382,7 +362,7 @@ def test_image_catalog_searches_unloaded_metadata_and_filters_origin(tmp_path):
             "portrait-v4.safetensors",
         ),
     )
-    catalog = ImageCatalog(
+    catalog = catalog_for(
         source_output,
         tmp_path / "state",
         job_output,
@@ -397,11 +377,11 @@ def test_image_catalog_searches_unloaded_metadata_and_filters_origin(tmp_path):
 
     model_results, _cursor, total = catalog.search(query="DREAM-V2")
     assert total == 1
-    assert [record.path for record in model_results] == [amber]
+    assert [record.key for record in model_results] == [key_of(catalog, amber)]
 
     path_results, _cursor, total = catalog.search(
         query="filename special",
-        origin="source",
+        origin="batch",
     )
     assert total == 1
     assert [record.relative_path for record in path_results] == [
@@ -418,11 +398,11 @@ def test_image_catalog_searches_unloaded_metadata_and_filters_origin(tmp_path):
     assert cursor == first[0].image_id
     assert final_cursor is None
     assert total == second_total == 2
-    assert {first[0].origin, second[0].origin} == {"source", "job"}
+    assert {first[0].origin, second[0].origin} == {"batch", "create"}
 
 
 def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     path = output / "generated.png"
 
     def write(prompt: str) -> None:
@@ -437,12 +417,12 @@ def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
         )
 
     write("old lighthouse")
-    catalog = ImageCatalog(output, tmp_path / "state")
-    reads: list[Path] = []
+    catalog = catalog_for(output, tmp_path / "state")
+    reads: list[tuple[int, int]] = []
     original_read = metadata.manifest_from_image
 
     def track_read(image):
-        reads.append(Path(image.filename))
+        reads.append(image.size)
         return original_read(image)
 
     monkeypatch.setattr(
@@ -451,40 +431,43 @@ def test_image_search_cache_tracks_replaced_revisions(tmp_path, monkeypatch):
     )
     assert catalog.search(query="old lighthouse")[2] == 1
     assert catalog.search(query="missing observatory")[2] == 0
-    assert reads == [path]
+    assert reads == [(1600, 800)]
 
     write("new observatory")
     catalog.reconcile()
 
     assert catalog.search(query="old lighthouse")[2] == 0
     assert catalog.search(query="new observatory")[2] == 1
-    assert reads == [path, path]
+    assert reads == [(1600, 800), (1600, 800)]
 
 
 def test_image_catalog_rejects_invalid_search_filters(tmp_path):
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with pytest.raises(InvalidImageRequest, match="at most 256"):
         catalog.search(query="x" * 257)
-    with pytest.raises(InvalidImageRequest, match="source, job, or idle"):
+    with pytest.raises(InvalidImageRequest, match="origin must be one of: batch, create, edit, idle"):
         catalog.search(origin="external")
+    # Comparison results have their own page, not a gallery filter.
+    with pytest.raises(InvalidImageRequest, match="origin must be one of"):
+        catalog.search(origin="compare")
 
 
 def test_image_catalog_builds_bounded_cached_thumbnails(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "wide.png", (2400, 1200))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     record = catalog.search()[0][0]
 
-    thumbnail = catalog.thumbnail(record.image_id, 512)
-    repeated = catalog.thumbnail(record.image_id, 512)
+    thumbnail = thumbnail_file(catalog, record.image_id, 512)
+    repeated = thumbnail_file(catalog, record.image_id, 512)
 
     assert repeated == thumbnail
     with Image.open(thumbnail) as image:
         assert image.format == "WEBP"
         assert image.size == (512, 256)
     try:
-        catalog.thumbnail(record.image_id, 1025)
+        thumbnail_file(catalog, record.image_id, 1025)
     except InvalidImageRequest as exc:
         assert "between 1 and 1024" in str(exc)
     else:
@@ -492,85 +475,85 @@ def test_image_catalog_builds_bounded_cached_thumbnails(tmp_path):
 
     _image(output / "wide.png", (1200, 1200))
     catalog.reconcile()
-    replacement = catalog.thumbnail(record.image_id, 512)
+    replacement = thumbnail_file(catalog, record.image_id, 512)
     assert replacement != thumbnail
-    assert not thumbnail.exists()
+    assert catalog.wait_for_thumbnail_warm()
+    # The previous revision's tiles go at the next prune.
+    assert catalog.prune_thumbnails() >= 1
+    assert not thumbnail.exists() and replacement.exists()
+    current = catalog.get(record.image_id).revision
+    assert {
+        layout.parse_thumbnail_key(info.key)[1]
+        for info in catalog.blob_store.list(layout.thumbnail_prefix(record.area))
+    } == {current}
     with Image.open(replacement) as image:
         assert image.size == (512, 512)
 
 
 def test_thumbnail_pruning_survives_restart_and_preserves_current_tiles(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     state = tmp_path / "state"
     removed = output / "removed.png"
     current = output / "current.png"
     _image(removed)
     _image(current)
-    catalog = ImageCatalog(output, state)
-    items = {record.path.name: record for record in catalog.search()[0]}
-    orphan = catalog.thumbnail(items["removed.png"].image_id, 256)
-    active = catalog.thumbnail(items["current.png"].image_id, 256)
+    catalog = catalog_for(output, state)
+    items = {record.name: record for record in catalog.search()[0]}
+    orphan = thumbnail_file(catalog, items["removed.png"].image_id, 256)
+    active = thumbnail_file(catalog, items["current.png"].image_id, 256)
+    assert catalog.wait_for_thumbnail_warm()
     removed.unlink()
     catalog.close()
+    current_id = items["current.png"].image_id
     unrelated = active.parent / "keep.webp"
     unrelated.write_bytes(b"unrelated")
-    fake = active.parent / f"{items['current.png'].image_id}-{'0' * 24}-9999.webp"
-    fake.write_bytes(b"not a supported size")
-    old = active.parent / f"{items['current.png'].image_id}-{'0' * 24}-256.webp"
+    unsupported = active.parent / f"{current_id}-{items['current.png'].revision}-9999.webp"
+    unsupported.write_bytes(b"not a supported size")
+    old = active.parent / f"{current_id}-{'0' * 24}-256.webp"
     old.write_bytes(b"obsolete revision")
-    stale_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256.webp.abcdefgh.tmp.webp"
-    stale_temp.write_bytes(b"interrupted")
-    os.utime(stale_temp, (1, 1))
-    fresh_temp = active.parent / f".{items['current.png'].image_id}-{'0' * 24}-256.webp.ijklmnop.tmp.webp"
-    fresh_temp.write_bytes(b"in flight")
 
-    restarted = ImageCatalog(output, state)
-    assert restarted.warm_missing_thumbnails() == 1
-    assert restarted.wait_for_thumbnail_warm()
-    assert not orphan.exists() and not old.exists()
-    assert not stale_temp.exists() and fresh_temp.exists()
-    assert active.exists() and unrelated.exists() and fake.exists()
+    restarted = catalog_for(output, state)
+    # The tiles warmed before the restart are still in the store.
+    assert restarted.warm_missing_thumbnails() == 0
+    # Both warmed sides of the removed image, the unsupported side and the
+    # obsolete revision.
+    assert restarted.prune_thumbnails() == 4
+    assert not orphan.exists() and not old.exists() and not unsupported.exists()
+    assert active.exists() and unrelated.exists()
     assert restarted.prune_thumbnails() == 0
     restarted.close()
 
 
-def test_thumbnail_pruning_skips_inflight_and_incomplete_scans(tmp_path, monkeypatch):
-    output = tmp_path / "output"
+def test_thumbnail_pruning_skips_inflight_and_incomplete_scans(tmp_path):
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     state = tmp_path / "state"
     _image(output / "current.png")
-    catalog = ImageCatalog(output, state)
-    record = catalog.search()[0][0]
-    orphan = catalog.thumbnail_root / f"{'a' * 32}-{'b' * 24}-256.webp"
-    orphan.parent.mkdir(parents=True, exist_ok=True)
-    orphan.write_bytes(b"tile")
-    gate = catalog._acquire_thumbnail_gate(orphan.name, 0)
+    catalog = catalog_for(output, state)
+    catalog.search()
+    orphan_key = layout.thumbnail_key(layout.workspace_area("owner"), "a" * 32, "b" * 24, 256)
+    catalog.blob_store.put(orphan_key, b"tile", "image/webp")
+    orphan = catalog.blob_store.root / orphan_key
+    gate = catalog._acquire_thumbnail_gate(orphan_key, 0)
     assert catalog.prune_thumbnails() == 0
     assert orphan.exists()
-    catalog._release_thumbnail_gate(orphan.name)
+    catalog._release_thumbnail_gate(orphan_key)
     assert not gate.locked()
-    temp = catalog.thumbnail_root / f".{orphan.name}.abcdefgh.tmp.webp"
-    temp.write_bytes(b"interrupted")
-    os.utime(temp, (1, 1))
-    catalog._acquire_thumbnail_gate(orphan.name, 0)
-    assert catalog.prune_thumbnails() == 0
-    assert temp.exists()
-    catalog._release_thumbnail_gate(orphan.name)
-    catalog._scan_incomplete = True
+    catalog._scan_complete = False
     assert catalog.prune_thumbnails() == 0
     assert orphan.exists()
-    catalog._scan_incomplete = False
-    assert catalog.prune_thumbnails() == 2
-    assert not orphan.exists() and not temp.exists()
+    catalog._scan_complete = True
+    assert catalog.prune_thumbnails() == 1
+    assert not orphan.exists()
     catalog.close()
 
 
 def test_image_revision_changes_after_same_timestamp_inode_replacement(
     tmp_path,
 ):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     path = output / "generated.png"
     _image(path, (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     original = catalog.search()[0][0]
     replacement = output / ".replacement.png"
     replacement.write_bytes(path.read_bytes())
@@ -585,34 +568,39 @@ def test_image_revision_changes_after_same_timestamp_inode_replacement(
 
     assert current.size == original.size
     assert current.mtime_ns == original.mtime_ns
-    assert current.inode != original.inode
+    assert current.etag != original.etag
     assert current.revision != original.revision
 
 
 def test_thumbnail_cache_is_never_cataloged_inside_output(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "generated.png", (1000, 500))
-    catalog = ImageCatalog(output, output)
+    catalog = catalog_for(output, output)
     record = catalog.search()[0][0]
 
-    catalog.thumbnail(record.image_id, 128)
+    thumbnail_file(catalog, record.image_id, 128)
     records, _cursor, _total = catalog.search()
 
     assert [item.relative_path for item in records] == ["generated.png"]
 
 
 def test_image_catalog_extracts_generation_data_and_deletes_image(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     expected = _image(output / "generated.png")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     record = catalog.search()[0][0]
-    thumbnail = catalog.thumbnail(record.image_id, 128)
+    thumbnail = thumbnail_file(catalog, record.image_id, 128)
 
     assert catalog.generation_data(record.image_id) == expected
     catalog.delete(record.image_id)
 
-    assert not record.path.exists()
-    assert not thumbnail.exists()
+    # Deleting moves the image into its area's trash; its thumbnails stay
+    # so a restore brings it back as it was.
+    assert not (output / "generated.png").exists()
+    assert thumbnail.exists()
+    [entry] = catalog.trash.entries()
+    assert (entry.image_id, entry.origin, entry.relative_path) == (record.image_id, "batch", "generated.png")
+    assert (catalog.blob_store.root / entry.key).is_file()
     try:
         catalog.get(record.image_id)
     except ImageNotFoundError:
@@ -621,22 +609,17 @@ def test_image_catalog_extracts_generation_data_and_deletes_image(tmp_path):
         raise AssertionError("deleted image remained in the catalog")
 
 
-def test_http_api_resolves_a_job_result_path_to_an_image(tmp_path):
-    source_output = tmp_path / "source-output"
-    job_output = tmp_path / "job-output"
-    result = job_output / "client-a" / "result.png"
+def test_http_api_resolves_a_job_result_key_to_an_image(tmp_path):
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    result = workspace / "create" / "client-a" / "result.png"
     _image(result)
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(
-        source_output,
-        tmp_path / "state",
-        job_output,
-    )
+    catalog = catalog_for(workspace / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
-        query = urlencode({"path": str(result)})
+        query = urlencode({"path": key_of(catalog, result)})
         code, content_type, body = _request(
             base,
             f"/v1/images/resolve?{query}",
@@ -644,12 +627,12 @@ def test_http_api_resolves_a_job_result_path_to_an_image(tmp_path):
         missing_code, _missing_type, missing_body = _request(
             base,
             "/v1/images/resolve?"
-            + urlencode({"path": str(tmp_path / "missing.png")}),
+            + urlencode({"path": "workspaces/owner/create/missing.png"}),
         )
 
     assert (code, content_type) == (HTTPStatus.OK, "application/json")
     image = json.loads(body)["image"]
-    assert image["origin"] == "job"
+    assert image["origin"] == "create"
     assert image["path"] == "client-a/result.png"
     assert missing_code == HTTPStatus.NOT_FOUND
     assert json.loads(missing_body)["error"]["code"] == "image_not_found"
@@ -659,7 +642,7 @@ def test_http_api_cleans_up_when_its_server_thread_cannot_start(
     tmp_path,
     monkeypatch,
 ):
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     runtime = RuntimeStatus("source")
     reserved = socket.socket()
     reserved.bind(("127.0.0.1", 0))
@@ -694,10 +677,10 @@ def test_http_api_cleans_up_when_its_server_thread_cannot_start(
 
 def test_http_api_rejects_a_truncated_put_body(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     body = json.dumps({"recipe_id": "default"}).encode()
 
@@ -747,10 +730,10 @@ def test_http_api_guards_managed_reference_submission_through_queue_commit(
 ):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
 
     with SubmittedJobQueue(state) as jobs:
@@ -813,9 +796,9 @@ def test_http_api_guards_managed_reference_submission_through_queue_commit(
 
 
 def test_cached_image_get_avoids_a_full_catalog_rescan(tmp_path, monkeypatch):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "generated.png")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     record = catalog.search()[0][0]
     monkeypatch.setattr(
         catalog,
@@ -828,25 +811,26 @@ def test_cached_image_get_avoids_a_full_catalog_rescan(tmp_path, monkeypatch):
 
 def test_thumbnail_encoding_runs_outside_the_catalog_lock(tmp_path):
     """Concurrent thumbnails must not serialise behind the catalog lock."""
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     for index in range(4):
         _image(output / f"image-{index}.png", (900, 900))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
+    catalog.warm_thumbnails = lambda *_args, **_kwargs: None
     records = catalog.search()[0]
     barrier = threading.Barrier(len(records), timeout=10)
     original = catalog._encode_thumbnail
 
-    def encode(source, target, max_side):
+    def encode(source, max_side):
         # Every worker has to be inside the encoder at once, which is only
         # possible while no shared lock is held.
         barrier.wait()
-        original(source, target, max_side)
+        return original(source, max_side)
 
     catalog._encode_thumbnail = encode
     with ThreadPoolExecutor(len(records)) as pool:
         paths = list(
             pool.map(
-                lambda item: catalog.thumbnail(item.image_id, 128),
+                lambda item: thumbnail_file(catalog, item.image_id, 128),
                 records,
             )
         )
@@ -857,21 +841,22 @@ def test_thumbnail_encoding_runs_outside_the_catalog_lock(tmp_path):
 
 
 def test_repeated_thumbnail_requests_encode_once(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "shared.png", (800, 800))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
+    catalog.warm_thumbnails = lambda *_args, **_kwargs: None
     record = catalog.search()[0][0]
     calls: list[int] = []
     original = catalog._encode_thumbnail
 
-    def encode(source, target, max_side):
+    def encode(source, max_side):
         calls.append(max_side)
-        original(source, target, max_side)
+        return original(source, max_side)
 
     catalog._encode_thumbnail = encode
     with ThreadPoolExecutor(6) as pool:
         paths = list(
-            pool.map(lambda _index: catalog.thumbnail(record.image_id, 256), range(6))
+            pool.map(lambda _index: thumbnail_file(catalog, record.image_id, 256), range(6))
         )
 
     assert len(set(paths)) == 1
@@ -881,60 +866,62 @@ def test_repeated_thumbnail_requests_encode_once(tmp_path):
 
 def test_small_thumbnail_downscales_a_cached_larger_tile(tmp_path):
     """Decoding the original dominates the cost, so reuse a bigger tile."""
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "big.png", (2000, 2000))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
+    catalog.warm_thumbnails = lambda *_args, **_kwargs: None
     record = catalog.search()[0][0]
-    catalog.thumbnail(record.image_id, 512)
-    sources: list[Path] = []
+    thumbnail_file(catalog, record.image_id, 512)
+    sources: list[bytes] = []
     original = catalog._encode_thumbnail
 
-    def encode(source, target, max_side):
+    def encode(source, max_side):
         sources.append(source)
-        original(source, target, max_side)
+        return original(source, max_side)
 
     catalog._encode_thumbnail = encode
-    small = catalog.thumbnail(record.image_id, 256)
+    small = thumbnail_file(catalog, record.image_id, 256)
 
-    assert sources == [catalog._thumbnail_path(record, 512)]
+    assert sources == [(catalog.blob_store.root / catalog.thumbnail_key(record, 512)).read_bytes()]
     with Image.open(small) as opened:
         assert max(opened.size) == 256
 
 
 def test_thumbnail_falls_back_to_the_original_without_a_larger_tile(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "only.png", (2000, 2000))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
+    catalog.warm_thumbnails = lambda *_args, **_kwargs: None
     record = catalog.search()[0][0]
     # A cached tile smaller than the request must never be upscaled.
-    catalog.thumbnail(record.image_id, 128)
-    sources: list[Path] = []
+    thumbnail_file(catalog, record.image_id, 128)
+    sources: list[bytes] = []
     original = catalog._encode_thumbnail
 
-    def encode(source, target, max_side):
+    def encode(source, max_side):
         sources.append(source)
-        original(source, target, max_side)
+        return original(source, max_side)
 
     catalog._encode_thumbnail = encode
-    catalog.thumbnail(record.image_id, 512)
+    thumbnail_file(catalog, record.image_id, 512)
 
-    assert sources == [record.path]
+    assert sources == [catalog.read_image_bytes(record)]
 
 
 def test_publishing_an_output_warms_its_gallery_tiles(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "seed.png", (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     catalog.search()
     published = output / "fresh.png"
     _image(published, (1200, 1200))
 
-    assert catalog.register_output_paths([str(published)]) is True
+    assert catalog.register_outputs([key_of(catalog, published)]) is True
     catalog.wait_for_thumbnail_warm(timeout=30)
 
-    record = catalog.get(catalog._image_id("fresh.png"))
+    record = catalog.get(layout.image_id("workspaces/owner/", "batch/fresh.png"))
     for side in image_catalog.WARM_THUMBNAIL_SIDES:
-        assert catalog._thumbnail_path(record, side).is_file()
+        assert catalog.blob_store.head(catalog.thumbnail_key(record, side)) is not None
     catalog.close()
 
 
@@ -942,22 +929,18 @@ def test_comparison_outputs_are_not_preheated_as_gallery_tiles(
     tmp_path,
     monkeypatch,
 ):
-    output = tmp_path / "output"
-    ordinary = output / "ordinary.png"
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    ordinary = workspace / "create" / "ordinary.png"
     comparison = (
-        output
-        / "comparisons"
+        workspace
+        / "compare"
         / ("a" * 32)
         / "case"
         / "comparison.webp"
     )
     _image(ordinary, (1200, 1200))
     _image(comparison, (1200, 1200))
-    catalog = ImageCatalog(
-        tmp_path / "source-output",
-        tmp_path / "state",
-        output,
-    )
+    catalog = catalog_for(workspace / "batch", tmp_path / "state")
     queued: list[tuple[str, ...]] = []
     monkeypatch.setattr(
         catalog,
@@ -966,28 +949,30 @@ def test_comparison_outputs_are_not_preheated_as_gallery_tiles(
     )
 
     assert catalog.warm_missing_thumbnails() == 1
-    ordinary_record = catalog.resolve_output_path(str(ordinary))
-    comparison_record = catalog.resolve_output_path(str(comparison))
-    assert queued == [(ordinary_record.image_id,)]
+    ordinary_record = catalog.resolve_key(key_of(catalog, ordinary))
+    comparison_record = catalog.resolve_key(key_of(catalog, comparison))
+    assert queued[-1] == (ordinary_record.image_id,)
+    assert not any(comparison_record.image_id in batch for batch in queued)
 
     published = (
-        output
-        / "comparisons"
+        workspace
+        / "compare"
         / ("b" * 32)
         / "case"
         / "published.webp"
     )
     _image(published, (1200, 1200))
-    assert catalog.register_output_paths([str(published)]) is True
-    assert queued == [(ordinary_record.image_id,)]
+    queued.clear()
+    assert catalog.register_outputs([key_of(catalog, published)]) is True
+    assert queued == []
     assert catalog.get(comparison_record.image_id) == comparison_record
     catalog.close()
 
 
 def test_thumbnail_warm_survives_an_image_removed_before_it_runs(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "seed.png", (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     catalog.search()
 
     catalog.warm_thumbnails(["0" * 32])
@@ -999,26 +984,26 @@ def test_thumbnail_warm_survives_an_image_removed_before_it_runs(tmp_path):
 
 def test_backfill_warms_tiles_for_images_already_in_the_catalog(tmp_path):
     """Warming on publish only covers new images; existing ones need this."""
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     for index in range(3):
         _image(output / f"old-{index}.png", (1200, 1200))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     assert catalog.warm_missing_thumbnails() == 3
     catalog.wait_for_thumbnail_warm(timeout=60)
 
     for record in catalog.search()[0]:
         for side in image_catalog.WARM_THUMBNAIL_SIDES:
-            assert catalog._thumbnail_path(record, side).is_file()
+            assert catalog.blob_store.head(catalog.thumbnail_key(record, side)) is not None
     # A second pass has nothing left to do.
     assert catalog.warm_missing_thumbnails() == 0
     catalog.close()
 
 
 def test_closing_the_catalog_drops_queued_warm_work(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "seed.png", (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     catalog._warm_queue.append("deadbeef")
     catalog._warming.add("deadbeef")
 
@@ -1039,9 +1024,9 @@ def test_listen_backlog_is_raised_above_the_socketserver_default(tmp_path):
 
 
 def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "first.png", (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     assert len(catalog.search()[0]) == 1
 
@@ -1053,58 +1038,50 @@ def test_listing_reuses_a_recent_scan_until_invalidated(tmp_path):
     assert len(catalog.search()[0]) == 2
 
 
-def test_completed_outputs_skip_the_immediate_full_catalog_walk(
+def test_registered_outputs_appear_without_a_new_listing(
     tmp_path,
     monkeypatch,
 ):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "first.png", (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     assert len(catalog.search()[0]) == 1
-    # Make the last full walk old enough that only direct registration can
-    # keep the event-driven first-page request on the fast path.
-    catalog._reconciled_at = 1.0
     second = output / "second.png"
     _image(second, (400, 400))
-
-    assert catalog.register_output_paths([str(second)]) is True
     monkeypatch.setattr(
-        catalog,
-        "_record",
+        catalog.blob_store,
+        "list",
         lambda *_args: (_ for _ in ()).throw(
-            AssertionError("unexpected full catalog walk")
+            AssertionError("unexpected full listing")
         ),
     )
 
+    # The last listing is still recent, so only registration can show it.
+    assert catalog.register_outputs([key_of(catalog, second)]) is True
     records, _cursor, _total = catalog.search()
     assert {record.relative_path for record in records} == {
         "first.png",
         "second.png",
     }
 
-    catalog._direct_update_at = 1.0
-    with pytest.raises(AssertionError, match="unexpected full catalog walk"):
-        catalog.search()
-
 
 def test_completed_status_registers_outputs_before_publishing(tmp_path, monkeypatch):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "first.png", (400, 400))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     assert len(catalog.search()[0]) == 1
-    catalog._reconciled_at = 1.0
     second = output / "second.png"
     _image(second, (400, 400))
     runtime = RuntimeStatus("source")
 
-    with HttpApiServer("127.0.0.1", 0, catalog, runtime):
-        runtime.complete([str(second)])
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime, backfill_thumbnails=False):
+        runtime.complete([key_of(catalog, second)])
 
     monkeypatch.setattr(
-        catalog,
-        "_record",
+        catalog.blob_store,
+        "list",
         lambda *_args: (_ for _ in ()).throw(
-            AssertionError("unexpected full catalog walk")
+            AssertionError("unexpected full listing")
         ),
     )
     records, _cursor, _total = catalog.search()
@@ -1116,8 +1093,8 @@ def test_completed_status_registers_outputs_before_publishing(tmp_path, monkeypa
 
 
 def test_http_api_searches_images_across_unloaded_pages(tmp_path):
-    source_output = tmp_path / "source-output"
-    job_output = tmp_path / "job-output"
+    source_output = tmp_path / "media" / "workspaces" / "owner" / "batch"
+    job_output = tmp_path / "media" / "workspaces" / "owner" / "create"
     manifest = {
         "schema": metadata.SCHEMA,
         "schema_version": metadata.SCHEMA_VERSION,
@@ -1132,11 +1109,7 @@ def test_http_api_searches_images_across_unloaded_pages(tmp_path):
     _image(job_output / "client" / "result.png", manifest_data=manifest)
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(
-        source_output,
-        tmp_path / "state",
-        job_output,
-    )
+    catalog = catalog_for(source_output, tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -1145,7 +1118,7 @@ def test_http_api_searches_images_across_unloaded_pages(tmp_path):
             {
                 "limit": 1,
                 "q": "SILVER aurora",
-                "origin": "job",
+                "origin": "create",
             }
         )
         code, content_type, body = _request(base, f"/v1/images?{query}")
@@ -1159,14 +1132,14 @@ def test_http_api_searches_images_across_unloaded_pages(tmp_path):
     assert payload["total"] == 1
     assert payload["next_cursor"] is None
     assert payload["images"][0]["path"] == "client/result.png"
-    assert payload["images"][0]["origin"] == "job"
+    assert payload["images"][0]["origin"] == "create"
     assert invalid_code == HTTPStatus.BAD_REQUEST
     assert json.loads(invalid_body)["error"]["code"] == "invalid_request"
 
 
 def test_readiness_failure_is_exposed_until_prerequisites_recover(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with HttpApiServer("127.0.0.1", 0, catalog, runtime, backfill_thumbnails=False) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
@@ -1188,10 +1161,10 @@ def test_readiness_failure_is_exposed_until_prerequisites_recover(tmp_path):
 
 
 def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     expected = _image(output / "generated.png", (1600, 800))
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -1290,11 +1263,11 @@ def test_http_api_exposes_status_images_metadata_and_deletion(tmp_path):
 
 def test_http_api_reuses_one_connection_and_revalidates_thumbnails(tmp_path):
     """A gallery pulls dozens of tiles, so keep-alive and 304s both matter."""
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "generated.png", (1200, 600))
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -1365,7 +1338,7 @@ def test_http_api_disables_nagle_for_reused_connections(
     monkeypatch.setattr(socket.socket, "setsockopt", track_option)
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -1379,12 +1352,12 @@ def test_http_api_disables_nagle_for_reused_connections(
 
 
 def test_http_api_rejects_stale_versioned_image_urls(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     path = output / "generated.png"
     _image(path, (640, 320))
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -1416,12 +1389,35 @@ def test_http_api_rejects_stale_versioned_image_urls(tmp_path):
     assert current_code == HTTPStatus.OK
 
 
+def test_reading_an_image_removed_by_hand_drops_it_from_the_gallery(tmp_path):
+    """docs/architecture/storage.md: until the next event or listing, a read
+    of a file deleted by hand returns 404 image_not_found and drops the entry."""
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
+    path = output / "gone.png"
+    _image(path, (64, 64))
+    runtime = RuntimeStatus("source")
+    catalog = catalog_for(output, tmp_path / "state")
+    record = catalog.search()[0][0]
+    assert catalog.wait_for_thumbnail_warm()
+    path.unlink()
+
+    with HttpApiServer("127.0.0.1", 0, catalog, runtime, backfill_thumbnails=False) as server:
+        host, port = server.address
+        code, _content_type, body = _request(f"http://{host}:{port}", f"/v1/images/{record.image_id}")
+        # The last listing is still recent, so only the failed read can drop it.
+        total = catalog.search()[2]
+
+    assert code == HTTPStatus.NOT_FOUND
+    assert json.loads(body)["error"]["code"] == "image_not_found"
+    assert total == 0
+
+
 def test_http_api_closes_the_connection_after_a_rejected_body(tmp_path):
     """An unread request body would otherwise be parsed as the next request."""
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     jobs = SubmittedJobQueue(tmp_path / "state" / "jobs.sqlite3")
 
     with HttpApiServer(
@@ -1452,7 +1448,7 @@ def test_http_api_closes_the_connection_after_a_rejected_body(tmp_path):
 
 def test_http_api_serves_bundled_ui_with_restricted_assets(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     assert (UI_ROOT / "index.html").is_file()
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
@@ -1506,7 +1502,7 @@ def test_http_api_ignores_client_disconnect_while_streaming(
 
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     original_run_sync = api_runtime.anyio.to_thread.run_sync
     failed_once = False
 
@@ -1548,7 +1544,7 @@ def test_http_api_ignores_client_disconnect_on_json_routes(
 ):
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     original_snapshot = runtime.snapshot
     entered = threading.Event()
     release = threading.Event()
@@ -1584,14 +1580,14 @@ def test_http_api_ignores_client_disconnect_on_json_routes(
 
 
 def test_http_api_distinguishes_missing_and_invalid_generation_data(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "plain.png", manifest=False)
     invalid = output / "invalid.png"
     info = PngInfo()
     info.add_text(metadata.PNG_KEY, "{}")
     Image.new("RGB", (32, 32)).save(invalid, pnginfo=info)
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         runtime.ready()
@@ -1658,8 +1654,8 @@ def test_composer_blend_presets_filter_to_installed_models():
 
 def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
-    config = WorkflowConfig(output_dir=str(tmp_path / "output"), job_output_dir=str(tmp_path / "jobs"),
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
+    config = WorkflowConfig(output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
                             loras=[], run_seedvr2=False, run_blend=False)
     with SubmittedJobQueue(tmp_path / "state") as jobs, HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server:
         base = f"http://{server.address[0]}:{server.address[1]}"
@@ -1688,10 +1684,11 @@ def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
 
 def test_http_api_submits_and_reports_jobs(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
+    workspace = tmp_path / "media" / "workspaces" / "owner"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(workspace / "batch" / "prompts"),
+        job_output_dir=str(workspace),
         seed=100,
         width=1024,
         height=1024,
@@ -1741,7 +1738,7 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert submitted["state"] == "queued"
         assert submitted["request"]["prompt"] == "portrait prompt"
         assert submitted["request"]["params"]["seed"] == 123
-        assert submitted["request"]["output"]["subdir"] == "client-a"
+        assert submitted["request"]["output"]["subdir"] == "create/client-a"
         assert submitted["effective"]["params"]["width"] == 1536
 
         code, _content_type, body = _request(
@@ -1763,8 +1760,9 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert claimed is not None
         assert claimed.job_id == submitted["id"]
         render_cfg = claimed.render_config(config)
-        assert render_cfg.output_dir == str(tmp_path / "job-output")
-        assert render_cfg.subdir == "client-a"
+        # A client's subdir is a folder of the workspace's create/ directory.
+        assert render_cfg.output_dir == str(workspace)
+        assert render_cfg.subdir == "create/client-a"
         code, _content_type, body = _request(
             base,
             submitted["url"],
@@ -1772,7 +1770,7 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert code == HTTPStatus.OK
         assert json.loads(body)["job"]["state"] == "running"
 
-        jobs.complete(claimed.job_id, ["/data/output/portrait.png"])
+        jobs.complete(claimed.job_id, ["workspaces/owner/create/client-a/portrait.png"])
         code, _content_type, body = _request(
             base,
             submitted["url"],
@@ -1781,7 +1779,7 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
         assert code == HTTPStatus.OK
         assert completed["state"] == "succeeded"
         assert completed["result"]["paths"] == [
-            "/data/output/portrait.png"
+            "workspaces/owner/create/client-a/portrait.png"
         ]
 
         code, _content_type, body = _request(
@@ -1795,14 +1793,14 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
 def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    output = tmp_path / "output"
-    job_output = tmp_path / "job-output"
+    job_output = tmp_path / "media" / "workspaces" / "owner"
+    output = job_output / "batch" / "prompts"
     model_root = tmp_path / "models"
     models = model_root / "diffusion_models" / "krea2"
     models.mkdir(parents=True)
     for name in ("base.safetensors", "target.safetensors"):
         write_krea2_checkpoint(models / name)
-    catalog = ImageCatalog(output, state, job_output)
+    catalog = catalog_for(output, state)
     config = WorkflowConfig(
         output_dir=str(output),
         job_output_dir=str(job_output),
@@ -1936,7 +1934,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         claimed = jobs.claim_next()
         assert claimed is not None
         assert claimed.job_id == submitted.job_id
-        jobs.complete(submitted.job_id, [str(result)])
+        jobs.complete(submitted.job_id, [key_of(catalog, result)])
 
         code, _content_type, body = _request(
             base,
@@ -2123,6 +2121,8 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         )
 
         result.unlink()
+        # A file removed by hand leaves the index at the next listing.
+        catalog.reconcile()
         code, _content_type, body = _request(
             base,
             f"/v1/comparisons/{run['id']}",
@@ -2132,7 +2132,10 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert missing["cases"][0]["variants"][0]["state"] == "missing"
         assert missing["progress"]["failed"] == 1
         assert len(jobs.cancel_queued_jobs()) == 7
-        run_directory = job_output / "comparisons" / run["id"]
+        run_directory = job_output / "compare" / run["id"]
+        # Another of the run's outputs is still in the store.
+        Image.new("RGB", (64, 64), "navy").save(result.parent / "other.webp", format="WEBP")
+        other_record = catalog.resolve_key(key_of(catalog, result.parent / "other.webp"))
         assert run_directory.is_dir()
         code, _content_type, body = _request(
             base,
@@ -2142,6 +2145,9 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
         assert code == HTTPStatus.NO_CONTENT
         assert body == b""
         assert not run_directory.exists()
+        assert list(catalog.blob_store.list(f"workspaces/owner/compare/{run['id']}/")) == []
+        with pytest.raises(ImageNotFoundError):
+            catalog.get(other_record.image_id)
         code, _content_type, body = _request(
             base,
             f"/v1/comparisons/{run['id']}",
@@ -2231,9 +2237,9 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
 def test_http_api_retention_removes_terminal_comparison_outputs(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    output = tmp_path / "output"
-    job_output = tmp_path / "job-output"
-    catalog = ImageCatalog(output, state)
+    job_output = tmp_path / "media" / "workspaces" / "owner"
+    output = job_output / "batch" / "prompts"
+    catalog = catalog_for(output, state)
     config = WorkflowConfig(
         output_dir=str(output),
         job_output_dir=str(job_output),
@@ -2259,7 +2265,7 @@ def test_http_api_retention_removes_terminal_comparison_outputs(tmp_path):
                     "cases": [],
                 }
             )
-        oldest_directory = job_output / "comparisons" / f"{0:032x}"
+        oldest_directory = job_output / "compare" / f"{0:032x}"
         oldest_directory.mkdir(parents=True)
         (oldest_directory / "result.webp").write_bytes(b"result")
 
@@ -2282,9 +2288,9 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
 ):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    output = tmp_path / "output"
-    job_output = tmp_path / "job-output"
-    catalog = ImageCatalog(output, state)
+    job_output = tmp_path / "media" / "workspaces" / "owner"
+    output = job_output / "batch" / "prompts"
+    catalog = catalog_for(output, state)
     config = WorkflowConfig(
         output_dir=str(output),
         job_output_dir=str(job_output),
@@ -2308,7 +2314,7 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
                 {
                     "prompt": "active comparison",
                     "output": {
-                        "subdir": f"comparisons/{run_id}/case/result",
+                        "subdir": f"compare/{run_id}/case/result",
                     },
                 }
             ],
@@ -2326,7 +2332,7 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
                 ],
             }
         )
-        run_directory = job_output / "comparisons" / run_id
+        run_directory = job_output / "compare" / run_id
         run_directory.mkdir(parents=True)
         (run_directory / "partial.webp").write_bytes(b"partial")
         monkeypatch.setattr(
@@ -2344,11 +2350,11 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
 def test_http_api_prepares_and_queues_identity_references(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     model_root = tmp_path / "models"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(model_root),
         width=1_408,
         height=1_408,
@@ -2465,11 +2471,11 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
 def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     model_root = tmp_path / "models"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(model_root),
         width=1_024,
         height=1_024,
@@ -2627,10 +2633,10 @@ def test_http_api_uploads_and_queues_ordered_style_references(
 ):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     monkeypatch.setattr(
         job_requests,
@@ -2698,16 +2704,17 @@ def test_http_api_uploads_and_queues_ordered_style_references(
 
         claimed = jobs.claim_next()
         assert claimed is not None
-        jobs.complete(claimed.job_id, ["style-reference.png"])
+        jobs.complete(claimed.job_id, ["workspaces/owner/create/style-reference.png"])
         assert jobs.active_reference_ids() == set()
 
 
 def test_http_api_publishes_the_generation_defaults(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
+    workspace = tmp_path / "media" / "workspaces" / "owner"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(workspace / "batch" / "prompts"),
+        job_output_dir=str(workspace),
         seed=100,
         width=1024,
         height=1024,
@@ -2755,7 +2762,8 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
         assert payload["output"] == {
             "subdir": "",
             "format": "jpg",
-            "root": str((tmp_path / "job-output").resolve()),
+            # The workspace area jobs write below, as a store key prefix.
+            "root": "workspaces/owner/",
         }
         # Every backend toggle at its configured value.
         from imago.backends.base import BACKEND_TOGGLES
@@ -2792,11 +2800,11 @@ def test_defaults_discovery_does_not_block_submissions(tmp_path, monkeypatch):
 
     monkeypatch.setattr(composer_options, "build_composer_options", options)
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"), job_output_dir=str(tmp_path / "jobs"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(tmp_path / "models"), loras=[],
     )
     with SubmittedJobQueue(tmp_path / "state") as jobs, HttpApiServer(
-        "127.0.0.1", 0, ImageCatalog(config.output_dir, tmp_path / "state"),
+        "127.0.0.1", 0, catalog_for(config.output_dir, tmp_path / "state"),
         RuntimeStatus("source"), jobs, config, backfill_thumbnails=False,
     ) as server:
         host, port = server.address
@@ -2833,7 +2841,7 @@ def test_composer_cache_invalidates_for_model_sidecars(tmp_path, monkeypatch):
 
     monkeypatch.setattr(composer_options, "build_composer_options", options)
     config = WorkflowConfig(model_root=str(root), loras=[])
-    api = HttpApiServer("127.0.0.1", 0, ImageCatalog(tmp_path / "output", tmp_path / "state"),
+    api = HttpApiServer("127.0.0.1", 0, catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state"),
                         RuntimeStatus("source"), job_config=config, backfill_thumbnails=False)
     assert api.defaults_service.composer_options(config) == {"call": 1}
     assert api.defaults_service.composer_options(config) == {"call": 1}
@@ -2877,11 +2885,11 @@ def _recipe_payload(name: str = "Portrait") -> dict:
 
 def test_http_api_crud_for_generation_recipes(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     store = RecipeStore(tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     with HttpApiServer(
         "127.0.0.1",
@@ -3022,10 +3030,10 @@ def test_recipe_resolution_does_not_inherit_the_previous_recipe(tmp_path):
 
 def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     with HttpApiServer(
         "127.0.0.1", 0, catalog, runtime, job_config=config
@@ -3324,7 +3332,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
     tmp_path,
 ):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config_file = tmp_path / "imago.toml"
     parser = build_config_parser()
     config_file.write_text(render_config_template(parser))
@@ -3332,8 +3340,8 @@ def test_http_api_persists_default_selection_without_mutating_original(
         model_root=write_model_root(
             tmp_path / "models", ["grain.safetensors", "detail.safetensors"],
         ),
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         prompt="Independent service prompt",
         steps=8,
         width=2048,
@@ -3430,8 +3438,9 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert effective["final_cleanup_strength"] == 0.55
         assert effective["tonal_balance"] is True
         assert effective["loras"] == payload["params"]["loras"]
+        # The recipe's subdir is a folder of the workspace's create/ directory.
         assert submitted_job["request"]["output"] == {
-            "subdir": "portraits",
+            "subdir": "create/portraits",
             "format": "webp",
         }
 
@@ -3451,7 +3460,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         assert updated_defaults["params"]["steps"] == 11
         frozen = jobs.get(submitted_job["id"]).render_config(config)
         assert frozen.steps == 10
-        assert frozen.subdir == "portraits"
+        assert frozen.subdir == "create/portraits"
         assert frozen.extension == "webp"
         assert _original_recipe(server.recipes) == original
 
@@ -3470,8 +3479,8 @@ def test_http_api_persists_default_selection_without_mutating_original(
     }
     assert _original_recipe(reopened) == original
     restarted_config = WorkflowConfig(
-        output_dir=str(tmp_path / "restarted-output"),
-        job_output_dir=str(tmp_path / "restarted-jobs"),
+        output_dir=str(tmp_path / "restarted" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "restarted" / "workspaces" / "owner"),
         prompt="Restarted independent prompt",
         steps=6,
         width=512,
@@ -3480,11 +3489,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
     with HttpApiServer(
         "127.0.0.1",
         0,
-        ImageCatalog(
-            restarted_config.output_dir,
-            tmp_path / "restarted-catalog",
-            restarted_config.job_output_dir,
-        ),
+        catalog_for(restarted_config.output_dir, tmp_path / "restarted-catalog"),
         RuntimeStatus("source"),
         job_config=restarted_config,
         recipes=reopened,
@@ -3503,13 +3508,13 @@ def test_http_api_persists_default_selection_without_mutating_original(
 
 def test_http_api_selects_defaults_without_a_writable_config(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
         model_root=write_model_root(
             tmp_path / "models", ["grain.safetensors", "detail.safetensors"],
         ),
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         prompt="Independent service prompt",
     )
     payload = _recipe_payload()
@@ -3553,8 +3558,8 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
 ):
     state = tmp_path / "state"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     payload = _recipe_payload()
     payload["output"] = {"subdir": "incomplete"}
@@ -3562,7 +3567,7 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
     with HttpApiServer(
         "127.0.0.1",
         0,
-        ImageCatalog(config.output_dir, state, config.job_output_dir),
+        catalog_for(config.output_dir, state),
         RuntimeStatus("source"),
         job_config=config,
     ) as server:
@@ -3588,7 +3593,7 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
 
 def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     model_root = tmp_path / "models"
     (model_root / "diffusion_models" / "krea2").mkdir(parents=True)
     (model_root / "loras").mkdir(parents=True)
@@ -3640,8 +3645,8 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     hidden.mkdir()
     (hidden / "vendor-hidden__v1.0.0.safetensors").write_bytes(b"")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(model_root),
     )
     identity_lora = model_root / "loras" / bundled_asset("identity")
@@ -3900,11 +3905,11 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
 @pytest.mark.parametrize("strength", [-10, -0.65, 0.65, 10])
 def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
         model_root=write_model_root(tmp_path / "models", ["grain.safetensors"]),
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
 
     with (
@@ -3980,7 +3985,7 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
 
 def test_http_api_hides_defaults_without_a_job_config(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -3994,7 +3999,7 @@ def test_http_api_hides_defaults_without_a_job_config(tmp_path):
 
 def test_http_api_validates_job_list_query(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(
@@ -4025,7 +4030,7 @@ def test_http_api_validates_job_list_query(tmp_path):
 def test_http_api_logs_successful_ui_polling_at_debug(tmp_path, caplog):
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     caplog.set_level("DEBUG", logger="imago.http_api")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -4056,7 +4061,7 @@ def test_http_api_logs_successful_ui_polling_at_debug(tmp_path, caplog):
 
 def test_http_api_pauses_job_submissions_during_deployment(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     marker = tmp_path / "deploying"
     marker.write_text(str(os.getpid()))
     with (
@@ -4088,7 +4093,7 @@ def test_http_api_pauses_job_submissions_during_deployment(tmp_path):
 
 def test_http_api_ignores_stale_deployment_marker(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     marker = tmp_path / "deploying"
     marker.write_text("drain 999999999")
     with (
@@ -4131,7 +4136,7 @@ def test_http_api_blocks_all_mutations_during_deployment(
     data,
 ):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     marker = tmp_path / "deploying"
     marker.write_text(f"starting {os.getpid()}")
     with (
@@ -4165,7 +4170,7 @@ def test_http_api_blocks_all_mutations_during_deployment(
 
 def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(
@@ -4252,7 +4257,7 @@ def test_http_api_validates_job_submissions_and_accepts_concurrency(tmp_path):
 
 def test_http_api_describes_raw_image_uploads(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     received = []
 
     def describe(data: bytes, content_type: str) -> ImageDescription:
@@ -4295,7 +4300,7 @@ def test_http_api_describes_raw_image_uploads(tmp_path):
 
 def test_http_api_validates_image_description_requests(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     calls = 0
 
     def reject(_data: bytes, _content_type: str) -> ImageDescription:
@@ -4350,7 +4355,7 @@ def test_http_api_validates_image_description_requests(tmp_path):
 
 def test_http_api_allows_only_one_image_description_at_a_time(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     entered = threading.Event()
     release = threading.Event()
 
@@ -4396,7 +4401,7 @@ def test_http_api_allows_only_one_image_description_at_a_time(tmp_path):
 
 def test_http_api_rejects_mutation_and_non_loopback_binding(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
         code, _content_type, body = _request(
@@ -4419,7 +4424,7 @@ def test_http_api_rejects_mutation_and_non_loopback_binding(tmp_path):
 
 def test_http_api_cancels_a_queued_job(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(
@@ -4475,7 +4480,7 @@ def test_http_api_cancels_a_queued_job(tmp_path):
 
 def test_http_api_clears_the_queued_backlog(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
         HttpApiServer(
@@ -4497,7 +4502,7 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
                 {
                     "prompt": "waiting one",
                     "output": {
-                        "subdir": f"comparisons/{run_id}/case/result",
+                        "subdir": f"compare/{run_id}/case/result",
                     },
                 },
                 "waiting two",
@@ -4544,11 +4549,11 @@ def test_http_api_clears_the_queued_backlog(tmp_path):
 
 
 def test_http_api_deletes_a_selection_in_one_request(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     for name in ("a.png", "b.png", "c.png"):
         _image(output / name)
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     with HttpApiServer(
         "127.0.0.1",
         0,
@@ -4590,11 +4595,11 @@ def test_http_api_deletes_a_selection_in_one_request(tmp_path):
 
 
 def test_http_api_archives_a_selection_as_a_zip(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "nested" / "a.png")
     _image(output / "b.png")
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     with HttpApiServer(
         "127.0.0.1",
         0,
@@ -4620,10 +4625,10 @@ def test_http_api_archives_a_selection_as_a_zip(tmp_path):
 
         with zipfile.ZipFile(BytesIO(archive)) as bundle:
             assert sorted(bundle.namelist()) == [
-                "source/b.png",
-                "source/nested/a.png",
+                "batch/b.png",
+                "batch/nested/a.png",
             ]
-            assert bundle.read("source/b.png")[:8] == b"\x89PNG\r\n\x1a\n"
+            assert bundle.read("batch/b.png")[:8] == b"\x89PNG\r\n\x1a\n"
 
         code, _content_type, body = _request(
             base,
@@ -4637,10 +4642,10 @@ def test_http_api_archives_a_selection_as_a_zip(tmp_path):
 
 
 def test_http_api_refuses_an_archive_over_the_size_ceiling(tmp_path, monkeypatch):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "a.png")
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     monkeypatch.setattr(image_catalog, "MAX_ARCHIVE_BYTES", 1)
     with HttpApiServer(
         "127.0.0.1",
@@ -4665,11 +4670,11 @@ def test_http_api_refuses_an_archive_over_the_size_ceiling(tmp_path, monkeypatch
 
 
 def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     for name in ("a.png", "b.png", "c.png"):
         _image(output / name)
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     with HttpApiServer(
         "127.0.0.1",
         0,
@@ -4750,44 +4755,47 @@ def test_http_api_marks_filters_and_prunes_favorites(tmp_path):
         assert json.loads(body)["favorites"] == 0
 
 
-def test_favorite_store_survives_a_restart_and_keeps_a_corrupt_file(tmp_path):
-    store = favorites_module.FavoriteStore(tmp_path)
-    assert store.add("a" * 32, "one.png") is True
-    assert store.add("a" * 32, "one.png") is False
+def test_favorite_store_survives_a_restart(tmp_path):
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
+    _image(output / "one.png", (64, 64))
+    catalog = catalog_for(output, tmp_path / "state")
+    record = catalog.search()[0][0]
+    store = catalog.favorites
+    assert store.add(record.image_id, record.relative_path) is True
+    assert store.add(record.image_id, record.relative_path) is False
     assert store.count() == 1
+    # A favourite is a zero-byte marker beside the images it marks.
+    marker = catalog.blob_store.root / layout.favorite_key(record.area, record.image_id)
+    assert marker.is_file() and marker.stat().st_size == 0
+    catalog.close()
 
-    reopened = favorites_module.FavoriteStore(tmp_path)
-    assert reopened.ids() == frozenset({"a" * 32})
-    assert reopened.remove("a" * 32) is True
-    assert reopened.remove("a" * 32) is False
-
-    # A store it cannot read fails loudly and is left as it is, never
-    # replaced by the next write.
-    store.path.write_text("{ not json", encoding="utf-8")
-    broken = favorites_module.FavoriteStore(tmp_path)
-    with pytest.raises(OSError, match="invalid favorites store"):
-        broken.add("b" * 32)
-    assert store.path.read_text(encoding="utf-8") == "{ not json"
+    restarted = catalog_for(output, tmp_path / "state")
+    restarted.reconcile()
+    reopened = restarted.favorites
+    assert reopened.ids() == frozenset({record.image_id})
+    assert reopened.as_json()["favorites"][0]["path"] == "one.png"
+    assert reopened.remove(record.image_id) is True
+    assert reopened.remove(record.image_id) is False
+    assert not marker.exists()
 
 
 def test_favorite_store_retries_after_a_transient_read_error(
     tmp_path,
     monkeypatch,
 ):
-    stored = favorites_module.FavoriteStore(tmp_path)
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
+    stored = catalog_for(output, tmp_path / "state").favorites
     assert stored.add("a" * 32, "one.png") is True
-    reopened = favorites_module.FavoriteStore(tmp_path)
-    read_text = Path.read_text
+    catalog = catalog_for(output, tmp_path / "state")
+    reopened = catalog.favorites
+    list_blobs = catalog.blob_store.list
 
-    def fail_once(file, *args, **kwargs):
-        if file == reopened.path:
-            raise OSError("temporary filesystem failure")
-        return read_text(file, *args, **kwargs)
+    def fail(prefix=""):
+        raise OSError("temporary storage failure")
 
-    monkeypatch.setattr(Path, "read_text", fail_once)
-    with pytest.raises(OSError, match="temporary filesystem failure"):
-        reopened.count()
-    monkeypatch.setattr(Path, "read_text", read_text)
+    monkeypatch.setattr(catalog.blob_store, "list", fail)
+    assert reopened.contains("a" * 32) is False
+    monkeypatch.setattr(catalog.blob_store, "list", list_blobs)
 
     assert reopened.contains("a" * 32)
 
@@ -4831,10 +4839,10 @@ def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
     import gzip
 
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -4875,7 +4883,7 @@ def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
 
 
 def test_http_api_answers_404_for_unknown_paths_and_405_for_another_methods_path(tmp_path):
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     with HttpApiServer("127.0.0.1", 0, catalog, RuntimeStatus("source")) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
@@ -4892,7 +4900,7 @@ def test_an_image_pillow_refuses_is_skipped_without_breaking_the_gallery(tmp_pat
     limit is left out of the gallery; every other image keeps working."""
     from PIL import PngImagePlugin
 
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     good = _image(output / "good.png", (32, 32))
     _image(output / "bomb.png", (64, 64))
     huge_text = output / "huge-text.png"
@@ -4903,7 +4911,7 @@ def test_an_image_pillow_refuses_is_skipped_without_breaking_the_gallery(tmp_pat
     # DecompressionBombError, which is not an OSError.
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1024)
     monkeypatch.setattr(PngImagePlugin, "MAX_TEXT_CHUNK", 1024)
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
 
     with caplog.at_level("WARNING", logger="imago.image_catalog"):
         records, _cursor, total = catalog.search()
@@ -4915,43 +4923,43 @@ def test_an_image_pillow_refuses_is_skipped_without_breaking_the_gallery(tmp_pat
     # Each refused file is logged once, not on every walk.
     assert len(skipped) == 2
     assert catalog.generation_data(records[0].image_id)["prompt"] == good["prompt"]
-    assert catalog.thumbnail(records[0].image_id, 256).is_file()
+    assert thumbnail_file(catalog, records[0].image_id, 256).is_file()
     catalog.warm_missing_thumbnails()
     assert catalog.wait_for_thumbnail_warm()
 
 
 def test_thumbnails_snap_to_the_fixed_sides_and_keep_transparency(tmp_path):
-    output = tmp_path / "output"
-    output.mkdir()
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
+    output.mkdir(parents=True)
     Image.new("LA", (600, 300), (0, 0)).save(output / "transparent.png")
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     record = catalog.search()[0][0]
 
-    tile = catalog.thumbnail(record.image_id, 100)
+    tile = thumbnail_file(catalog, record.image_id, 100)
     assert tile.name.endswith("-256.webp")
-    assert catalog.thumbnail(record.image_id, 300).name.endswith("-512.webp")
+    assert thumbnail_file(catalog, record.image_id, 300).name.endswith("-512.webp")
     with Image.open(tile) as opened:
         assert opened.mode == "RGBA"
         assert opened.getpixel((0, 0))[3] == 0
 
 
 def test_search_indexes_every_model_the_manifest_names(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "image.png", (32, 32), manifest_data={
         "schema": metadata.SCHEMA,
         "schema_version": metadata.SCHEMA_VERSION,
         "prompt": {"positive": "plain"},
         "models": {"diffusion": "base.safetensors", "backend_specific_adapter": "unusual-adapter.safetensors"},
     })
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     assert catalog.search(query="unusual-adapter")[2] == 1
 
 
 def test_favourite_count_ignores_images_removed_outside_the_api(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     _image(output / "kept.png", (32, 32))
     _image(output / "removed.png", (32, 32))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     ids = frozenset(record.image_id for record in catalog.search()[0])
     (output / "removed.png").unlink()
     catalog.invalidate()
@@ -4960,15 +4968,15 @@ def test_favourite_count_ignores_images_removed_outside_the_api(tmp_path):
 
 
 def test_publishing_inserts_into_the_cached_order(tmp_path):
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     for name in ("a.png", "b.png", "c.png"):
         _image(output / name, (16, 16))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     catalog.search()
     newest = output / "newest.png"
     _image(newest, (16, 16))
     os.utime(newest, ns=(2**62, 2**62))
-    assert catalog.register_output_paths([str(newest)])
+    assert catalog.register_outputs([key_of(catalog, newest)])
     ordered, _cursor, total = catalog.search()
     assert total == 4 and ordered[0].relative_path == "newest.png"
     assert catalog.search(limit=1)[0][0].relative_path == "newest.png"
@@ -4980,7 +4988,7 @@ def test_http_api_split_catalog_endpoints_and_etag_revalidation(tmp_path):
     model_root = tmp_path / "models"
     write_model_root(model_root)
     config = WorkflowConfig(model_root=str(model_root), loras=[])
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     runtime = RuntimeStatus("service")
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,
@@ -5035,7 +5043,7 @@ def test_http_api_jobs_batch_repeat_items_and_validation(tmp_path):
     model_root = tmp_path / "models"
     write_model_root(model_root)
     config = WorkflowConfig(model_root=str(model_root), loras=[])
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     runtime = RuntimeStatus("service")
     json_headers = {"Content-Type": "application/json"}
     with (
@@ -5127,7 +5135,7 @@ def test_http_api_defaults_cache_invalidates_on_recipe_mutation_and_revalidates(
     model_root = tmp_path / "models"
     write_model_root(model_root)
     config = WorkflowConfig(model_root=str(model_root), loras=[])
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     runtime = RuntimeStatus("service")
     runtime.ready()
     json_headers = {"Content-Type": "application/json"}
@@ -5269,7 +5277,7 @@ def test_http_api_ui_static_cache_tracks_sidecars_and_rejects_symlink_swap(
 
     monkeypatch.setattr(http_api_module, "UI_ROOT", ui_root)
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -5320,10 +5328,10 @@ def test_http_api_file_response_inline_and_streaming_parity_and_orjson_fallback(
     encoded = api_runtime._encode_json({"huge": 1 << 80, "label": "中文"})
     assert json.loads(encoded) == {"huge": 1 << 80, "label": "中文"}
 
-    output = tmp_path / "output"
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch"
     img_path = output / "sample.png"
     _image(img_path, size=(512, 512))
-    catalog = ImageCatalog(output, tmp_path / "state")
+    catalog = catalog_for(output, tmp_path / "state")
     record = catalog.search(limit=1)[0][0]
     runtime = RuntimeStatus("source")
 

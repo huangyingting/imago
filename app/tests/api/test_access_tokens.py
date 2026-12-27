@@ -20,10 +20,11 @@ from imago.access_tokens import (
     AccessTokenStore,
 )
 from imago.cli import _access_tokens
+from imago.db.engine import ControlPlaneDatabase
 from imago.db.schema import CONTROL_PLANE_DB_NAME
 from imago.http_api import HttpApiServer
-from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
+from gallery_layout import catalog_for
 
 
 def _request(
@@ -116,13 +117,14 @@ def test_store_rejects_expired_tokens_and_bad_requests(tmp_path, monkeypatch):
 
 def test_http_api_authenticates_bearer_tokens_and_scopes(tmp_path):
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
-    store = AccessTokenStore(catalog.db)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
+    db = ControlPlaneDatabase(state)
+    store = AccessTokenStore(db)
     _manage, manage_secret = store.create("manage", ["manage"], None)
     _gen, gen_secret = store.create("generate", ["generate"], None)
     _read, read_secret = store.create("read", ["read"], None)
     _admin, admin_secret = store.create("admin", ["admin"], None)
-    with HttpApiServer("127.0.0.1", 0, catalog, RuntimeStatus("source")) as server:
+    with HttpApiServer("127.0.0.1", 0, catalog, RuntimeStatus("source"), db=db) as server:
         host, port = server.address
         base = f"http://{host}:{port}"
 
@@ -191,11 +193,12 @@ def test_http_api_authenticates_bearer_tokens_and_scopes(tmp_path):
         )
         with urlopen(request, timeout=5) as response:
             assert response.status == HTTPStatus.OK
+    db.close()
 
 
 def test_http_api_manages_tokens_only_without_a_token(tmp_path):
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     with HttpApiServer("127.0.0.1", 0, catalog, RuntimeStatus("source")) as server:
         host, port = server.address
         base = f"http://{host}:{port}"

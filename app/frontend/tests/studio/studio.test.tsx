@@ -138,7 +138,7 @@ function galleryImage(id: string, path: string): ImageRecord {
   return {
     id,
     revision: `rev-${id}`,
-    origin: "job",
+    origin: "create",
     path,
     width: 1024,
     height: 1024,
@@ -1046,7 +1046,7 @@ describe("studio shell", () => {
     const image = {
       id: "image-1",
       revision: "rev-image-1",
-      origin: "job" as const,
+      origin: "create" as const,
       path: "result.jpg",
       width: 1024,
       height: 1024,
@@ -1217,7 +1217,7 @@ describe("studio shell", () => {
     });
 
     const galleryCalls = images.mock.calls.filter(
-      (call) => call[3]?.origin !== "job",
+      (call) => call[3]?.origin !== "create",
     );
     expect(galleryCalls).toHaveLength(2);
     harness.unmount();

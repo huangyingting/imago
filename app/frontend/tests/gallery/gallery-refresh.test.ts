@@ -7,7 +7,7 @@ function makeImage(id: string, modifiedAt: string): ImageRecord {
   return {
     id,
     revision: `rev-${id}`,
-    origin: "job",
+    origin: "create",
     path: `/data/out/${id}.png`,
     width: 1024,
     height: 1024,

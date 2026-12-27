@@ -22,7 +22,7 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   return {
     id: "abc123",
     revision: "rev-1",
-    origin: "job",
+    origin: "create",
     path: "/data/out/sample.png",
     width: 1536,
     height: 1024,

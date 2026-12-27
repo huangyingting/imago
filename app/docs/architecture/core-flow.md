@@ -453,7 +453,7 @@ Built-in wildcard generation persists at most one item in a separate idle-job
 SQLite FIFO. The worker claims that lane only after submitted and source/theme
 work are empty. A render already using the GPU finishes safely, then any newly
 arrived foreground work runs before another idle item. Idle images use the
-separate `media-dir/idle` root and never enter submitted-job history.
+separate `media-dir/system/idle` directory and never enter submitted-job history.
 
 ## Shutdown and failure flow
 

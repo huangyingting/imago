@@ -7,6 +7,7 @@ import { IconButton } from "../../../components/ui";
 import { fileName, formatRelativeTime } from "../../../lib/format";
 import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../../../lib/images";
 import type { ImageRecord } from "../../../types/api";
+import { originLabel, originTone } from "../../../lib/imageOrigins";
 
 interface GalleryCardProps {
   image: ImageRecord;
@@ -85,19 +86,9 @@ export const GalleryCard = memo(function GalleryCard({
             draggable={false}
           />
           <span
-            className={`media-pill absolute top-[9px] left-[9px] border-0 tracking-[0.12em] ${
-              image.origin === "job"
-                ? "bg-accent text-accent-contrast"
-                : image.origin === "idle"
-                  ? "bg-ink text-paper"
-                  : "bg-media/72"
-            }`}
+            className={`media-pill absolute top-[9px] left-[9px] border-0 tracking-[0.12em] ${originTone(image.origin)}`}
           >
-            {image.origin === "job"
-              ? t("Studio")
-              : image.origin === "idle"
-                ? t("Idle")
-                : t("Source")}
+            {t(originLabel(image.origin))}
           </span>
           <span className="media-card__overlay gallery-card__meta absolute grid gap-0.5 text-media-ink">
             <strong className="u-truncate text-xs font-semibold tracking-[-0.01em]">{fileName(image.path)}</strong>

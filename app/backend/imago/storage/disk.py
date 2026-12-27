@@ -15,11 +15,14 @@ from typing import BinaryIO
 
 from .base import (
     DEFAULT_PRESIGN_TTL_SECONDS,
+    DEFAULT_WATCH_POLL_SECONDS,
     BlobAlreadyExistsError,
+    BlobChange,
     BlobInfo,
     BlobNotFoundError,
     BlobStream,
     as_binary_stream,
+    hidden_below,
     normalize_byte_range,
     validate_blob_key,
     validate_prefix,
@@ -205,15 +208,35 @@ class DiskBlobStore:
             target.unlink()
         except FileNotFoundError:
             return False
-        # Clean up empty parent directories up to (but never including) root.
-        parent = target.parent
-        while parent != self.root:
+        self._remove_empty_parents(target)
+        return True
+
+    def rename(self, source: str, target: str) -> BlobInfo:
+        source_path = self._target_path(validate_blob_key(source))
+        validated = validate_blob_key(target)
+        target_path = self._target_path(validated)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        # Linking first keeps the move write-once: an existing target fails
+        # with EEXIST instead of being replaced.
+        try:
+            os.link(source_path, target_path)
+        except FileExistsError as exc:
+            raise BlobAlreadyExistsError(f"blob already exists: {validated}") from exc
+        except FileNotFoundError as exc:
+            self._remove_empty_parents(target_path)
+            raise BlobNotFoundError(f"blob not found: {source}") from exc
+        source_path.unlink(missing_ok=True)
+        self._remove_empty_parents(source_path)
+        return _info_from_stat(validated, target_path.stat())
+
+    def _remove_empty_parents(self, path: Path) -> None:
+        parent = path.parent
+        while parent != self.root and parent.is_relative_to(self.root):
             try:
                 parent.rmdir()
             except OSError:
                 break
             parent = parent.parent
-        return True
 
     def list(self, prefix: str = "") -> Iterator[BlobInfo]:
         validated_prefix = validate_prefix(prefix)
@@ -242,6 +265,43 @@ class DiskBlobStore:
                 except OSError:
                     continue
                 yield _info_from_stat(rel, stat)
+
+    def watch(
+        self,
+        prefix: str = "",
+        *,
+        stop: threading.Event,
+        poll_interval: float = DEFAULT_WATCH_POLL_SECONDS,
+    ) -> Iterator[list[BlobChange]]:
+        """Linux inotify events (through ``watchfiles``) under ``prefix``.
+
+        A directory moved or deleted as a whole is reported once, under its
+        own key; a caller treats a deleted key as removing everything below it.
+        """
+        from watchfiles import Change, watch as watch_files
+
+        validated = validate_prefix(prefix)
+        directory = self.root / validated.rstrip("/") if validated else self.root
+        directory.mkdir(parents=True, exist_ok=True)
+        kinds = {Change.added: "added", Change.modified: "modified", Change.deleted: "deleted"}
+        for changes in watch_files(
+            directory,
+            watch_filter=None,
+            stop_event=stop,
+            debounce=500,
+            rust_timeout=int(max(poll_interval, 1.0) * 1000),
+            ignore_permission_denied=True,
+        ):
+            batch = []
+            for change, raw in changes:
+                try:
+                    key = Path(raw).relative_to(self.root).as_posix()
+                except ValueError:
+                    continue
+                if key.startswith(validated) and not hidden_below(key, validated):
+                    batch.append(BlobChange(kinds[change], key))
+            if batch:
+                yield batch
 
     def presign_get(
         self,

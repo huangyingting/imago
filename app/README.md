@@ -935,10 +935,12 @@ outside the configured `sources` patterns are inactive until they return.
 SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
 recent prompt rather than incorrectly skipping unfinished work. Keep
-`state-dir` persistent. `media-dir/source`, `media-dir/jobs`, and
-`media-dir/idle` contain catalogued images; `media-dir/evaluations` holds
-uncatalogued probe evidence. The media directory may be removed while the
-service is idle without losing queue completion state.
+`state-dir` persistent. `media-dir` is the image store: each workspace's
+images live in `media-dir/workspaces/<id>/` (source/theme renders in the owner
+workspace's `batch/prompts/`) and idle images in `media-dir/system/idle/`; an
+`evaluations` directory beside `media-dir` holds uncatalogued probe evidence.
+The media directory may be removed while the service is idle without losing
+queue completion state.
 
 Normal `sources` entries include files and leading-`!` entries exclude them.
 Patterns support Git-style `*`, `**`, `?`, and character classes such as
@@ -1014,7 +1016,7 @@ Each idle prompt is assembled locally, assigned a
 concrete 64-bit image seed, and submitted through the existing durable job
 contract into the dedicated
 `state-dir/.imago-idle-job-queue.sqlite3` FIFO. Its images are written
-directly below `media-dir/idle`, so they do not appear in Studio's submitted
+directly below `media-dir/system/idle`, so they do not appear in Studio's submitted
 job history. An integer `idle-prompt-seed` makes the prompt and image-seed
 sequence repeatable within a service run; `"random"` starts a new sequence
 after each restart.
@@ -1066,8 +1068,9 @@ state, prompts, outputs, caches (`/data/imago/runtime/cache`), logs
 (`/data/imago/runtime/logs`), and the application-local `uv` binary
 (`/data/imago/runtime/bin/uv`) stay outside those replaceable slots. Prompt
 files placed under `/data/imago/prompts` are consumed recursively and images are
-written under `/data/imago/media/source/<hostname>`; submitted jobs use
-`/data/imago/media/jobs` and idle generation uses `/data/imago/media/idle`. The
+written under `/data/imago/media/workspaces/owner/batch/prompts/<hostname>`;
+submitted jobs use `/data/imago/media/workspaces/owner/create` and idle
+generation uses `/data/imago/media/system/idle`. The
 portable `%hostname` subdirectory token is resolved when each source/theme image
 is saved. Pass `--no-start` to
 install or update the service without starting it. The deployment script
@@ -1235,7 +1238,7 @@ import socket
 from imago.metadata import read_generation_manifest
 
 settings = read_generation_manifest(
-    f"/data/imago/media/source/{socket.gethostname()}/image.png"
+    f"/data/imago/media/workspaces/owner/batch/prompts/{socket.gethostname()}/image.png"
 )
 ```
 

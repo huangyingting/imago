@@ -16,9 +16,9 @@ from imago.events import (
     encode,
 )
 from imago.http_api import HttpApiServer
-from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
 from imago.jobs import SubmittedJobQueue
+from gallery_layout import catalog_for
 
 
 def _read_event(reader, timeout_lines: int = 200) -> dict:
@@ -153,7 +153,7 @@ def test_encode_renders_the_event_stream_wire_format():
 
 def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
     runtime = RuntimeStatus("service")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
         with HttpApiServer(
@@ -196,16 +196,18 @@ def test_events_endpoint_streams_runtime_and_job_transitions(tmp_path):
                 "running"
             )
 
-            queue.complete(job.job_id, [str(tmp_path / "output" / "a.png")])
+            output = "workspaces/owner/create/2026-12/a.png"
+            queue.complete(job.job_id, [output])
             finished = json.loads(_read_event(response)["data"])
             assert finished["event"] == "succeeded"
 
-            runtime.complete([str(tmp_path / "output" / "a.png")])
-            types = {
-                _read_event(response)["event"],
-                _read_event(response)["event"],
+            runtime.complete([output])
+            events = {
+                event["event"]: json.loads(event["data"])
+                for event in (_read_event(response), _read_event(response))
             }
-            assert types == {"status", "images"}
+            assert set(events) == {"status", "images"}
+            assert events["images"]["outputs"] == [output]
 
             connection.close()
 
@@ -214,7 +216,7 @@ def test_events_endpoint_requires_resync_after_replay_history_is_lost(
     tmp_path,
 ):
     runtime = RuntimeStatus("service")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         for index in range(130):
@@ -234,7 +236,7 @@ def test_events_endpoint_requires_resync_after_replay_history_is_lost(
 
 def test_events_endpoint_rejects_a_malformed_cursor(tmp_path):
     runtime = RuntimeStatus("service")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address
@@ -250,7 +252,7 @@ def test_events_endpoint_rejects_a_malformed_cursor(tmp_path):
 
 def test_events_endpoint_refuses_more_streams_than_the_ceiling(tmp_path):
     runtime = RuntimeStatus("service")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer(
         "127.0.0.1", 0, catalog, runtime, max_event_streams=1
@@ -279,7 +281,7 @@ def test_events_include_storage_and_job_resource_scope(tmp_path):
     from imago.workflow_config import WorkflowConfig
 
     runtime = RuntimeStatus("service")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(model_root=str(tmp_path / "models"), loras=[])
 
     with SubmittedJobQueue(tmp_path / "state") as queue:
@@ -312,7 +314,7 @@ def test_events_include_storage_and_job_resource_scope(tmp_path):
             edit_id = "c" * 32
 
             comp = queue.submit_many(
-                [{"prompt": "cmp", "output": {"subdir": f"comparisons/{comp_id}"}}],
+                [{"prompt": "cmp", "output": {"subdir": f"compare/{comp_id}"}}],
                 config,
                 allow_reserved_output=True,
             )[0]
@@ -320,18 +322,20 @@ def test_events_include_storage_and_job_resource_scope(tmp_path):
             assert ev_comp["job"]["id"] == comp.job_id
             assert ev_comp["scope"] == {"kind": "comparison", "id": comp_id}
 
-            wf = queue.submit(
-                {"prompt": "wf", "output": {"subdir": f"workflows/{wf_id}"}},
+            wf = queue.submit_many(
+                [{"prompt": "wf", "output": {"subdir": f"workflows/{wf_id}"}}],
                 config,
-            )
+                allow_reserved_output=True,
+            )[0]
             ev_wf = json.loads(_read_event(response)["data"])
             assert ev_wf["job"]["id"] == wf.job_id
             assert ev_wf["scope"] == {"kind": "workflow", "id": wf_id}
 
-            edit = queue.submit(
-                {"prompt": "ed", "output": {"subdir": f"edits/{edit_id}"}},
+            edit = queue.submit_many(
+                [{"prompt": "ed", "output": {"subdir": f"edits/{edit_id}"}}],
                 config,
-            )
+                allow_reserved_output=True,
+            )[0]
             ev_edit = json.loads(_read_event(response)["data"])
             assert ev_edit["job"]["id"] == edit.job_id
             assert ev_edit["scope"] == {"kind": "edit", "id": edit_id}

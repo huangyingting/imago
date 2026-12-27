@@ -92,7 +92,7 @@ export const CreationFeed = memo(function CreationFeed({
       }
       try {
         const response = await api.images(FEED_LIMIT, null, controller.signal, {
-          origin: "job",
+          origin: "create",
           ...(savedOnly ? { favorite: true } : {}),
         });
         if (!mountedRef.current || controller.signal.aborted) return;

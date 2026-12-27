@@ -23,6 +23,7 @@ import {
   PROMPT_TABS,
   type PromptTab,
 } from "./metadata";
+import { originLabel, originTone } from "../../lib/imageOrigins";
 
 export interface LightboxInfoPanelProps {
   image: ImageRecord;
@@ -161,19 +162,9 @@ export function LightboxInfoPanel({
                 </div>
                 <div className="image-information__badges flex [grid-column:3] items-center gap-[5px]">
                   <span
-                    className={`media-pill border-0 tracking-[0.12em] ${
-                      image.origin === "job"
-                        ? "bg-accent text-accent-contrast"
-                        : image.origin === "idle"
-                          ? "bg-ink text-paper"
-                          : "bg-media/72"
-                    }`}
+                    className={`media-pill border-0 tracking-[0.12em] ${originTone(image.origin)}`}
                   >
-                    {image.origin === "job"
-                      ? t("Studio")
-                      : image.origin === "idle"
-                        ? t("Idle")
-                        : t("Source")}
+                    {t(originLabel(image.origin))}
                   </span>
                   <Tooltip
                     label={

@@ -31,8 +31,8 @@ from .api.runtime import (
 from .auth.config import AuthConfig
 from .auth.service import AuthService
 from .comparison_runs import ComparisonStore
+from .db.engine import ControlPlaneDatabase
 from .edit_sessions import EditSessionStore
-from .favorites import FavoriteStore
 from .identity_references import IdentityReferenceStore
 from .image_catalog import ImageCatalog
 from .image_description import ImageDescription
@@ -140,7 +140,6 @@ class HttpApiServer:
         job_config: WorkflowConfig | None = None,
         deployment_marker: str | os.PathLike[str] | None = None,
         max_event_streams: int = MAX_EVENT_STREAMS,
-        favorites: FavoriteStore | None = None,
         image_describer: Callable[[bytes, str], ImageDescription] | None = None,
         backfill_thumbnails: bool = True,
         recipes: RecipeStore | None = None,
@@ -154,8 +153,11 @@ class HttpApiServer:
         region_redrawer: Callable[..., Any] | None = None,
         auth_config: AuthConfig | None = None,
         auth_service: AuthService | None = None,
+        db: ControlPlaneDatabase | None = None,
+        watch_storage: bool = False,
     ):
         self.host = host
+        self.watch_storage = watch_storage
         self.port = port
         self.control_plane = ControlPlane(
             catalog=catalog,
@@ -164,7 +166,6 @@ class HttpApiServer:
             job_config=job_config,
             deployment_marker=deployment_marker,
             max_event_streams=max_event_streams,
-            favorites=favorites,
             image_describer=image_describer,
             backfill_thumbnails=backfill_thumbnails,
             recipes=recipes,
@@ -178,6 +179,7 @@ class HttpApiServer:
             region_redrawer=region_redrawer,
             auth_config=auth_config,
             auth_service=auth_service,
+            db=db,
         )
         self.defaults_service = self.control_plane.defaults_service
         self.run_service = self.control_plane.run_service
@@ -276,6 +278,10 @@ class HttpApiServer:
             if not server.started:
                 raise RuntimeError("HTTP API failed to start")
 
+            if self.watch_storage:
+                # The service follows the store's changes; reads then never
+                # list it (docs/architecture/storage.md).
+                self.catalog.start()
             if self.backfill_thumbnails:
                 threading.Thread(
                     target=self.control_plane._backfill_thumbnails,

@@ -1273,4 +1273,6 @@ export const ZH_CN: Record<MessageKey, string> = {
   "Configured providers": "已配置登录方式",
   "{days} days": "{days} 天",
   "Loading settings": "正在加载设置",
+  "Create": "创作",
+  "Batch": "批量",
 };

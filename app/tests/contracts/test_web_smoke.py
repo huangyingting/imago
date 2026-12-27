@@ -20,6 +20,7 @@ from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
 from imago.jobs import SubmittedJobQueue
 from imago.workflow_config import WorkflowConfig
+from gallery_layout import catalog_for
 
 
 def _chromium() -> str | None:
@@ -40,10 +41,10 @@ CHROMIUM = _chromium()
 @pytest.mark.skipif(CHROMIUM is None, reason="headless Chromium is not installed")
 def test_built_studio_renders_without_script_errors(tmp_path):
     runtime = RuntimeStatus("source")
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "create"),
     )
     with (
         SubmittedJobQueue(tmp_path / "state") as jobs,

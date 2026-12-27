@@ -215,7 +215,7 @@ The latter may be reported only when the contract declares a valid reference
 set.
 
 Comparison renders are WebP files in
-`media-dir/jobs/comparisons/<run-id>/<case-id>/<NN>-<variant>/`. They stay
+`media-dir/workspaces/<id>/compare/<run-id>/<case-id>/<NN>-<variant>/`. They stay
 addressable through comparison details, including thumbnails and generation
 metadata, but do not enter Gallery browsing, search, or Gallery thumbnail
 prewarming. Manual review (`PUT /v1/comparisons/<run-id>/review`) is stored in

@@ -17,6 +17,7 @@ from imago.backends.krea2 import assets as krea2_assets
 from imago import validation, workflow
 from imago.backends.krea2_contract import bundled_asset
 from imago.profiles import CONFIG_SCHEMA
+from imago.storage.disk import DiskBlobStore
 from imago.cli import _configure_logging
 from imago.loaders import LoraCatalogEntry
 from imago.workflow_config import WorkflowConfig
@@ -153,54 +154,51 @@ def test_preflight_creates_and_probes_the_resolved_output_destination(
     cfg.subdir = "renders"
     cfg.filename = "daily/%width/image"
     probed = []
-    original = validation.tempfile.NamedTemporaryFile
+    original_put = DiskBlobStore.put
 
-    def record_probe(*args, **kwargs):
-        probed.append(Path(kwargs["dir"]))
-        return original(*args, **kwargs)
+    def record_probe(store, key, *args, **kwargs):
+        probed.append((store.root, key))
+        return original_put(store, key, *args, **kwargs)
 
-    monkeypatch.setattr(validation.tempfile, "NamedTemporaryFile", record_probe)
+    monkeypatch.setattr(DiskBlobStore, "put", record_probe)
 
     validation.preflight(cfg)
 
     assert (tmp_path / "state").is_dir()
     width, _height = cfg.resolve_size()
-    destination = tmp_path / "output" / "renders" / "daily" / str(width)
-    assert destination.is_dir()
-    assert probed[-1] == destination
+    # The probe is a non-image object at the destination's key prefix in the
+    # output directory's store, deleted again so no catalog lists it.
+    ((root, key),) = probed
+    assert root == tmp_path.resolve()
+    assert key.startswith(f"output/renders/daily/{width}/imago-write-check-")
+    assert key.endswith(".tmp")
+    assert not (root / key).exists()
 
 
-def test_service_preflight_creates_separate_job_output_root(tmp_path):
+def test_service_preflight_leaves_no_probe_in_the_workspace_area(tmp_path):
     cfg = _minimal_model_root(tmp_path / "models")
     cfg.save = True
     cfg.service_mode = True
     cfg.state_dir = str(tmp_path / "state")
-    cfg.output_dir = str(tmp_path / "source-output")
-    cfg.job_output_dir = str(tmp_path / "job-output")
+    workspace = tmp_path / "media" / "workspaces" / "owner"
+    cfg.job_output_dir = str(workspace)
+    cfg.output_dir = str(workspace / "batch" / "prompts")
 
     validation.preflight(cfg)
 
-    assert (tmp_path / "source-output").is_dir()
-    assert (tmp_path / "job-output").is_dir()
+    assert (tmp_path / "state").is_dir()
+    assert not [path for path in (tmp_path / "media").rglob("*") if path.is_file()]
 
 
-@pytest.mark.parametrize(
-    ("source", "jobs"),
-    [
-        ("output", "output"),
-        ("output", "output/jobs"),
-        ("output/source", "output"),
-    ],
-)
-def test_service_rejects_overlapping_output_roots(source, jobs):
-    with pytest.raises(ValueError, match="separate, non-overlapping"):
-        validation.validate_settings(
-            WorkflowConfig(
-                service_mode=True,
-                output_dir=source,
-                job_output_dir=jobs,
-            )
+def test_service_accepts_the_prompt_batch_directory_inside_the_workspace_area():
+    # The node's prompt directory is the owner workspace's batch/prompts batch.
+    validation.validate_settings(
+        WorkflowConfig(
+            service_mode=True,
+            output_dir="media/workspaces/owner/batch/prompts",
+            job_output_dir="media/workspaces/owner",
         )
+    )
 
 
 def test_mcp_service_requires_single_image_batches():

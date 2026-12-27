@@ -230,6 +230,12 @@ def score_images(
     }
 
 
+def rendered_prompts(media_dir: Path) -> Path:
+    """Where imago writes ``--prompt`` renders below media-dir: the owner
+    workspace's prompt batch directory (app/docs/architecture/storage.md)."""
+    return media_dir / "workspaces" / "owner" / "batch" / "prompts"
+
+
 def contact_sheet(
     checkpoints: list[Checkpoint],
     render_root: Path,
@@ -259,7 +265,7 @@ def contact_sheet(
             font=font,
         )
         for row, filename in enumerate(files):
-            path = render_root / f"epoch-{checkpoint.epoch}" / filename
+            path = rendered_prompts(render_root / f"epoch-{checkpoint.epoch}") / filename
             image = ImageOps.fit(
                 Image.open(path).convert("RGB"),
                 (width, height),
@@ -308,7 +314,7 @@ def evaluate(
             link_adapter(checkpoint.adapter, adapter)
             linked.append(adapter)
             media_dir = render_root / f"epoch-{checkpoint.epoch}"
-            output = media_dir / "source"
+            output = rendered_prompts(media_dir)
             state = root / "state" / f"epoch-{checkpoint.epoch}"
             for stale in (media_dir, state):
                 if stale.exists():

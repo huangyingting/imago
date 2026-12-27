@@ -23,10 +23,11 @@ from imago.auth import (
     HTTPS_COOKIE_NAME,
     HTTP_COOKIE_NAME,
 )
+from imago.db.engine import ControlPlaneDatabase
 from imago.http_api import HttpApiServer
-from imago.image_catalog import ImageCatalog
 from imago.mcp_server import McpHttpServer
 from imago.runtime_status import RuntimeStatus
+from gallery_layout import catalog_for
 
 
 def _rsa_jwk_pair(kid: str) -> tuple[Any, dict[str, Any]]:
@@ -260,9 +261,10 @@ def test_auth_config_rejects_plaintext_secret_and_insecure_origin():
 def test_full_oidc_bootstrap_invitations_linking_admin_and_mcp_pat(tmp_path):
     idp = _MockIdpTransport()
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     cfg = _make_auth_config(public_origin="https://imago.example.test")
-    auth_service = AuthService(catalog.db, cfg, http_client=idp.make_httpx_client())
+    db = ControlPlaneDatabase(state)
+    auth_service = AuthService(db, cfg, http_client=idp.make_httpx_client())
 
     with HttpApiServer(
         "127.0.0.1",
@@ -271,6 +273,7 @@ def test_full_oidc_bootstrap_invitations_linking_admin_and_mcp_pat(tmp_path):
         RuntimeStatus("source"),
         auth_config=cfg,
         auth_service=auth_service,
+        db=db,
     ) as server:
         host, port = server.address
 
@@ -597,15 +600,17 @@ def test_full_oidc_bootstrap_invitations_linking_admin_and_mcp_pat(tmp_path):
         assert status == HTTPStatus.NO_CONTENT
         assert "Max-Age=0" in hdrs["set-cookie"]
         assert _raw_http(host, port, "GET", "/v1/images", headers=admin_hdrs)[0] == HTTPStatus.UNAUTHORIZED
+    db.close()
 
 
 def test_signin_rate_limiter_and_http_loopback_cookie_name(tmp_path):
     idp = _MockIdpTransport()
     state = tmp_path / "state"
-    catalog = ImageCatalog(tmp_path / "output", state)
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     cfg = _make_auth_config(public_origin="http://127.0.0.1:8787", rate_limit=2)
     assert cfg.session_cookie_name == HTTP_COOKIE_NAME
-    auth_service = AuthService(catalog.db, cfg, http_client=idp.make_httpx_client())
+    db = ControlPlaneDatabase(state)
+    auth_service = AuthService(db, cfg, http_client=idp.make_httpx_client())
 
     with HttpApiServer(
         "127.0.0.1",
@@ -614,6 +619,7 @@ def test_signin_rate_limiter_and_http_loopback_cookie_name(tmp_path):
         RuntimeStatus("source"),
         auth_config=cfg,
         auth_service=auth_service,
+        db=db,
     ) as server:
         host, port = server.address
         assert _raw_http(host, port, "GET", "/v1/auth/login/google")[0] == HTTPStatus.FOUND
@@ -622,3 +628,4 @@ def test_signin_rate_limiter_and_http_loopback_cookie_name(tmp_path):
         assert status == HTTPStatus.TOO_MANY_REQUESTS
         assert json.loads(body)["error"]["code"] == "rate_limited"
         assert int(hdrs["retry-after"]) >= 1
+    db.close()

@@ -13,17 +13,26 @@ from model_fixtures import write_model_root
 
 from imago import backup, cli, http_api, image_catalog, job_requests, jobs, loaders, recipes, runtime_status, validation, workflow, workflow_config
 from imago.identity_references import IdentityReferenceStore
+from imago.storage import layout
 
 
 def config(tmp_path):
     root = write_model_root(tmp_path / "models")
-    return workflow_config.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "source"), job_output_dir=str(tmp_path / "jobs"))
+    return workflow_config.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"))
+
+
+def draft_base(cfg, name="base.png", color=(0, 0, 0)):
+    """A draft's base image in the job output store, and its key."""
+    key = f"workspaces/owner/create/2026-12/{name}"
+    path = Path(cfg.job_output_dir).parent.parent / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (32, 32), color).save(path)
+    return path, key
 
 
 def test_draft_promotion_reuses_base_without_sampling(monkeypatch, tmp_path):
     cfg = config(tmp_path)
-    path = tmp_path / "base.png"
-    Image.new("RGB", (32, 32), (73, 73, 73)).save(path)
+    _path, key = draft_base(cfg, color=(73, 73, 73))
     monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
     monkeypatch.setattr(workflow, "_cached_pipeline", lambda *_, **__: pytest.fail("diffusion runtime loaded"))
@@ -32,7 +41,7 @@ def test_draft_promotion_reuses_base_without_sampling(monkeypatch, tmp_path):
         seen.append((image, stages))
         return image
     monkeypatch.setattr(workflow, "_run_nondiffusion_enhancements", finish)
-    result = workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=str(path)))
+    result = workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=key))
     assert result.image[0, 0, 0, 0].item() == pytest.approx(73 / 255)
     assert seen[0][1]["base"] is seen[0][0]
     assert "load_base" in result.timings
@@ -50,14 +59,12 @@ def test_draft_jobs_default_to_jpeg_and_promotion_preserves_seed(tmp_path):
             cfg,
         )
         assert explicit_png.config_snapshot["extension"] == "png"
-        path = Path(cfg.job_output_dir) / "base.jpg"
-        path.parent.mkdir(parents=True)
-        Image.new("RGB", (32,32)).save(path)
+        _path, key = draft_base(cfg, "base.jpg")
         queue.claim_next()
-        queue.complete(draft.job_id, [str(path)])
+        queue.complete(draft.job_id, [key])
         promoted = queue.submit({"prompt":"same", "promote":draft.job_id, "params":{"seed":123}}, cfg)
         assert promoted.config_snapshot["promote_job_id"] == draft.job_id
-        assert promoted.config_snapshot["promote_image"] == str(path)
+        assert promoted.config_snapshot["promote_image"] == key
         assert promoted.config_snapshot["seed"] == 123
         assert promoted.config_snapshot["draft"] is False
         with pytest.raises(job_requests.InvalidJobRequest, match="original seed"):
@@ -94,22 +101,34 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
     config_path = tmp_path / "config.toml"
     config_path.write_text("test config")
     (state / "recipes.json").write_text('{"recipes":[]}')
+    media = tmp_path / "media"
     image = Path(cfg.output_dir) / "selected.png"
     image.parent.mkdir(parents=True)
     Image.new("RGB", (32,32)).save(image)
-    image_id = image_catalog.ImageCatalog._image_id("selected.png")
-    (state / "favorites.json").write_text(json.dumps({"favorites":[{"id":image_id,"path":"selected.png","favorited_at":"2026-01-01T00:00:00Z"}]}))
+    other = Path(cfg.output_dir) / "not-selected.png"
+    Image.new("RGB", (32,32), (9, 9, 9)).save(other)
+    key = "workspaces/owner/batch/prompts/selected.png"
+    image_id = layout.image_id("workspaces/owner/", "batch/prompts/selected.png")
+    catalog = image_catalog.ImageCatalog.on_disk(media, state)
+    try:
+        assert catalog.favorites.add(image_id, area="workspaces/owner/")
+    finally:
+        catalog.close()
     with jobs.SubmittedJobQueue(state) as queue:
         job = queue.submit("queued")
         destination = tmp_path / "backup"
-        manifest = backup.create_backup(config_path, state, {"source":cfg.output_dir}, destination)
-        assert manifest["images"][0]["id"] == image_id
+        manifest = backup.create_backup(config_path, state, media, destination)
+        assert manifest["images"] == [{"id": image_id, "key": key}]
+        assert manifest["missing_favorites"] == []
+    assert not (destination / "images" / "workspaces" / "owner" / "batch" / "prompts" / "not-selected.png").exists()
     restored = tmp_path / "restored"
     restored_state = restored / "state"
-    restored_image = restored / "source"
-    backup.restore_backup(destination, restored / "config.toml", restored_state, {"source":restored_image})
+    restored_media = restored / "media"
+    backup.restore_backup(destination, restored / "config.toml", restored_state, restored_media)
     assert (restored / "config.toml").read_text() == "test config"
-    assert (restored_image / "selected.png").read_bytes() == image.read_bytes()
+    assert (restored_media / key).read_bytes() == image.read_bytes()
+    # The restored image is a favourite again.
+    assert (restored_media / "workspaces" / "owner" / ".favorites" / image_id).is_file()
     with jobs.SubmittedJobQueue(restored_state) as queue:
         assert queue.get(job.job_id).prompt == "queued"
     config_path.unlink()
@@ -132,7 +151,7 @@ def test_backup_is_private_and_includes_managed_references(tmp_path):
     destination.mkdir(mode=0o755)
     previous = os.umask(0o022)
     try:
-        manifest = backup.create_backup(config, state, {}, destination)
+        manifest = backup.create_backup(config, state, tmp_path / "media", destination)
     finally:
         os.umask(previous)
     assert manifest["references"] == [reference.reference_id]
@@ -144,7 +163,7 @@ def test_backup_is_private_and_includes_managed_references(tmp_path):
     assert stat.S_IMODE((destination / "manifest.json").stat().st_mode) == 0o600
     assert stat.S_IMODE((destination / "state" / "identity-references" / reference.path.name).stat().st_mode) == 0o600
     restored = tmp_path / "restored-state"
-    backup.restore_backup(destination, tmp_path / "restored.toml", restored, {})
+    backup.restore_backup(destination, tmp_path / "restored.toml", restored, tmp_path / "media")
     assert (restored / "identity-references" / reference.path.name).read_bytes() == reference.path.read_bytes()
 
 
@@ -161,42 +180,43 @@ def test_backup_covers_workflow_templates_and_their_previews(tmp_path):
     (state / "labels.json").write_text("{}")
     destination = tmp_path / "backup"
 
-    manifest = backup.create_backup(config, state, {}, destination)
+    manifest = backup.create_backup(config, state, tmp_path / "media", destination)
 
     assert "workflow-templates.json" in manifest["files"]
     assert "labels.json" not in manifest["files"]
     assert manifest["template_previews"] == ["my-template/p-0123abcd-before.webp"]
     restored = tmp_path / "restored-state"
-    backup.restore_backup(destination, tmp_path / "restored.toml", restored, {})
+    backup.restore_backup(destination, tmp_path / "restored.toml", restored, tmp_path / "media")
     assert (restored / "workflow-templates.json").read_text() == '{"version": 2, "templates": []}'
     restored_preview = restored / "workflow-template-previews" / "my-template" / "p-0123abcd-before.webp"
     assert restored_preview.read_bytes() == b"preview bytes"
 
 
 def test_restore_preflights_all_conflicts_before_replacing_state(tmp_path):
+    key = "workspaces/owner/batch/prompts/a.png"
     backup_root = tmp_path / "backup"
     (backup_root / "state").mkdir(parents=True)
-    (backup_root / "images" / "source").mkdir(parents=True)
+    (backup_root / "images" / key).parent.mkdir(parents=True)
     (backup_root / "config.toml").write_text("backup config")
     (backup_root / "state" / "recipes.json").write_text("backup state")
-    (backup_root / "images" / "source" / "a.png").write_bytes(b"backup image")
+    (backup_root / "images" / key).write_bytes(b"backup image")
     (backup_root / "manifest.json").write_text(json.dumps({
-        "schema": 1, "files": ["recipes.json"],
-        "images": [{"origin": "source", "path": "a.png"}],
+        "schema": 2, "files": ["recipes.json"],
+        "images": [{"id": layout.image_id("workspaces/owner/", "batch/prompts/a.png"), "key": key}],
     }))
     state = tmp_path / "live-state"
     state.mkdir()
     (state / "recipes.json").write_text("live state")
     config = tmp_path / "live.toml"
     config.write_text("live config")
-    output = tmp_path / "live-output"
-    output.mkdir()
-    (output / "a.png").write_bytes(b"live image")
+    media = tmp_path / "live-media"
+    (media / key).parent.mkdir(parents=True)
+    (media / key).write_bytes(b"live image")
     with pytest.raises(ValueError, match="different existing output"):
-        backup.restore_backup(backup_root, config, state, {"source": output})
+        backup.restore_backup(backup_root, config, state, media)
     assert (state / "recipes.json").read_text() == "live state"
     assert config.read_text() == "live config"
-    assert (output / "a.png").read_bytes() == b"live image"
+    assert (media / key).read_bytes() == b"live image"
 
 
 def test_restore_rejects_corrupt_references_before_replacing_state(tmp_path):
@@ -207,7 +227,7 @@ def test_restore_rejects_corrupt_references_before_replacing_state(tmp_path):
     reference = "0" * 32
     (backup_root / "state" / "identity-references" / f"{reference}.png").write_bytes(b"invalid")
     (backup_root / "manifest.json").write_text(json.dumps({
-        "schema": 1, "files": ["recipes.json"], "references": [reference],
+        "schema": 2, "files": ["recipes.json"], "references": [reference],
     }))
     state = tmp_path / "live-state"
     state.mkdir()
@@ -215,7 +235,7 @@ def test_restore_rejects_corrupt_references_before_replacing_state(tmp_path):
     config = tmp_path / "live.toml"
     config.write_text("live config")
     with pytest.raises(ValueError, match="reference hash"):
-        backup.restore_backup(backup_root, config, state, {})
+        backup.restore_backup(backup_root, config, state, tmp_path / "media")
     assert (state / "recipes.json").read_text() == "live state"
     assert config.read_text() == "live config"
 
@@ -225,7 +245,7 @@ def test_restore_rolls_back_state_and_config_if_commit_fails(tmp_path, monkeypat
     (backup_root / "state").mkdir(parents=True)
     (backup_root / "config.toml").write_text("backup config")
     (backup_root / "state" / "recipes.json").write_text("backup state")
-    (backup_root / "manifest.json").write_text(json.dumps({"schema": 1, "files": ["recipes.json"]}))
+    (backup_root / "manifest.json").write_text(json.dumps({"schema": 2, "files": ["recipes.json"]}))
     state = tmp_path / "live-state"
     state.mkdir()
     (state / "recipes.json").write_text("live state")
@@ -243,7 +263,7 @@ def test_restore_rolls_back_state_and_config_if_commit_fails(tmp_path, monkeypat
 
     monkeypatch.setattr(backup.os, "replace", replace)
     with pytest.raises(OSError, match="simulated replacement failure"):
-        backup.restore_backup(backup_root, config, state, {})
+        backup.restore_backup(backup_root, config, state, tmp_path / "media")
     assert (state / "recipes.json").read_text() == "live state"
     assert config.read_text() == "live config"
     assert not list(state.glob("*.restore-*"))
@@ -254,7 +274,7 @@ def test_restore_rolls_back_database_sidecars_on_failure(tmp_path, monkeypatch):
     (backup_root / "state").mkdir(parents=True)
     (backup_root / "config.toml").write_text("backup config")
     (backup_root / "state" / ".imago-submitted-job-queue.sqlite3").write_bytes(b"backup database")
-    (backup_root / "manifest.json").write_text(json.dumps({"schema": 1, "files": [".imago-submitted-job-queue.sqlite3"]}))
+    (backup_root / "manifest.json").write_text(json.dumps({"schema": 2, "files": [".imago-submitted-job-queue.sqlite3"]}))
     state = tmp_path / "live-state"
     state.mkdir()
     database = state / ".imago-submitted-job-queue.sqlite3"
@@ -275,7 +295,7 @@ def test_restore_rolls_back_database_sidecars_on_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(backup.os, "replace", replace)
     with pytest.raises(OSError, match="simulated replacement failure"):
-        backup.restore_backup(backup_root, config, state, {})
+        backup.restore_backup(backup_root, config, state, tmp_path / "media")
     assert database.read_bytes() == b"live database"
     assert wal.read_bytes() == b"live wal"
     assert config.read_text() == "live config"
@@ -326,7 +346,7 @@ def test_updating_default_recipe_refreshes_live_modes_and_output_format(tmp_path
         (internal / name).write_bytes(b"adapter")
     state = tmp_path / "state"
     state.mkdir()
-    catalog = image_catalog.ImageCatalog(tmp_path / "source", state, job_output_dir=tmp_path / "jobs")
+    catalog = image_catalog.ImageCatalog.on_disk(tmp_path / "media", state)
     runtime = runtime_status.RuntimeStatus("source")
     server = http_api.HttpApiServer("127.0.0.1", 0, catalog, runtime, job_config=cfg)
     original = server.recipes.get_default().as_json()
@@ -356,11 +376,9 @@ def test_draft_promotion_strips_default_tiled_redraw_and_uses_default_format(tmp
     cfg = replace(config(tmp_path), run_tiled_redraw=True, run_color_match=True, extension="jpg")
     with jobs.SubmittedJobQueue(tmp_path / "state") as queue:
         draft = queue.submit({"prompt": "same", "draft": True, "params": {"seed": 123}}, cfg)
-        path = Path(cfg.job_output_dir) / "base.png"
-        path.parent.mkdir(parents=True)
-        Image.new("RGB", (32, 32)).save(path)
+        _path, key = draft_base(cfg)
         queue.claim_next()
-        queue.complete(draft.job_id, [str(path)])
+        queue.complete(draft.job_id, [key])
         promoted = queue.submit(
             {"prompt": "same", "promote": draft.job_id, "params": {"seed": 123}},
             cfg,
@@ -450,11 +468,9 @@ def test_http_api_rejects_cross_origin_and_simple_csrf_mutations(tmp_path):
     import urllib.error
     import urllib.request
 
-    output = tmp_path / "media" / "source"
     state = tmp_path / "state"
-    output.mkdir(parents=True)
     state.mkdir(parents=True)
-    catalog = image_catalog.ImageCatalog(output, state)
+    catalog = image_catalog.ImageCatalog.on_disk(tmp_path / "media", state)
     status = runtime_status.RuntimeStatus("source")
     with http_api.HttpApiServer(
         "127.0.0.1", 0, catalog, status, backfill_thumbnails=False
@@ -513,7 +529,7 @@ def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
     backup.create_backup(
         config_path,
         custom_state,
-        {"source": custom_media / "source", "job": custom_media / "jobs", "idle": custom_media / "idle"},
+        custom_media,
         destination,
     )
     (custom_state / "recipes.json").write_text('{"recipes":["modified"]}', encoding="utf-8")
@@ -542,15 +558,15 @@ def test_difference_blend_returns_absolute_difference():
     assert torch.allclose(out, torch.full_like(a, 0.5), atol=1e-5)
 
 
-def test_catalog_reconcile_keeps_replaced_image_in_sqlite_index(tmp_path):
-    output = tmp_path / "media" / "source"
+def test_catalog_reconcile_keeps_replaced_image_in_the_index(tmp_path):
+    output = tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"
     state = tmp_path / "state"
     output.mkdir(parents=True)
     state.mkdir(parents=True)
     img_path = output / "sample.png"
     Image.new("RGB", (16, 16), (10, 20, 30)).save(img_path)
 
-    catalog = image_catalog.ImageCatalog(output, state)
+    catalog = image_catalog.ImageCatalog.on_disk(tmp_path / "media", state)
     catalog.reconcile(max_age=0.0)
     first_page, _, _total = catalog.search(limit=10)
     assert len(first_page) == 1
@@ -577,13 +593,12 @@ def test_a_promoted_draft_keeps_the_prompt_its_model_rendered(monkeypatch, tmp_p
     expansion; finishing it keeps that rendered prompt, as an unpromoted
     render would, instead of the user's."""
     cfg = config(tmp_path)
-    path = tmp_path / "base.png"
-    Image.new("RGB", (32, 32)).save(path)
+    _path, key = draft_base(cfg)
     monkeypatch.setattr(workflow, "preflight", lambda cfg: None)
     monkeypatch.setattr(workflow.accel, "tune_backends", lambda: None)
     monkeypatch.setattr(
         workflow.metadata, "read_generation_manifest",
-        lambda _path: {"prompt": {"positive": "same", "rendered_positive": "an expanded caption"}},
+        lambda _data: {"prompt": {"positive": "same", "rendered_positive": "an expanded caption"}},
     )
     monkeypatch.setattr(workflow, "_run_nondiffusion_enhancements", lambda cfg, plan, image, *_args: image)
     recorded = {}
@@ -594,18 +609,16 @@ def test_a_promoted_draft_keeps_the_prompt_its_model_rendered(monkeypatch, tmp_p
         return original(*args, **kwargs)
 
     monkeypatch.setattr(workflow, "_finished_output", finished)
-    workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=str(path)))
+    workflow.run_workflow(replace(cfg, prompt="same", promote_job_id="old", promote_image=key))
     assert (recorded["prompt"], recorded["rendered_prompt"]) == ("same", "an expanded caption")
 
 
 def test_backup_lists_the_files_the_stores_write(tmp_path):
-    from imago.favorites import FavoriteStore
     from imago.workflow_templates import WorkflowTemplateStore
 
     templates = WorkflowTemplateStore(tmp_path)
     written = {
         recipes.RecipeStore(tmp_path).path.name,
-        FavoriteStore(tmp_path).path.name,
         templates.path.name,
     }
     assert written <= backup.STATE_FILES

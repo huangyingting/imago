@@ -36,6 +36,7 @@ from imago.workflow_templates import (
 )
 from imago import workflow_templates as workflow_templates_module
 from imago.workflow_runs import compile_workflow_run, preview_workflow_run
+from gallery_layout import catalog_for, key_of
 
 QWEN_MODEL = "qwen_image/qwen-image-2.1__bf16.safetensors"
 IDEOGRAM_MODEL = "ideogram46/ideogram_4.6_bf16.safetensors"
@@ -119,8 +120,8 @@ def _base_config(
     return WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(root),
         dit_model_name=QWEN_MODEL,
-        output_dir=str(tmp_path / "source-output"),
-        job_output_dir=str(tmp_path / "job-output"),
+        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         width=1024,
         height=1024,
         steps=25,
@@ -364,10 +365,10 @@ def test_http_api_workflow_templates_and_runs_lifecycle(tmp_path: Path):
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -478,7 +479,7 @@ def test_http_api_workflow_templates_and_runs_lifecycle(tmp_path: Path):
         out_dir.mkdir(parents=True, exist_ok=True)
         out_file = out_dir / "shot_01.png"
         out_file.write_bytes(_png_bytes((512, 512), (40, 140, 220)))
-        queue.complete(first_job_id, [str(out_file)])
+        queue.complete(first_job_id, [key_of(catalog, out_file)])
 
         # GET /v1/workflow-runs/{id} hydrates the completed output with a catalog image record
         code, detail_body = _http_json(f"{base}/v1/workflow-runs/{run_id}")
@@ -545,12 +546,12 @@ def test_missing_identity_assets_excludes_model_and_run_protects_refs_from_pruni
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
     monkeypatch.setattr(identity_references, "MAX_STORED_REFERENCES", 2)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -598,7 +599,7 @@ def test_missing_identity_assets_excludes_model_and_run_protects_refs_from_pruni
         out_file = job_out / "workflows" / run_body["run"]["id"] / "clean.png"
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_bytes(_png_bytes((256, 256), (10, 20, 30)))
-        queue.complete(job_id, [str(out_file)])
+        queue.complete(job_id, [key_of(catalog, out_file)])
 
         # Upload 3 additional distinct images to exceed MAX_STORED_REFERENCES=2
         for color in ((40, 50, 60), (70, 80, 90), (100, 110, 120)):
@@ -890,10 +891,10 @@ def test_http_api_export_references_for_chaining_preserves_rgba(tmp_path: Path):
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -952,7 +953,7 @@ def test_http_api_export_references_for_chaining_preserves_rgba(tmp_path: Path):
                 rgba_img.putpixel((x, y), (200, 140, 80, 255))
         cutout_path = out_dir / "cutout_01.png"
         rgba_img.save(cutout_path, format="PNG")
-        queue.complete(job_id, [str(cutout_path)])
+        queue.complete(job_id, [key_of(catalog, cutout_path)])
 
         # Export succeeded outputs as lossless "source" references -> preserves RGBA alpha!
         code, exp_body = _http_json(
@@ -993,7 +994,7 @@ def test_http_api_export_references_for_chaining_preserves_rgba(tmp_path: Path):
         assert "cutout" in fetched_run["run"]["produces"]
 
         # Import catalog images directly into workflow references (server-side, preserves RGBA)
-        catalog_record = catalog.resolve_output_path(str(cutout_path))
+        catalog_record = catalog.resolve_key(key_of(catalog, cutout_path))
         code, imported = _http_json(
             f"{base}/v1/workflow-references/from-images",
             method="POST",
@@ -1114,10 +1115,10 @@ def test_workflow_run_promote_and_retry_failed_endpoints(tmp_path: Path):
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -1164,9 +1165,10 @@ def test_workflow_run_promote_and_retry_failed_endpoints(tmp_path: Path):
         # Complete item 0 as a succeeded draft on disk, and fail item 1
         job0 = queue.claim_next()
         assert job0 is not None
-        out0 = job_out / "wf_draft_0.png"
+        out0 = job_out / "workflows" / run_id / "wf_draft_0.png"
+        out0.parent.mkdir(parents=True)
         out0.write_bytes(_png_bytes())
-        queue.complete(job0.job_id, [str(out0)])
+        queue.complete(job0.job_id, [key_of(catalog, out0)])
 
         job1 = queue.claim_next()
         assert job1 is not None
@@ -1268,9 +1270,9 @@ def test_builtin_template_previews_assets_http_and_capability_routing(tmp_path: 
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     status = RuntimeStatus("serve")
     queue = SubmittedJobQueue(state_dir / "submitted-jobs.sqlite3")
 
@@ -1310,19 +1312,20 @@ def test_custom_workflow_template_preview_save_serve_preserve_and_delete(tmp_pat
     job_out = Path(cfg.job_output_dir)
     state_dir = tmp_path / "state"
     source_out.mkdir(parents=True)
-    job_out.mkdir(parents=True)
+    job_out.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True)
 
     # Create 2 catalog images to act as run outputs
-    img1_path = job_out / "preview_out_1.png"
-    img2_path = job_out / "preview_out_2.png"
+    (job_out / "create" / "2026-12").mkdir(parents=True)
+    img1_path = job_out / "create" / "2026-12" / "preview_out_1.png"
+    img2_path = job_out / "create" / "2026-12" / "preview_out_2.png"
     img1_path.write_bytes(_png_bytes((960, 1200), (40, 120, 210)))
     img2_path.write_bytes(_png_bytes((960, 1200), (210, 90, 60)))
 
-    catalog = ImageCatalog(source_out, state_dir, job_out)
+    catalog = catalog_for(source_out, state_dir, job_out)
     catalog.reconcile()
-    rec1 = catalog.resolve_output_path(str(img1_path))
-    rec2 = catalog.resolve_output_path(str(img2_path))
+    rec1 = catalog.resolve_key(key_of(catalog, img1_path))
+    rec2 = catalog.resolve_key(key_of(catalog, img2_path))
     assert rec1 is not None and rec2 is not None
 
     status = RuntimeStatus("serve")

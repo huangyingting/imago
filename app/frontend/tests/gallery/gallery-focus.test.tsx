@@ -14,7 +14,7 @@ function makeImage(overrides: Partial<ImageRecord> = {}): ImageRecord {
   return {
     id,
     revision: `rev-${id}`,
-    origin: "job",
+    origin: "create",
     path: "2026-08-17-104440.jpg",
     width: 1024,
     height: 1024,
@@ -322,7 +322,7 @@ describe("GalleryView focus", () => {
       images: [
         makeImage({
           id: "wrong-root",
-          origin: "source",
+          origin: "batch",
           path: "2026-08-17-104440.jpg",
         }),
       ],

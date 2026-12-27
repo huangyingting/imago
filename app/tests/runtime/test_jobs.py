@@ -354,7 +354,7 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
                 "sampler": "euler",
                 "scheduler": "simple",
             },
-            "output": {"subdir": "campaign-42/portraits"},
+            "output": {"subdir": "create/campaign-42/portraits"},
         }
         assert payload["effective"]["params"]["seed"] == 4242
         assert payload["effective"]["params"]["width"] == 1536
@@ -381,7 +381,7 @@ def test_submitted_job_snapshots_normalized_parameters_and_output(
     assert cfg.negative_prompt == "blurry"
     assert cfg.model_root == str(tmp_path / "new-models")
     assert cfg.output_dir == str(tmp_path / "different-output")
-    assert cfg.subdir == "campaign-42/portraits"
+    assert cfg.subdir == "create/campaign-42/portraits"
     assert cfg.filename == "new-name"
     assert cfg.extension == "png"
 
@@ -404,7 +404,7 @@ def test_submitted_job_preserves_an_explicit_output_format(tmp_path):
         payload = submitted.as_json()
 
     assert payload["request"]["output"] == {
-        "subdir": "",
+        "subdir": "create/%month",
         "format": "webp",
     }
     assert payload["effective"]["output"]["format"] == "webp"
@@ -1249,12 +1249,12 @@ def test_submitted_job_snapshot_excludes_mcp_service_settings(tmp_path):
             "hidden path components",
         ),
         (
-            {"prompt": "ok", "output": {"subdir": "comparisons/manual"}},
-            "reserved for evaluations",
+            {"prompt": "ok", "output": {"subdir": "compare/manual"}},
+            "is reserved",
         ),
         (
-            {"prompt": "ok", "output": {"subdir": "idle"}},
-            "reserved for idle generation",
+            {"prompt": "ok", "output": {"subdir": "workflows"}},
+            "is reserved",
         ),
         (
             {"prompt": "ok", "output": {"path": "elsewhere"}},
@@ -1342,7 +1342,7 @@ def test_submitted_job_worker_applies_persisted_render_config(
         11,
     )
     assert cfg.output_dir == str(tmp_path / "jobs")
-    assert cfg.subdir == "client-a"
+    assert cfg.subdir == "create/client-a"
 
 
 def test_submitted_worker_finishes_active_job_before_shutdown(tmp_path, monkeypatch):

@@ -34,6 +34,7 @@ from imago.models.qwen_image21 import (
     process_latent_out,
 )
 from imago.planning import resolve_execution_plan
+from imago.storage import outputs
 from imago.workflow_config import WorkflowConfig
 
 
@@ -307,7 +308,7 @@ def test_save_image_batch_promotes_rgba_to_png(tmp_path: Path):
 
     saved = save_image_batch(rgba, str(tmp_path), filename="cutout", extension="jpg")
     assert len(saved) == 1
-    out_path = Path(saved[0])
+    out_path = outputs.target(tmp_path)[0].root / saved[0]
     assert out_path.suffix == ".png"
     with Image.open(out_path) as img:
         assert img.mode == "RGBA"

@@ -9,6 +9,7 @@ prompt reference citation syntax are resolved solely from registered
 from __future__ import annotations
 
 import functools
+import io
 import json
 import os
 import re
@@ -586,10 +587,11 @@ def _infer_preview_aspect_ratio(width: int, height: int) -> str:
     return min(presets, key=lambda item: abs(item[1] - ratio))[0]
 
 
-def _encode_preview_webp(source_path: Path, dest_path: Path) -> tuple[int, int, bool]:
-    """Resize ``source_path`` to <= ``MAX_CUSTOM_PREVIEW_SIDE`` and write WebP."""
+def _encode_preview_webp(source: Path | bytes, dest_path: Path) -> tuple[int, int, bool]:
+    """Resize ``source`` (a file, or a stored image's bytes) to <=
+    ``MAX_CUSTOM_PREVIEW_SIDE`` and write WebP."""
     try:
-        with Image.open(source_path) as opened:
+        with Image.open(io.BytesIO(source) if isinstance(source, bytes) else source) as opened:
             img = ImageOps.exif_transpose(opened)
             has_alpha = img.mode in {"RGBA", "LA"} or (
                 img.mode == "P" and "transparency" in img.info
@@ -1397,10 +1399,10 @@ class WorkflowTemplateStore:
         template_id: str,
         *,
         kind: str,
-        before_path: Path | None = None,
-        after_path: Path | None = None,
-        input_path: Path | None = None,
-        frame_sources: Sequence[tuple[Path, str]] = (),
+        before_path: Path | bytes | None = None,
+        after_path: Path | bytes | None = None,
+        input_path: Path | bytes | None = None,
+        frame_sources: Sequence[tuple[Path | bytes, str]] = (),
         aspect_ratio: str | None = None,
     ) -> WorkflowTemplate:
         """Encode WebP thumbnails and attach a visual preview to a custom template."""
@@ -1427,7 +1429,7 @@ class WorkflowTemplateStore:
         primary_dims: tuple[int, int] | None = None
         any_transparent = False
 
-        def _write(src: Path, suffix: str) -> str:
+        def _write(src: Path | bytes, suffix: str) -> str:
             nonlocal primary_dims, any_transparent
             filename = f"p-{token}-{suffix}.webp"
             w, h, trans = _encode_preview_webp(src, target_dir / filename)

@@ -12,6 +12,7 @@ from imago.api.schemas import build_openapi_document
 from imago.http_api import HttpApiServer
 from imago.image_catalog import ImageCatalog
 from imago.runtime_status import RuntimeStatus
+from gallery_layout import catalog_for
 
 OPENAPI_PATH = Path(__file__).resolve().parents[2] / "backend" / "imago" / "openapi.json"
 
@@ -39,7 +40,7 @@ def test_packaged_openapi_schema_matches_live_routes():
 def test_http_api_serves_live_openapi_with_etag_revalidation(tmp_path):
     runtime = RuntimeStatus("source")
     runtime.ready()
-    catalog = ImageCatalog(tmp_path / "output", tmp_path / "state")
+    catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
 
     with HttpApiServer("127.0.0.1", 0, catalog, runtime) as server:
         host, port = server.address

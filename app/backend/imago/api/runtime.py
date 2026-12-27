@@ -620,8 +620,15 @@ def blob_response(
     cache_control: str = "no-store",
     etag: str | None = None,
     presign_ttl_seconds: int = 900,
+    expected_etag: str | None = None,
+    on_stale: Callable[[], object] | None = None,
 ) -> Response:
-    """Serve a blob via 302 presigned redirect (cloud) or Range-capable streaming (disk)."""
+    """Serve a blob via 302 presigned redirect (cloud) or Range-capable streaming (disk).
+
+    ``on_stale`` runs when the blob is gone or, with ``expected_etag``, was
+    replaced since it was indexed; either answers 404, so new bytes never go
+    out under the old ``etag``.
+    """
     if etag is not None and matches_etag(ctx.request, etag):
         return not_modified_response(etag, cache_control)
 
@@ -643,6 +650,8 @@ def blob_response(
 
     info = blob_store.head(blob_key)
     if info is None:
+        if on_stale is not None:
+            on_stale()
         return error_response(
             HTTPStatus.NOT_FOUND,
             "image_not_found",
@@ -668,6 +677,8 @@ def blob_response(
     try:
         stream = blob_store.open(blob_key, byte_range=byte_range)
     except BlobNotFoundError:
+        if on_stale is not None:
+            on_stale()
         return error_response(
             HTTPStatus.NOT_FOUND,
             "image_not_found",
@@ -682,6 +693,16 @@ def blob_response(
             content=b"",
             status_code=int(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE),
             headers=headers,
+        )
+
+    if expected_etag is not None and stream.info.etag != expected_etag:
+        stream.close()
+        if on_stale is not None:
+            on_stale()
+        return error_response(
+            HTTPStatus.NOT_FOUND,
+            "image_not_found",
+            "image revision no longer exists",
         )
 
     status = HTTPStatus.PARTIAL_CONTENT if byte_range is not None else HTTPStatus.OK

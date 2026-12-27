@@ -24,6 +24,9 @@ from .backends.base import import_model_libraries
 from .backends.registry import require_expansion_prompt
 from .backup import create_backup, restore_backup, storage_status
 from .db.engine import ControlPlaneDatabase
+from . import output_paths
+from .storage import layout
+from .storage import outputs as storage_outputs
 from .storage.factory import StorageConfig, build_blob_store
 from .cli_options import (
     build_config_parser,
@@ -183,18 +186,18 @@ def _idle_output_dir_from_args(
 ) -> str:
     value = args.idle_output_dir
     if not isinstance(value, str) or not value.strip():
-        raise SystemExit("media-dir/idle must be a non-empty directory")
+        raise SystemExit("media-dir/system/idle must be a non-empty directory")
     value = value.strip()
     if not (cfg.service_mode or args.idle_generation):
         return value
     roots = {
-        "media-dir/source": Path(cfg.output_dir).expanduser().resolve(),
-        "media-dir/jobs": Path(cfg.job_output_dir).expanduser().resolve(),
-        "media-dir/idle": Path(value).expanduser().resolve(),
+        "the workspace area": Path(cfg.job_output_dir).expanduser().resolve(),
+        "the prompt batch directory": Path(cfg.output_dir).expanduser().resolve(),
+        "media-dir/system/idle": Path(value).expanduser().resolve(),
     }
     pairs = (
-        ("media-dir/source", "media-dir/idle"),
-        ("media-dir/jobs", "media-dir/idle"),
+        ("the workspace area", "media-dir/system/idle"),
+        ("the prompt batch directory", "media-dir/system/idle"),
     )
     for first_name, second_name in pairs:
         first = roots[first_name]
@@ -265,7 +268,7 @@ def _reset_status(
 
 
 def _run_backup_command(args: argparse.Namespace) -> int:
-    """Create or restore a backup of the config, state, and media roots."""
+    """Create or restore a backup of the config, state, and favourite images."""
     if not args.config:
         raise SystemExit("backup operations require --config FILE")
     if args.restore_backup and (
@@ -274,16 +277,16 @@ def _run_backup_command(args: argparse.Namespace) -> int:
     ):
         manifest = json.loads((Path(args.restore_backup) / "manifest.json").read_text(encoding="utf-8"))
         state = manifest["state"]
-        roots = manifest["roots"]
+        media = manifest["media"]
     else:
         cfg = config_from_args(args)
         state = cfg.state_dir
-        roots = {"source": cfg.output_dir, "job": cfg.job_output_dir, "idle": args.idle_output_dir}
+        media = output_paths.media_root(cfg.job_output_dir)
     if args.backup:
-        print(json.dumps(create_backup(args.config, state, roots, args.backup), ensure_ascii=False, indent=2))
+        print(json.dumps(create_backup(args.config, state, media, args.backup), ensure_ascii=False, indent=2))
     else:
         with batch.OutputLock(state):
-            print(json.dumps(restore_backup(args.restore_backup, args.config, state, roots), ensure_ascii=False, indent=2))
+            print(json.dumps(restore_backup(args.restore_backup, args.config, state, media), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -445,24 +448,24 @@ def _start_service_endpoints(
     """Serve the HTTP API and, when enabled, the MCP endpoint."""
     db = ControlPlaneDatabase(cfg.state_dir, database_url=cfg.database_url)
     stack.callback(db.close)
-    storage_cfg = StorageConfig.from_mapping(cfg.storage_config or None)
+    # media-dir is the blob store: on disk its root, otherwise the container
+    # holding the same tree (docs/architecture/storage.md).
+    media_root = output_paths.media_root(cfg.job_output_dir)
     blob_store = build_blob_store(
-        storage_cfg,
-        default_disk_root=Path(cfg.state_dir) / "blobs",
+        StorageConfig.from_mapping(cfg.storage_config or None),
+        default_disk_root=media_root,
+    )
+    storage_outputs.bind(media_root, blob_store)
+    areas = (
+        f"{Path(cfg.job_output_dir).expanduser().resolve().relative_to(media_root).as_posix()}/",
+        layout.SYSTEM_AREA,
     )
     auth_config = AuthConfig.from_mapping(cfg.auth_config or None)
     stack.enter_context(
         HttpApiServer(
             cfg.api_host,
             cfg.api_port,
-            ImageCatalog(
-                cfg.output_dir,
-                cfg.state_dir,
-                cfg.job_output_dir,
-                idle_output_dir,
-                db=db,
-                blob_store=blob_store,
-            ),
+            ImageCatalog(blob_store, state_dir=cfg.state_dir, areas=areas),
             runtime,
             submitted_jobs,
             cfg,
@@ -475,6 +478,8 @@ def _start_service_endpoints(
             config_path=args.config,
             config_valid=render_loops.config_destinations(),
             auth_config=auth_config,
+            db=db,
+            watch_storage=True,
         )
     )
     if cfg.mcp_enabled:
@@ -522,12 +527,12 @@ def _await_service_start(
 
 
 def _log_startup(cfg: WorkflowConfig) -> None:
-    for storage in storage_status([cfg.output_dir, cfg.job_output_dir]):
+    for storage in storage_status([os.fspath(output_paths.media_root(cfg.job_output_dir))]):
         if storage["level"] != "ok":
             logger.warning("disk space %s: %.1f GiB free on %s", storage["level"], storage["free"] / 1024**3, storage["path"])
     logger.info(
         "starting device=%s batch-size=%d model-root=%s "
-        "state-dir=%s media-dir/source=%s",
+        "state-dir=%s prompt-batch-dir=%s",
         cfg.device,
         cfg.batch_size,
         cfg.model_root,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,9 +12,13 @@ from typing import BinaryIO, Protocol, runtime_checkable
 
 #: Safe immutable object key segments: POSIX relative path without traversal.
 _KEY_SEGMENT_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+#: Dot segments a key may use: the service's own data beside the images.
+#: Listings never descend into dot segments below the listed prefix.
+RESERVED_SEGMENTS = frozenset({".thumbnails", ".favorites", ".trash"})
 _HTTP_RANGE_PATTERN = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 DEFAULT_PRESIGN_TTL_SECONDS = 300
+DEFAULT_WATCH_POLL_SECONDS = 30.0
 MAX_PRESIGN_TTL_SECONDS = 3600
 
 
@@ -46,6 +51,14 @@ class BlobInfo:
     content_type: str
     etag: str
     last_modified: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class BlobChange:
+    """One change ``BlobStore.watch`` reports: ``added``, ``modified`` or ``deleted``."""
+
+    kind: str
+    key: str
 
 
 class BlobStream:
@@ -131,12 +144,29 @@ class BlobStore(Protocol):
         """Delete ``key`` if present; return ``True`` when deleted, ``False`` if absent."""
         ...
 
-    def list(self, prefix: str = "") -> Iterator[BlobInfo]:
-        """Enumerate blobs under ``prefix`` for background maintenance and sweeping ONLY.
+    def rename(self, source: str, target: str) -> BlobInfo:
+        """Move ``source`` to the new key ``target`` (never overwriting it).
 
-        Gallery listing must never call this method; the control-plane database
-        is the sole source of truth for active and trashed images.
+        Raises ``BlobNotFoundError`` when ``source`` is gone and
+        ``BlobAlreadyExistsError`` when ``target`` exists.
         """
+        ...
+
+    def list(self, prefix: str = "") -> Iterator[BlobInfo]:
+        """Enumerate the blobs under ``prefix``, skipping dot segments below it."""
+        ...
+
+    def watch(
+        self,
+        prefix: str = "",
+        *,
+        stop: threading.Event,
+        poll_interval: float = DEFAULT_WATCH_POLL_SECONDS,
+    ) -> Iterator[list[BlobChange]]:
+        """Yield batches of changes under ``prefix`` (dot segments below it
+        excluded) until ``stop`` is set. Changes made before the call are not
+        reported; a caller lists first, then watches, and lists again
+        periodically because a provider may drop events."""
         ...
 
     def presign_get(
@@ -169,6 +199,8 @@ def validate_blob_key(key: str) -> str:
         raise InvalidBlobKeyError(f"invalid blob key: {key!r}")
     parts = key.split("/")
     for part in parts:
+        if part in RESERVED_SEGMENTS:
+            continue
         if part in {".", ".."} or not _KEY_SEGMENT_PATTERN.fullmatch(part):
             raise InvalidBlobKeyError(f"invalid blob key segment {part!r} in {key!r}")
     return key
@@ -246,29 +278,7 @@ def as_binary_stream(data: BinaryIO | bytes | bytearray | memoryview) -> tuple[B
     return data, False
 
 
-def image_blob_key(workspace_id: str, image_id: str, extension: str, revision: str | None = None) -> str:
-    """Canonical immutable blob key for a published image."""
-    ext = extension.lower().lstrip(".")
-    if ext == "jpeg":
-        ext = "jpg"
-    suffix = f"-{revision}" if revision else ""
-    return validate_blob_key(f"workspaces/{workspace_id}/images/{image_id}{suffix}.{ext}")
-
-
-def thumbnail_blob_key(
-    workspace_id: str,
-    image_id: str,
-    max_side: int,
-    revision: str | None = None,
-) -> str:
-    """Canonical immutable blob key for a WebP thumbnail."""
-    suffix = f"-{revision}" if revision else ""
-    return validate_blob_key(
-        f"workspaces/{workspace_id}/thumbnails/{image_id}{suffix}-{max_side}.webp"
-    )
-
-
-def reference_blob_key(workspace_id: str, reference_id: str, extension: str = "png") -> str:
-    """Canonical immutable blob key for an uploaded reference image."""
-    ext = extension.lower().lstrip(".")
-    return validate_blob_key(f"workspaces/{workspace_id}/references/{reference_id}.{ext}")
+def hidden_below(key: str, prefix: str) -> bool:
+    """Whether ``key`` has a dot segment below ``prefix``."""
+    rest = key[len(prefix):] if prefix and key.startswith(prefix) else key
+    return any(part.startswith(".") for part in rest.split("/") if part)

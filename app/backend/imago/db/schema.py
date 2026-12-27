@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from sqlalchemy import (
     BigInteger,
-    Boolean,
     Column,
     DateTime,
     ForeignKey,
@@ -22,7 +21,7 @@ from sqlalchemy import (
 )
 
 CONTROL_PLANE_DB_NAME = ".imago-control-plane.sqlite3"
-CONTROL_PLANE_SCHEMA_VERSION = 1
+CONTROL_PLANE_SCHEMA_VERSION = 2
 DEFAULT_WORKSPACE_ID = "default"
 DEFAULT_WORKSPACE_SLUG = "default"
 DEFAULT_WORKSPACE_NAME = "Default Workspace"
@@ -255,55 +254,4 @@ audit_events = Table(
     Column("ip_address", String(64), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Index("ix_audit_events_created_at", "created_at"),
-)
-
-# ---------------------------------------------------------------------------
-# Authoritative image catalog & soft-delete trash (#281)
-# ---------------------------------------------------------------------------
-
-images = Table(
-    "images",
-    METADATA,
-    Column("id", String(64), primary_key=True),
-    Column(
-        "workspace_id",
-        String(36),
-        ForeignKey("workspaces.id", ondelete="CASCADE"),
-        nullable=False,
-    ),
-    Column(
-        "owner_user_id",
-        String(36),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        nullable=True,
-    ),
-    Column("job_id", String(64), nullable=True),
-    Column("origin", String(16), nullable=False),  # 'source' | 'job' | 'idle'
-    Column("relative_path", String(1024), nullable=False),
-    Column("blob_key", String(512), nullable=False, unique=True),
-    Column("thumbnail_key", String(512), nullable=True),
-    Column("thumbnail_keys_json", Text, nullable=False, default="{}"),
-    Column("revision", String(64), nullable=False),
-    Column("format", String(16), nullable=False),  # 'PNG' | 'JPEG' | 'WEBP'
-    Column("content_type", String(64), nullable=False),
-    Column("size_bytes", BigInteger, nullable=False),
-    Column("width", Integer, nullable=False),
-    Column("height", Integer, nullable=False),
-    Column("favorite", Boolean, nullable=False, default=False),
-    Column("favorited_at", DateTime(timezone=True), nullable=True),
-    Column("generation_data_json", Text, nullable=True),
-    Column("search_text", Text, nullable=False, default=""),
-    Column("visible_in_gallery", Boolean, nullable=False, default=True),
-    Column("created_at", DateTime(timezone=True), nullable=False),
-    Column("modified_at_ns", BigInteger, nullable=False),
-    Column("deleted_at", DateTime(timezone=True), nullable=True),
-    Column("deleted_at_ns", BigInteger, nullable=True),
-    Column("trash_entry_id", String(96), nullable=True, unique=True),
-    Column("source_fs_path", Text, nullable=True),
-    Column("source_fs_identity", String(128), nullable=True),
-    Index("ix_images_workspace_deleted_order", "workspace_id", "deleted_at", "modified_at_ns"),
-    Index("ix_images_workspace_origin_path", "workspace_id", "origin", "relative_path"),
-    Index("ix_images_workspace_favorite", "workspace_id", "deleted_at", "favorite"),
-    Index("ix_images_job_id", "job_id"),
-    Index("ix_images_deleted_at", "deleted_at"),
 )

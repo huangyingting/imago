@@ -26,12 +26,15 @@ from azure.storage.blob import (
 
 from .base import (
     DEFAULT_PRESIGN_TTL_SECONDS,
+    DEFAULT_WATCH_POLL_SECONDS,
     MAX_PRESIGN_TTL_SECONDS,
     BlobAlreadyExistsError,
+    BlobChange,
     BlobInfo,
     BlobNotFoundError,
     BlobStream,
     as_binary_stream,
+    hidden_below,
     normalize_byte_range,
     validate_blob_key,
     validate_prefix,
@@ -257,15 +260,56 @@ class AzureBlobStore:
             return False
         return True
 
+    def rename(self, source: str, target: str) -> BlobInfo:
+        """Copy through the client, then delete the source. Images are a few
+        megabytes, and this needs no source authorization beyond our own."""
+        validated_source = validate_blob_key(source)
+        validated = validate_blob_key(target)
+        if self.head(validated_source) is None:
+            raise BlobNotFoundError(f"blob not found: {validated_source}")
+        if self.head(validated) is not None:
+            raise BlobAlreadyExistsError(f"blob already exists: {validated}")
+        with self.open(validated_source) as stream:
+            payload = stream.read_all()
+            content_type = stream.info.content_type
+        info = self.put(validated, payload, content_type)
+        self.delete(validated_source)
+        return info
+
     def list(self, prefix: str = "") -> Iterator[BlobInfo]:
         validated_prefix = validate_prefix(prefix)
         for item in self._container.list_blobs(
             name_starts_with=validated_prefix or None
         ):
             name = getattr(item, "name", "")
-            if not name:
+            if not name or hidden_below(name, validated_prefix):
                 continue
             yield _blob_info_from_props(name, item)
+
+    def watch(
+        self,
+        prefix: str = "",
+        *,
+        stop: threading.Event,
+        poll_interval: float = DEFAULT_WATCH_POLL_SECONDS,
+    ) -> Iterator[list[BlobChange]]:
+        """Changes found by comparing listings every ``poll_interval`` seconds.
+
+        The storage account's change feed can replace this later without
+        changing callers.
+        """
+        known = {info.key: info.etag for info in self.list(prefix)}
+        while not stop.wait(poll_interval):
+            current = {info.key: info.etag for info in self.list(prefix)}
+            batch = [
+                BlobChange("added" if key not in known else "modified", key)
+                for key, etag in current.items()
+                if known.get(key) != etag
+            ]
+            batch += [BlobChange("deleted", key) for key in known.keys() - current.keys()]
+            known = current
+            if batch:
+                yield batch
 
     def _get_user_delegation_key(self) -> Any:
         now = datetime.now(timezone.utc)

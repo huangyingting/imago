@@ -22,14 +22,13 @@ import type {
   ImageOrigin,
   ImageRecord,
 } from "../../../types/api";
+import { GALLERY_ORIGINS } from "../../../lib/imageOrigins";
 
 type PickerOrigin = "all" | ImageOrigin;
 
 const PICKER_ORIGINS: ReadonlyArray<{ id: PickerOrigin; label: MessageKey }> = [
   { id: "all", label: "All" },
-  { id: "job", label: "Studio" },
-  { id: "idle", label: "Idle" },
-  { id: "source", label: "Source" },
+  ...GALLERY_ORIGINS.map(({ id, label }) => ({ id, label })),
 ];
 
 const MAX_PICKED_PREVIEW = 5;
