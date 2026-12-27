@@ -20,7 +20,7 @@ All styles enter through `src/styles.css` in a strict 8-layer cascade combining 
 | `theme` | `tailwindcss/theme.css` | Tailwind CSS v4 theme base; immediately cleared and remapped by `styles/tokens/tailwind.css` (`--color-*: initial`, `--text-*: initial`, `--radius-*: initial`, `--shadow-*: initial`, `--font-*: initial`, `--breakpoint-*: initial`). |
 | `tokens` | `styles/tokens/fonts.css`, `theme.css` | Single source of truth for colors, surfaces, typography, spacing/geometry, radii, shadows, z-index, and motion tokens (light & dark themes). |
 | `base` | `styles/base/typography.css`, `focus.css`, `motion.css` | Headings, links, `.eyebrow`, `.u-eyebrow`, `.u-truncate`, `.u-mono-meta`, shared focus rings, `@keyframes`, and global `prefers-reduced-motion` policy. |
-| `primitives` | `styles/primitives/*.css` | Reusable UI building blocks shared by every view: `button`, `badge`, `form`, `overlay`, `feedback`, `surface`, `media`. |
+| `primitives` | `styles/primitives/*.css` | Reusable UI building blocks shared by every view: `button`, `badge`, `form`, `select`, `segmented`, `slider`, `search-input`, `overlay`, `feedback`, `surface`, `media`. |
 | `layout` | `styles/layout/shell.css` | Application chrome: workspace shell, top bar, left rail, mobile bottom nav, page headers. |
 | `features` | `styles/features/*.css` | Strictly domain-unique rules that cannot be expressed via Studio primitives or Tailwind token utilities (`studio`, `queue`, `gallery`, `lightbox`, `compare`). Views like Previews, Workflows, and Edit/Redraw compose directly from Studio primitives + Tailwind utilities with zero dedicated feature CSS files. |
 | `utilities` | `tailwindcss/utilities.css` | Token-locked Tailwind v4 utilities (`bg-surface`, `text-muted`, `rounded-sm`, `max-desktop:`, `max-tablet:`, `max-mobile:`, etc.) sitting above `features` so utility overrides win cleanly without `!important`. |
@@ -98,7 +98,7 @@ Always use the shared React primitives in `src/components/ui/` (also re-exported
 | File upload trigger button | `<FileButton variant="primary\|secondary\|ghost\|icon" size? accept? multiple? disabled? icon? onFiles>` | Unified `<label>` + `.sr-only` `<input type="file">` button that auto-resets after selection so the same file can be re-uploaded. Use `<ImageFileInput>` only when an unstyled hidden input is paired with a custom dropzone. |
 | Floating action menu | `<PopoverMenu media?>` + `<MenuItem danger? active? busy? icon?>` + `<MenuDivider>` | Unified role="menu" surface (pass `media` over dark photographic stages) with accessible menu items and dividers. |
 
-### Forms & Inputs (`components/ui/Field.tsx`, `Input.tsx`, `Checkbox.tsx`, `RangeField.tsx`, `HelpTip.tsx`, `Switch.tsx`, `SearchInput.tsx`, `primitives/form.css`)
+### Forms & Inputs (`components/ui/Field.tsx`, `Input.tsx`, `Checkbox.tsx`, `RangeField.tsx`, `HelpTip.tsx`, `Switch.tsx`, `SearchInput.tsx`, `primitives/{form,select,segmented,slider,search-input}.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Labeled form field with optional hint & error | `<Field id? label? hint? description? error? action? inline? optional?>` | Unified label row, `<HelpTip>` info trigger, `.field__error`, and `fieldControlDescription()` ARIA wiring (also wrapped by Studio's `<StudioField>`). |

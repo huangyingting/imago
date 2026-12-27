@@ -11,6 +11,10 @@
 @import "./styles/primitives/button.css" layer(primitives);
 @import "./styles/primitives/badge.css" layer(primitives);
 @import "./styles/primitives/form.css" layer(primitives);
+@import "./styles/primitives/select.css" layer(primitives);
+@import "./styles/primitives/segmented.css" layer(primitives);
+@import "./styles/primitives/slider.css" layer(primitives);
+@import "./styles/primitives/search-input.css" layer(primitives);
 @import "./styles/primitives/overlay.css" layer(primitives);
 @import "./styles/primitives/feedback.css" layer(primitives);
 @import "./styles/primitives/surface.css" layer(primitives);

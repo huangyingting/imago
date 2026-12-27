@@ -166,7 +166,7 @@ export function LightboxInfoPanel({
                         ? "bg-accent text-accent-contrast"
                         : image.origin === "idle"
                           ? "bg-ink text-paper"
-                          : "bg-mat/72"
+                          : "bg-media/72"
                     }`}
                   >
                     {image.origin === "job"

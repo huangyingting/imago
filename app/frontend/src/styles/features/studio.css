@@ -376,15 +376,6 @@
   gap: 8px;
 }
 
-.prompt-toggle-pill input[type="checkbox"] {
-  width: 13px;
-  height: 13px;
-  margin: 0;
-  padding: 0;
-  flex: none;
-  accent-color: var(--accent-fill);
-}
-
 .composer__dock .field--grow .prompt-input textarea {
   width: 100%;
   min-height: 180px;

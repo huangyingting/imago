@@ -93,7 +93,7 @@ export function TemplatePreviewMedia({
   return (
     <div
       ref={stageRef}
-      className={`workflow-preview bg-mat focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:outline-offset-2 relative w-full aspect-video overflow-hidden rounded-sm border border-line select-none isolate cursor-pointer ${hovering ? "is-hovering" : ""}`}
+      className={`workflow-preview bg-media focus-visible:outline-2 focus-visible:outline-accent-fill focus-visible:outline-offset-2 relative w-full aspect-video overflow-hidden rounded-sm border border-line select-none isolate cursor-pointer ${hovering ? "is-hovering" : ""}`}
       role="group"
       aria-label={t("{title} multi-shot preview", { title })}
       tabIndex={0}

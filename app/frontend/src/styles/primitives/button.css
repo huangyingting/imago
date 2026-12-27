@@ -157,11 +157,6 @@
   font-weight: var(--weight-semibold);
 }
 
-.button--generate {
-  padding: 13px 28px;
-  font-size: var(--step-4);
-}
-
 .text-button {
   display: inline-flex;
   align-items: center;

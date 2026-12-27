@@ -90,15 +90,6 @@
   border-bottom: 1px solid var(--line);
 }
 
-.comparison-sidebar__tabs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  height: 100%;
-  padding: 7px;
-  background: var(--panel-surface);
-}
-
 .comparison-config-card > .field > label,
 .comparison-config-card .comparison-field-label {
   color: var(--ink-soft);

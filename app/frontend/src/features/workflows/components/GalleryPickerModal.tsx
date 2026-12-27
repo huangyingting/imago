@@ -208,11 +208,13 @@ export function GalleryPickerModal({
       closeLabel={t("Close")}
       closeDisabled={importing}
       size="xl"
-      className="workflow-gallery-picker"
+      className="workflow-gallery-picker w-[min(1040px,94vw)] h-[min(82dvh,780px)] max-h-[calc(100dvh-28px)] max-tablet:w-full max-tablet:h-[min(88dvh,720px)] max-mobile:h-[calc(100dvh-20px)]"
+      headerClassName="px-[18px] py-[13px] max-mobile:px-3.5 max-mobile:py-3"
+      contentClassName="flex flex-col overflow-hidden"
     >
-      <div className="gallery-picker__toolbar">
+      <div className="flex flex-none flex-wrap items-center gap-2.5 border-b border-line bg-surface px-[18px] py-2.5 max-tablet:gap-2 max-tablet:px-3.5">
         <SearchInput
-          className="gallery-picker__search"
+          className="min-w-0 flex-[1_1_220px] max-tablet:basis-full"
           iconSize={15}
           value={query}
           onChange={setQuery}
@@ -220,7 +222,7 @@ export function GalleryPickerModal({
           ariaLabel={t("Search gallery images…")}
           clearLabel={t("Clear")}
         />
-        <div className="gallery-picker__filters">
+        <div className="gallery-picker__filters flex flex-none flex-wrap items-center gap-2 max-tablet:w-full max-tablet:justify-between">
           <SegmentedControl
             className="segmented--tight"
             options={PICKER_ORIGINS.map((item) => ({
@@ -253,7 +255,7 @@ export function GalleryPickerModal({
         </div>
       </div>
 
-      <div className="gallery-picker__stage">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain bg-canvas px-[18px] py-3.5 max-tablet:px-3.5 max-tablet:py-3">
         {error && (
           <Notice tone="danger" compact role="alert">
             {error}
@@ -279,7 +281,7 @@ export function GalleryPickerModal({
         ) : (
           <>
             <div
-              className={`gallery-picker__grid ${loading ? "is-loading" : ""}`.trim()}
+              className={`grid grid-cols-[repeat(auto-fill,minmax(144px,1fr))] gap-2.5 transition-opacity duration-150 ease-standard max-tablet:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] max-tablet:gap-2 max-mobile:grid-cols-[repeat(auto-fill,minmax(104px,1fr))] ${loading ? "pointer-events-none opacity-55" : ""}`.trim()}
             >
               {images.map((image) => {
                 const selectedIdx = selectedIndexById.get(image.id) ?? -1;
@@ -295,7 +297,7 @@ export function GalleryPickerModal({
                   >
                     <MediaThumb
                       selected={isSelected}
-                      className={`workflow-gallery-picker__card ${isCapped ? "is-capped" : ""}`.trim()}
+                      className={`workflow-gallery-picker__card group relative aspect-square border-2 bg-surface-2 ${isSelected ? "border-accent ring-2 ring-accent-soft" : "border-line hover:enabled:border-line-strong"} ${isCapped ? "opacity-48" : ""}`.trim()}
                       onClick={() => toggleSelect(image)}
                       onDoubleClick={
                         !multiple
@@ -308,30 +310,30 @@ export function GalleryPickerModal({
                       aria-pressed={isSelected}
                     >
                       <img
-                        className="media-cover workflow-gallery-picker__img"
+                        className="media-cover transition-transform duration-300 ease-expo group-hover:scale-[1.03]"
                         src={thumbnailUrl(image, 256)}
                         alt={name}
                         loading="lazy"
                       />
                       {image.favorite && (
                         <span
-                          className="workflow-gallery-picker__fav"
+                          className="pointer-events-none absolute top-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-media-control text-hot"
                           aria-hidden="true"
                         >
-                          <Heart size={11} />
+                          <Heart size={11} fill="currentColor" />
                         </span>
                       )}
                       {isSelected && (
-                        <Badge className="workflow-gallery-picker__check">
+                        <Badge className="absolute top-1.5 right-1.5 min-h-[22px] min-w-[22px] border-transparent bg-accent-fill px-1.5 text-accent-contrast shadow-sm">
                           {multiple ? selectedIdx + 1 : <Check size={12} />}
                         </Badge>
                       )}
                       <span
-                        className="media-card__overlay workflow-gallery-picker__meta"
+                        className="media-card__overlay pointer-events-none absolute flex items-baseline justify-between gap-1.5 px-2 pt-5 pb-1.5 text-2xs text-media-ink group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
                         aria-hidden="true"
                       >
                         <span className="u-truncate">{name}</span>
-                        <span className="workflow-gallery-picker__dims">
+                        <span className="flex-none font-mono opacity-85">
                           {dims}
                         </span>
                       </span>
@@ -341,7 +343,7 @@ export function GalleryPickerModal({
               })}
             </div>
             {nextCursor && (
-              <div className="gallery-picker__more">
+              <div className="flex items-center justify-center gap-2.5 pt-1 pb-1.5">
                 {total !== null && (
                   <span className="u-mono-meta">
                     {images.length.toLocaleString(locale)} /{" "}
@@ -369,8 +371,8 @@ export function GalleryPickerModal({
         )}
       </div>
 
-      <footer className="gallery-picker__footer">
-        <div className="gallery-picker__selection">
+      <footer className="flex flex-none flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-[18px] py-3 max-tablet:px-3.5 max-tablet:py-2.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           <Badge
             tone={selectedItems.length > 0 ? "accent" : "neutral"}
             mono
@@ -379,7 +381,7 @@ export function GalleryPickerModal({
           </Badge>
           {selectedItems.length > 0 && (
             <>
-              <div className="gallery-picker__picked">
+              <div className="flex min-w-0 items-center gap-[5px]">
                 {previewItems.map((item) => {
                   const name = fileName(item.path);
                   return (
@@ -389,7 +391,7 @@ export function GalleryPickerModal({
                       placement="top"
                     >
                       <MediaThumb
-                        className="gallery-picker__picked-item"
+                        className="gallery-picker__picked-item group relative h-[30px] w-[30px] flex-none rounded-xs"
                         onClick={() => toggleSelect(item)}
                         disabled={importing}
                         aria-label={t("Deselect {path}", { path: name })}
@@ -400,7 +402,7 @@ export function GalleryPickerModal({
                           alt=""
                         />
                         <span
-                          className="gallery-picker__picked-remove"
+                          className="absolute inset-0 grid place-items-center bg-media-overlay text-media-ink opacity-0 transition-opacity duration-150 ease-standard group-hover:opacity-100 group-focus-visible:opacity-100"
                           aria-hidden="true"
                         >
                           <X size={12} />
@@ -427,12 +429,18 @@ export function GalleryPickerModal({
           )}
         </div>
 
-        <div className="gallery-picker__actions">
-          <Button variant="secondary" onClick={onClose} disabled={importing}>
+        <div className="gallery-picker__actions ml-auto flex flex-none items-center gap-2 max-mobile:ml-0 max-mobile:grid max-mobile:w-full max-mobile:grid-cols-2">
+          <Button
+            variant="secondary"
+            className="max-mobile:w-full"
+            onClick={onClose}
+            disabled={importing}
+          >
             {t("Cancel")}
           </Button>
           <Button
             variant="primary"
+            className="max-mobile:w-full"
             busy={importing}
             disabled={selectedItems.length === 0}
             onClick={() => void handleConfirm()}

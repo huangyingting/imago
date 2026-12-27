@@ -207,7 +207,7 @@ describe("shared theme styles", () => {
       /\.comparison-sidebar__head\s*\{([^}]+)\}/,
     )?.[1];
     const sidebarTabsRule = styles.match(
-      /\.comparison-sidebar__tabs\s*\{([^}]+)\}/,
+      /\.segmented--tabs\s*\{([^}]+)\}/,
     )?.[1];
 
     expect(comparisonRule).toContain("--comparison-header-height: 49px");
@@ -318,15 +318,13 @@ describe("shared theme styles", () => {
   });
 
   it("lays out the gallery picker dialog with a recessed scroll stage and pinned chrome", () => {
-    expect(styles).toMatch(
-      /\.workflow-gallery-picker \.modal__content\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow:\s*hidden/s,
+    const picker = readFileSync(
+      resolve("frontend/src/features/workflows/components/GalleryPickerModal.tsx"),
+      "utf8",
     );
-    expect(styles).toMatch(
-      /\.gallery-picker__stage\s*\{[^}]*overflow-y:\s*auto;[^}]*background:\s*var\(--workspace-canvas\)/s,
-    );
-    expect(styles).toMatch(
-      /\.gallery-picker__footer\s*\{[^}]*border-top:\s*1px solid var\(--line\)/s,
-    );
+    expect(picker).toContain('contentClassName="flex flex-col overflow-hidden"');
+    expect(picker).toMatch(/overflow-y-auto[^"]*bg-canvas/);
+    expect(picker).toMatch(/<footer[^>]*border-t border-line bg-surface/);
   });
 
   it("uses one width for every desktop right-side panel and anchors the queue popover", () => {

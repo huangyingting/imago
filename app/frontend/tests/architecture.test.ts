@@ -622,6 +622,71 @@ describe("frontend architecture boundaries", () => {
     expect(violations).toEqual([]);
   });
 
+  it("ensures every Tailwind background color token in TSX maps to tailwind.css", () => {
+    const tailwindCss = readFileSync(
+      resolve(SRC_ROOT, "styles/tokens/tailwind.css"),
+      "utf8",
+    );
+    const validColors = new Set([
+      ...[...tailwindCss.matchAll(/--color-([a-z0-9-]+):/g)].map((m) => m[1]),
+      "transparent",
+      "current",
+      "inherit",
+      "none",
+      "auto",
+      "cover",
+      "contain",
+      "fixed",
+      "local",
+      "scroll",
+      "center",
+      "top",
+      "bottom",
+      "left",
+      "right",
+      "repeat",
+      "no-repeat",
+      "repeat-x",
+      "repeat-y",
+      "clip-border",
+      "clip-padding",
+      "clip-content",
+      "clip-text",
+      "origin-border",
+      "origin-padding",
+      "origin-content",
+    ]);
+    const violations: string[] = [];
+    for (const file of tsFiles) {
+      if (!file.endsWith(".tsx")) continue;
+      const rel = toPosixRelative(file);
+      const body = readFileSync(file, "utf8");
+      for (const match of body.matchAll(
+        /className=(?:"([^"]*)"|\{`([^`]*)`\})/g,
+      )) {
+        const raw = (match[1] ?? match[2] ?? "")
+          .replace(/\$\{[^}]*\}/g, " ")
+          .replace(/\[[^\]]*\]/g, " ");
+        for (const token of raw.split(/\s+/).filter(Boolean)) {
+          const base = token.split(":").pop() ?? "";
+          const bgMatch = base.match(/^bg-([a-z][a-z0-9-]*)(?:\/\d+)?$/);
+          if (!bgMatch) continue;
+          const colorName = bgMatch[1];
+          if (colorName.startsWith("linear-") || colorName.startsWith("radial-") || colorName.startsWith("conic-")) {
+            continue;
+          }
+          if (!validColors.has(colorName)) {
+            const line = body.slice(0, match.index ?? 0).split("\n").length;
+            violations.push(
+              `${rel}:${line} -> unmapped Tailwind background token '${base}' (add to styles/tokens/tailwind.css or use an existing token)`,
+            );
+          }
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
   it("forbids inline color-mix() and arbitrary [&...] selector hacks in TSX", () => {
     const violations: string[] = [];
     for (const file of tsFiles) {

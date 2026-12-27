@@ -102,7 +102,7 @@ export function BeforeAfterStage({
     return (
       <div
         ref={stageRef}
-        className={`before-after before-after--hover ${transparent ? "media-checkerboard" : "bg-mat"} ${hovering ? "is-hovering" : ""} ${className}`.trim()}
+        className={`before-after before-after--hover ${transparent ? "media-checkerboard" : "bg-media"} ${hovering ? "is-hovering" : ""} ${className}`.trim()}
         role="group"
         aria-label={ariaLabel}
         tabIndex={0}
