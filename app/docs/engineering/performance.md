@@ -91,7 +91,9 @@ baselines.
   `1024²` Ideogram's decode drops `0.187 → 0.095 s`. The Qwen-Image-2.1 VAE
   decoder compiles too: `127 → 76 ms` at `1024²` and `520 → 373 ms` at `2048²`
   (`57 dB` vs eager, `63–64 dB` end to end), with peak memory `54.3 → 48.6 GiB`
-  at `2048²`. Channels-last is slower for that VAE (see section 6).
+  at `2048²`. Channels-last is slower for that VAE (see section 6). The Z-Image
+  `AutoencoderKL` decoder compiles as well (channels-last + `compile_module`),
+  cutting `2048 × 1152` decode on A100 from `675 → 268 ms` (**2.52×**).
   A compiled decoder is not bit-reproducible across fresh compiles; see 2.3.
 - **Avoid Python forward hooks inside compiled blocks:** TorchDynamo can
   silently drop `nn.Module.register_forward_hook` when adjacent blocks differ
@@ -220,12 +222,17 @@ changes), so the difference shows across nodes and after a recompile.
 
 ### 3.1 Quantize first, fuse second
 - In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT`,
-  `MOSSImageTransformer` and Ideogram 4.6), **always run
-  `quantize_blocks_to_int8_convrot` before `fuse_projections()`**. Every model
-  fuses through `int8.fuse_parallel_linears`, which joins ConvRot INT8 or
-  compute-dtype projections that share an input. Ideogram's gate (`w1`) and up
-  (`w3`) projections run as one GEMM with the SwiGLU INT8 epilogue on `w2`
-  (`1024²`, 12 steps on H100: sampling `2.31 → 2.29 s`, peak `35.8 → 34.3 GiB`).
+  `MOSSImageTransformer`, Ideogram 4.6, Z-Image, and Qwen-Image-2.1), **always
+  run `quantize_blocks_to_int8_convrot` before `fuse_projections()`** (or fuse
+  and refresh `takes_swiglu_input` unconditionally afterward so pre-quantized
+  INT8 checkpoints also activate fused SwiGLU). Every model fuses through
+  `int8.fuse_parallel_linears`, which joins ConvRot INT8 or compute-dtype
+  projections that share an input. Ideogram's gate (`w1`) and up (`w3`)
+  projections run as one GEMM with the SwiGLU INT8 epilogue on `w2` (`1024²`,
+  12 steps on H100: sampling `2.31 → 2.29 s`, peak `35.8 → 34.3 GiB`); Z-Image
+  fuses `FeedForward(w1, w3)` into `_FusedZFeedForward` with `swiglu_down` on
+  `w2` (bit-identical in eager BF16; `5.02 → 4.91 s` for 9 steps at
+  `2048 × 1152` on A100 turbo).
 - Fusing first converts `q, k, v` or `gate, up` into a larger `nn.Linear` and
   previously missed re-fusing attention QKV after dynamic INT8 conversion.
   Quantizing first guarantees both `attn._fused_qkvg` / `_qkv_fused` and
@@ -265,16 +272,28 @@ changes), so the difference shows across nodes and after a recompile.
   the detected hardware profile via `python -m imago.accel`.
 
 ### 3.3 Hardware-specific attention dispatch (`device_supports_int8_attention`)
-- **A100 / Ampere & Ada (SM80–SM89):** Enable `int8_attention` for ~1.5–2×
-  attention speedup under INT8 Turbo and pre-quantized checkpoints.
+- **A100 / Ampere & Ada (SM80–SM89):** Enable `int8_attention` for long
+  sequences under INT8 Turbo and pre-quantized checkpoints (`1.18×–1.33×` over
+  FlashAttention at `L = 9216`).
+- **Minimum sequence-length threshold (`INT8_ATTENTION_MIN_SEQ_LEN = 3072`):**
+  On A100 (`sm_80`), `comfy_kitchen.int8_attention` is slower than PyTorch
+  FlashAttention on short sequences (`0.42×` at `L = 128–256`, `0.62×` at
+  `L = 1024`, `0.87×` at `L = 2048`), crossing over at `L = 3072` (`1.04×`).
+  `int8.scaled_dot_product_attention` therefore requires both query and key
+  lengths `>= 3072` (plus CUDA, BF16/FP16, head dim 64 or 128, no mask,
+  non-causal). Short attention passes — Z-Image `context_refiner` (`L ≈ 64–256`),
+  small draft sizes, and SeedVR2 Swin windows (`L <= 463`) — stay on faster,
+  lossless FlashAttention. SeedVR2 does not enable INT8 attention at all,
+  cutting A100 4K turbo DiT latency `2.12 → 1.97 s` (**−7.2%**) with better
+  numerical fidelity.
 - **H100 / Hopper (SM90+):** **Disable `int8_attention`** (`capability >= (9, 0)`).
   Native cuDNN WGMMA BF16 Flash SDPA is both faster and numerically lossless on
   Hopper.
-- Every DiT dispatches through `int8.scaled_dot_product_attention`, which takes
-  the kernel only for CUDA BF16/FP16 inputs with head dim 64 or 128 and no mask.
-  At head dim 256 (Ideogram 4.6) the kernel runs but gains nothing on an A100
-  (`1×18×4096×256` BF16: `4.38 ms` INT8 vs `4.36 ms` SDPA, same `1.6%` relative
-  error as at 128), so it falls back to lossless SDPA.
+- Every DiT (and SeedVR2 `_sdpa`) dispatches through
+  `int8.scaled_dot_product_attention`. At head dim 256 (Ideogram 4.6) the
+  kernel runs but gains nothing on an A100 (`1×18×4096×256` BF16: `4.38 ms`
+  INT8 vs `4.36 ms` SDPA, same `1.6%` relative error as at 128), so it falls
+  back to lossless SDPA.
 
 ### 3.4 Native FP8 bias rule (`quantization/native_fp8.py`)
 - Always add `bias` **after** `torch._scaled_mm` in `NativeFP8Linear`. Hopper
@@ -485,6 +504,8 @@ changes), so the difference shows across nodes and after a recompile.
 | **Parallel Inductor compile workers (`compile_threads` 32)** | Faster cold compiles (first MOSS render `26.8 s` vs `37.4 s`, Krea and Ideogram within `1 s`), same steady state | The same seed rendered differently from process to process once several models shared a run (max `4/255` on a refine, amplified up to `0.6` by later stages); `accel.compile_module` pins one compile thread, which made every Krea 2, Qwen-Image and Z-Image case of the 117-case matrix bit-identical across processes. The compile cache persists across restarts, so only a new release or new shapes pay the slower compile. |
 | **`cudnn.benchmark = True`** | No measurable gain on H100 (base renders of all five model families and SeedVR2 + blend within ±0.5%), but Ideogram 4.6 renders of one seed differed across processes (mean 0.002, max 0.57) | The search times convolution algorithms per process and may pick different ones each start; compiled sampling amplifies the numeric difference. With the heuristic choice, renders are bit-identical across processes. |
 | **SM80 `int8_attention` on H100 (SM90)** | Slower than native BF16 SDPA | Tuned specifically for Ampere/Ada; Hopper cuDNN WGMMA BF16 SDPA wins in both latency and precision. |
+| **SM80 `int8_attention` on short sequences (`L < 3072`, e.g. SeedVR2 Swin windows)** | A100: `0.42×–0.87×` slower than FlashAttention at `L <= 2048`; SeedVR2 4K turbo DiT regressed `+7.2%` (`1.97 → 2.12 s`) | Activation quantization and kernel launch overhead dominate until `L >= 3072` (`INT8_ATTENTION_MIN_SEQ_LEN`). |
+| **Sharing `compile_repeated_blocks` across Z-Image `noise_refiner` and `layers`** | A100 `2048 × 1152` 9-step DiT: `standard` `6.82 → 9.26 s` (**+36% slower**), `turbo` `4.91 → 7.23 s` (**+47% slower**) | `noise_refiner` runs on image tokens only (`L = 9216`) while `layers` runs on unified tokens (`L = 9344`); sharing one compiled wrapper triggers Dynamo guard thrashing. Compile `model.layers` alone. |
 | **Whole-block `torch.compile` of the SeedVR2 DiT** | >30 min of CPU-side retracing with the GPU idle; never finished | Blocks call the RoPE `lru_cache` (`get_axial_freqs`) and mutate a Python `Cache`, so Dynamo retraces endlessly. Compiling only the tensor submodules (`mlp`, norms) works but saves just `0.11 s` (`0.5%`) for ~`4 s` of cold compile — not worth it. |
 | **`comfy_kitchen.adaln` inside compiled Qwen-Image-2.1 blocks** | A100: `0.167 ms → 0.240 ms` (**1.44× slower**) | Opaque custom-op barrier prevents Inductor from fusing `LayerNorm * (1 + s)` and forces a `zeros_like` shift allocation; compiled eager `LayerNorm * (1 + s)` is strictly faster. |
 | **CUTLASS INT8 residual epilogue (`residual` / `residual_scale`) inside compiled DiT blocks** | A100 end-to-end steady-state: Krea 2 1024×1280 `-0.62%` (`26.45 dB`), Krea 2 2048² `-0.23%` (`17.47 dB` framing shift), MOSS `-0.81%` (`26.20 dB`), Qwen-2.1 Turbo `-0.82%` (`44.03 dB`) | Standalone eager microbenchmarks improved `1.2–2.1×`, but under `torch.compile` Inductor already fuses `x + gate * out` with the following Norm. Moving the add into an opaque custom op breaks Inductor post-fusion (net `<0.9%`) while changing FP32/BF16 residual accumulation order and breaking seed reproducibility. |
@@ -540,10 +561,15 @@ changes), so the difference shows across nodes and after a recompile.
 | Workload | Resolution / Steps | Steady-state latency | Notes |
 | --- | --- | --- | --- |
 | SeedVR2 4K (`ema_7b_fp16` + `ema_vae_fp16`) | `2048² → 4096²` | **`8.84 s`** (was `13.62 s`) | **1.54× (−35.1%)**, **−7.79 GiB** peak VRAM (`33.95 → 26.16 GiB`), `PSNR 53.34 dB / ΔE 0.24` (`vae_encode 1.47 s`, `dit 4.36 s`, `vae_decode 2.83 s`) |
-| Krea 2 INT8 ConvRot (Moody V8) | `1024 × 1280`, 24 steps | `10.89 s` | Compiled blocks + `int8_attention` + fused SwiGLU |
-| Krea 2 INT8 ConvRot (Moody V8) | `2048 × 2048`, 8 steps | `17.24 s` | Peak `29.0 GiB` |
-| Qwen-Image-2.1 Turbo INT8 | `1024 × 1024`, 15 steps | `3.54 s` | Compiled `_forward_cached_impl` + dynamic INT8 + `int8_attention` |
-| Qwen-Image-2.1 Standard BF16 | `1024 × 1024`, 15 steps | `5.22 s` | Compiled `_forward_cached_impl` + `PrefixKVCache` |
+| SeedVR2 4K (`16:9`, `standard` → `turbo`) | `2048 × 1152 → 4096 × 2304` | `4.79 s → 4.34 s` | `tile_batch=2` (`23.7 GiB`), ConvRot INT8 DiT + lossless FlashAttention (`dit 2.41 → 1.97 s`, **−7.2%** vs INT8 attention) |
+| Krea 2 BF16 (Moody V7.0, `standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `10.82 s → 6.84 s` | **1.58×** in turbo (`1352 → 855 ms/step`), compiled blocks + `int8_attention` + fused SwiGLU |
+| Krea 2 INT8 ConvRot (Moody V8, `standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `7.35 s → 6.80 s` | `918 → 850 ms/step`; `1024 × 1280` 24 steps `10.89 s`, `2048²` 8 steps `17.24 s` (`29.0 GiB`) |
+| Krea 2 INT8 Tensorwise (V8 Premium, `standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `7.24 s → 6.70 s` | `905 → 838 ms/step`, native W8A8 (`convrot=False`) |
+| MOSS-Image v7.2 FP8 SFT (`standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `5.42 s → 3.93 s` | **1.38×** (`677 → 491 ms/step`); FP8 dequantized to BF16 in `standard`, ConvRot INT8 + `int8_attention` in `turbo` |
+| MOSS-Image v7.2 FP8 DMD (`standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `6.61 s → 4.57 s` | **1.45×** (`826 → 572 ms/step`); unmerged FP32 DMD adapter in `standard`, fused ConvRot QKV + adapter in `turbo` |
+| Z-Image Turbo (`standard` → `turbo`) | `2048 × 1152`, 9 steps (DiT) | `6.82 s → 4.91 s` | **1.39×** (`758 → 546 ms/step`), `_FusedZFeedForward` + `swiglu_down` + `int8_attention` (`L >= 3072`); compiled VAE decode `675 → 268 ms` (**2.52×**) |
+| Qwen-Image-2.1 BF16 (`standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `6.90 s → 4.74 s` | **1.45×** (`862 → 593 ms/step`), compiled `_forward_cached_impl` + `PrefixKVCache`; `1024²` 15 steps `5.22 → 3.54 s` |
+| Ideogram 4.6 BF16 (`standard` → `turbo`) | `2048 × 1152`, 8 steps (DiT) | `8.42 s → 6.12 s` | **1.38×** (`1052 → 765 ms/step`), fused SwiGLU + lossless FlashAttention (`head_dim=256`) |
 
 ---
 
