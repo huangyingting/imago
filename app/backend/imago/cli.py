@@ -532,7 +532,7 @@ def _log_startup(cfg: WorkflowConfig) -> None:
             logger.warning("disk space %s: %.1f GiB free on %s", storage["level"], storage["free"] / 1024**3, storage["path"])
     logger.info(
         "starting device=%s batch-size=%d model-root=%s "
-        "state-dir=%s prompt-batch-dir=%s",
+        "state-dir=%s source-dir=%s",
         cfg.device,
         cfg.batch_size,
         cfg.model_root,
