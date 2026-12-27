@@ -1,7 +1,7 @@
 import type { Locale, Translate } from "../../../i18n";
 import { Settings2 } from "lucide-react";
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Select } from "../../../components/Select";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { Select } from "../../../components/ui/Select";
 import type { ComparisonOptions, ComparisonSamplingProfile, Sampler, Scheduler } from "../../../types/api";
 import { Disclosure, Field, HelpTip, Switch } from "../../../components/ui";
 import type { ComparisonPlanner } from "../hooks/useComparisonPlanner";

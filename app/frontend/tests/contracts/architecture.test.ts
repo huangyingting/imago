@@ -554,11 +554,9 @@ describe("frontend architecture boundaries", () => {
         const line = body.slice(0, match.index ?? 0).split("\n").length;
         violations.push(`${rel}:${line} -> raw <input type='checkbox'> (use <Checkbox>, <CheckboxCard>, or <Switch>)`);
       }
-      if (rel !== "components/ImageFileInput.tsx") {
-        for (const match of body.matchAll(/<input\b[^>]*type=["']file["']/g)) {
-          const line = body.slice(0, match.index ?? 0).split("\n").length;
-          violations.push(`${rel}:${line} -> raw <input type='file'> (use <FileButton> or <ImageFileInput>)`);
-        }
+      for (const match of body.matchAll(/<input\b[^>]*type=["']file["']/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> raw <input type='file'> (use <FileButton> or <ImageFileInput>)`);
       }
       for (const match of body.matchAll(/<input\b[^>]*type=["']range["']/g)) {
         const line = body.slice(0, match.index ?? 0).split("\n").length;
@@ -568,11 +566,9 @@ describe("frontend architecture boundaries", () => {
         const line = body.slice(0, match.index ?? 0).split("\n").length;
         violations.push(`${rel}:${line} -> raw role='progressbar' (use <ProgressBar>)`);
       }
-      if (rel !== "components/Select.tsx") {
-        for (const match of body.matchAll(/<select\b/g)) {
-          const line = body.slice(0, match.index ?? 0).split("\n").length;
-          violations.push(`${rel}:${line} -> raw <select> (use <Select>)`);
-        }
+      for (const match of body.matchAll(/<select\b/g)) {
+        const line = body.slice(0, match.index ?? 0).split("\n").length;
+        violations.push(`${rel}:${line} -> raw <select> (use <Select>)`);
       }
 
       // Catch raw <label> acting as a file-upload button outside FileButton.
@@ -605,12 +601,6 @@ describe("frontend architecture boundaries", () => {
       for (const match of body.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
         const tokens = extractTokens(match[1] ?? match[2] ?? "");
         for (const token of tokens) {
-          if (token === "segmented__option" && rel === "components/SegmentedControl.tsx") {
-            continue;
-          }
-          if (token === "modal-layer" && rel === "components/Modal.tsx") {
-            continue;
-          }
           const hint = forbiddenElementClasses[token];
           if (hint) {
             const line = body.slice(0, match.index ?? 0).split("\n").length;
@@ -706,21 +696,10 @@ describe("frontend architecture boundaries", () => {
   });
 
   it("prevents shared UI primitives from importing feature modules", () => {
-    const sharedFiles = new Set([
-      "components/Modal.tsx",
-      "components/Select.tsx",
-      "components/SegmentedControl.tsx",
-      "components/SettingsSection.tsx",
-      "components/Tooltip.tsx",
-    ]);
     const violations: string[] = [];
     for (const file of tsFiles) {
       const rel = toPosixRelative(file);
-      if (
-        !rel.startsWith("components/ui/") &&
-        !rel.startsWith("ui/") &&
-        !sharedFiles.has(rel)
-      ) {
+      if (!rel.startsWith("components/ui/") && !rel.startsWith("ui/")) {
         continue;
       }
       const body = readFileSync(file, "utf8");

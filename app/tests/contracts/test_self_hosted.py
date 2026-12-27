@@ -523,7 +523,7 @@ def test_restore_backup_cli_uses_paths_from_existing_config(tmp_path):
 
 def test_fp8_quantize_tiny_fp16_does_not_underflow_to_nan():
     import torch
-    from imago.native_fp8 import _dynamic_per_row_quantize
+    from imago.quantization.native_fp8 import _dynamic_per_row_quantize
 
     tiny = torch.tensor([[1e-4, -2e-4], [0.0, 0.0]], dtype=torch.float16)
     quantized, scale = _dynamic_per_row_quantize(tiny, torch.float8_e4m3fn)

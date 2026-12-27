@@ -18,7 +18,7 @@ import type {
 } from "react";
 
 import { ImageQualityNotice } from "../../components/ImageQualityNotice";
-import type { SelectOption } from "../../components/Select";
+import type { SelectOption } from "../../components/ui/Select";
 import {
   BeforeAfterStage,
   Button,

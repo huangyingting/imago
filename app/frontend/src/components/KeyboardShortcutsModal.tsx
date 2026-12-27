@@ -1,5 +1,5 @@
 import { type MessageKey, useI18n } from "../i18n";
-import { Modal } from "./Modal";
+import { Modal } from "./ui/Modal";
 
 interface ShortcutItem {
   keys: string[];

@@ -7,8 +7,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Modal } from "../../../components/Modal";
-import { SegmentedControl } from "../../../components/SegmentedControl";
+import { Modal } from "../../../components/ui/Modal";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { Button, Notice, RangeField } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { api, errorMessage } from "../../../lib/api";

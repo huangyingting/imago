@@ -41,7 +41,7 @@ from ..moss_image_contract import (
     SHIFT,
 )
 from .assets import validate_assets
-from ...int8 import convert_int8_linears, quantize_turbo
+from ...quantization.int8 import convert_int8_linears, quantize_turbo
 from .checkpoint import load_checkpoint
 from ...models.moss_image import MOSSImageTransformer
 

@@ -1,0 +1,364 @@
+"""Shared FP8 weight-only Marlin layers for CUDA GPUs."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Mapping
+
+import torch
+from torch import Tensor, nn
+
+from . import (
+    FP8Linear,
+    COMPUTE_DTYPES,
+    FLOAT8_DTYPES,
+    replace_fp8_linears,
+)
+
+MARLIN_MIN_CAPABILITY = (7, 5)
+MARLIN_INPUT_DTYPES = COMPUTE_DTYPES
+MARLIN_MIN_THREAD_K = 128
+MARLIN_MIN_THREAD_N = 64
+MARLIN_MAX_PARALLEL = 16
+WEIGHT_ONLY_FP8_BACKENDS = ("auto", "native", "marlin", "convert")
+
+
+@lru_cache(maxsize=1)
+def marlin_kernels_available() -> bool:
+    """Return whether the installed sgl-kernel binary can load."""
+    try:
+        from sgl_kernel import gptq_marlin_gemm, gptq_marlin_repack
+    except (ImportError, OSError, RuntimeError):
+        return False
+    return callable(gptq_marlin_gemm) and callable(gptq_marlin_repack)
+
+
+def device_supports_marlin(
+    device: str | torch.device,
+    input_dtype: torch.dtype | None = None,
+) -> bool:
+    device = torch.device(device)
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return False
+    if input_dtype is not None and input_dtype not in MARLIN_INPUT_DTYPES:
+        return False
+    try:
+        capability = torch.cuda.get_device_capability(device)
+    except (AssertionError, RuntimeError):
+        return False
+    if capability < MARLIN_MIN_CAPABILITY:
+        return False
+    if input_dtype == torch.bfloat16 and capability < (8, 0):
+        return False
+    return marlin_kernels_available()
+
+
+def extract_fp8_scale_metadata(
+    state: Mapping[str, Tensor],
+) -> tuple[dict[str, Tensor], dict[str, Tensor], bool]:
+    """Remove FP8 scale tensors/metadata and map scales to weight keys."""
+    cleaned: dict[str, Tensor] = {}
+    scales: dict[str, Tensor] = {}
+    scaled_checkpoint = any(
+        key.endswith(("scaled_fp8", ".comfy_quant", ".scale_weight", ".weight_scale"))
+        for key in state
+    )
+    for key, tensor in state.items():
+        if key.endswith("scaled_fp8") or key.endswith(".scale_input"):
+            continue
+        if key.endswith(".comfy_quant"):
+            config = json.loads(bytes(tensor.tolist()).decode())
+            if config.get("format") != "float8_e4m3fn":
+                raise RuntimeError(
+                    f"unsupported FP8 quantization format in {key}: "
+                    f"{config.get('format')!r}"
+                )
+            continue
+        if key.endswith(".scale_weight"):
+            scales[f"{key[:-len('.scale_weight')]}.weight"] = tensor
+            continue
+        if key.endswith(".weight_scale"):
+            scales[key[:-len("_scale")]] = tensor
+            continue
+        if key.endswith(".input_scale"):
+            continue
+        cleaned[key] = tensor
+    if scaled_checkpoint:
+        missing = [
+            key
+            for key, tensor in cleaned.items()
+            if tensor.dtype in FLOAT8_DTYPES
+            and tensor.ndim == 2
+            and key not in scales
+        ]
+        if missing:
+            raise RuntimeError(
+                "scaled FP8 checkpoint is missing weight scales for "
+                f"{missing[:3]}"
+            )
+    return cleaned, scales, scaled_checkpoint
+
+
+def _pack_fp8_weight(weight: Tensor) -> Tensor:
+    """Pack a PyTorch ``(N, K)`` FP8 linear weight into GPTQ int32 layout."""
+    if weight.dtype != torch.float8_e4m3fn or weight.ndim != 2:
+        raise TypeError("Marlin requires a 2D float8_e4m3fn weight")
+    return weight.contiguous().view(torch.int32).T.contiguous()
+
+
+def _permute_scales(
+    scales: Tensor,
+    size_k: int,
+    size_n: int,
+    group_size: int,
+) -> Tensor:
+    if group_size != -1 and group_size < size_k:
+        permutation = [i + 8 * j for i in range(8) for j in range(8)]
+    else:
+        permutation = [
+            2 * i + j
+            for i in range(4)
+            for j in (0, 1, 8, 9, 16, 17, 24, 25)
+        ]
+    return (
+        scales.reshape(-1, len(permutation))[:, permutation]
+        .reshape(-1, size_n)
+        .contiguous()
+    )
+
+
+def _fuse_fp8_exponent_bias(scales: Tensor) -> Tensor:
+    target_exponent = 5 if scales.dtype == torch.float16 else 8
+    exponent_bias = 2 ** (target_exponent - 1) - 2 ** (4 - 1)
+    return scales * (torch.ones_like(scales) * 2) ** exponent_bias
+
+
+def _channel_group_scales(
+    scale: Tensor | None,
+    size_k: int,
+    size_n: int,
+    dtype: torch.dtype,
+    device: torch.device,
+) -> tuple[Tensor, int]:
+    if scale is None:
+        return torch.ones((1, size_n), dtype=dtype, device=device), -1
+
+    scale = scale.to(device=device, dtype=dtype)
+    if scale.numel() == 1:
+        return scale.reshape(1, 1).expand(1, size_n).contiguous(), -1
+    if scale.ndim == 1 and scale.numel() == size_n:
+        return scale.reshape(1, size_n).contiguous(), -1
+    if scale.ndim != 2:
+        raise ValueError(
+            f"unsupported FP8 scale shape {tuple(scale.shape)} for "
+            f"weight {(size_n, size_k)}"
+        )
+
+    if scale.shape[1] == size_n and size_k % scale.shape[0] == 0:
+        group_scales = scale
+    elif scale.shape[0] == size_n and size_k % scale.shape[1] == 0:
+        group_scales = scale.T
+    elif size_n % scale.shape[0] == 0 and size_k % scale.shape[1] == 0:
+        block_n = size_n // scale.shape[0]
+        group_scales = scale.T.repeat_interleave(block_n, dim=1)
+    else:
+        raise ValueError(
+            f"unsupported FP8 scale shape {tuple(scale.shape)} for "
+            f"weight {(size_n, size_k)}"
+        )
+    group_size = size_k // group_scales.shape[0]
+    if group_size not in {32, 64, 128}:
+        raise ValueError(f"Marlin does not support FP8 group size {group_size}")
+    return group_scales.contiguous(), group_size
+
+
+class MarlinFP8Linear(FP8Linear):
+    """``nn.Linear`` replacement using FP8 weights and BF16/FP16 activations."""
+
+    #: Its custom GEMM breaks the compiled graph (accel.compile_repeated_blocks).
+    compiles = False
+
+    def __init__(
+        self,
+        qweight: Tensor,
+        scales: Tensor,
+        workspace: Tensor,
+        in_features: int,
+        out_features: int,
+        bias: Tensor | None,
+        adapters: nn.ModuleList | None = None,
+    ):
+        super().__init__()
+        self.in_features = in_features
+        self.out_features = out_features
+        self.input_dtype = scales.dtype
+        self.register_buffer("qweight", qweight)
+        self.register_buffer("scales", scales)
+        self.register_buffer("workspace", workspace)
+        self.bias = (
+            nn.Parameter(bias, requires_grad=False)
+            if bias is not None
+            else None
+        )
+        self._init_adapters(adapters)
+
+    @classmethod
+    def from_weight(
+        cls,
+        weight: Tensor,
+        input_dtype: torch.dtype,
+        *,
+        weight_scale: Tensor | None = None,
+        bias: Tensor | None = None,
+        adapters: nn.ModuleList | None = None,
+    ) -> "MarlinFP8Linear":
+        if input_dtype not in MARLIN_INPUT_DTYPES:
+            raise TypeError(
+                "Marlin FP8 requires float16 or bfloat16 activations, "
+                f"got {input_dtype}"
+            )
+        if weight.device.type != "cuda":
+            raise ValueError("Marlin FP8 weights must be loaded on CUDA")
+        size_n, size_k = weight.shape
+        if size_k % MARLIN_MIN_THREAD_K or size_n % MARLIN_MIN_THREAD_N:
+            raise ValueError(
+                "Marlin FP8 linear dimensions must be divisible by "
+                f"K={MARLIN_MIN_THREAD_K} and N={MARLIN_MIN_THREAD_N}, "
+                f"got K={size_k}, N={size_n}"
+            )
+
+        from sgl_kernel import gptq_marlin_repack
+
+        qweight = gptq_marlin_repack(
+            _pack_fp8_weight(weight),
+            torch.empty(0, dtype=torch.int, device=weight.device),
+            size_k,
+            size_n,
+            8,
+        )
+        scales, group_size = _channel_group_scales(
+            weight_scale,
+            size_k,
+            size_n,
+            input_dtype,
+            weight.device,
+        )
+        scales = _fuse_fp8_exponent_bias(
+            _permute_scales(scales, size_k, size_n, group_size)
+        )
+        workspace_size = max(
+            torch.cuda.get_device_properties(weight.device).multi_processor_count,
+            (size_n // MARLIN_MIN_THREAD_N) * MARLIN_MAX_PARALLEL,
+        )
+        workspace = torch.zeros(
+            workspace_size,
+            dtype=torch.int,
+            device=weight.device,
+        )
+        converted_bias = (
+            bias.detach().to(dtype=input_dtype) if bias is not None else None
+        )
+        return cls(
+            qweight,
+            scales,
+            workspace,
+            size_k,
+            size_n,
+            converted_bias,
+            adapters,
+        )
+
+    def forward(self, inputs: Tensor) -> Tensor:
+        if inputs.dtype not in MARLIN_INPUT_DTYPES:
+            raise TypeError(
+                "Marlin FP8 requires float16 or bfloat16 activations, "
+                f"got {inputs.dtype}"
+            )
+        if inputs.shape[-1] != self.in_features:
+            raise ValueError(
+                f"expected input width {self.in_features}, got {inputs.shape[-1]}"
+            )
+
+        from sgl_kernel import gptq_marlin_gemm
+        from sgl_kernel.scalar_type import scalar_types
+
+        flat = inputs.reshape(-1, self.in_features)
+        output = gptq_marlin_gemm(
+            flat,
+            None,
+            self.qweight,
+            self.scales,
+            None,
+            None,
+            None,
+            None,
+            self.workspace,
+            scalar_types.float8_e4m3fn,
+            flat.shape[0],
+            self.out_features,
+            self.in_features,
+            use_atomic_add=False,
+            use_fp32_reduce=True,
+        ).reshape(inputs.shape[:-1] + (self.out_features,))
+        if self.bias is not None:
+            output.add_(self.bias)
+        return self._add_adapter_outputs(output, inputs)
+
+
+class ScaledFP8Embedding(nn.Module):
+    """Embedding lookup that dequantizes only the selected FP8 rows."""
+
+    def __init__(
+        self,
+        weight: Tensor,
+        scale: Tensor | None,
+        output_dtype: torch.dtype,
+    ):
+        super().__init__()
+        self.register_buffer("weight", weight)
+        self.register_buffer(
+            "scale",
+            torch.ones((), device=weight.device, dtype=output_dtype)
+            if scale is None
+            else scale.to(device=weight.device, dtype=output_dtype),
+        )
+        self.output_dtype = output_dtype
+
+    def forward(self, indices: Tensor) -> Tensor:
+        selected = self.weight.view(torch.uint8)[indices].view(self.weight.dtype)
+        output = selected.to(self.output_dtype)
+        if self.scale.numel() == 1:
+            return output * self.scale
+        if self.scale.numel() == self.weight.shape[0]:
+            return output * self.scale[indices].unsqueeze(-1)
+        raise ValueError(
+            f"unsupported embedding FP8 scale shape {tuple(self.scale.shape)}"
+        )
+
+
+@dataclass(frozen=True)
+class MarlinConversion:
+    converted: int
+    skipped_unaligned: tuple[str, ...]
+
+
+def convert_fp8_linears(
+    model: nn.Module,
+    input_dtype: torch.dtype,
+    weight_scales: Mapping[str, Tensor] | None = None,
+) -> MarlinConversion:
+    """Replace aligned FP8 ``nn.Linear`` modules with Marlin implementations."""
+    converted, skipped = replace_fp8_linears(
+        model,
+        input_dtype,
+        weight_scales,
+        targets=lambda linear: linear.weight.dtype == torch.float8_e4m3fn,
+        replacement=lambda linear, scale: (
+            None
+            if linear.in_features % MARLIN_MIN_THREAD_K or linear.out_features % MARLIN_MIN_THREAD_N
+            else MarlinFP8Linear.from_linear(linear, input_dtype, scale)
+        ),
+    )
+    return MarlinConversion(converted, skipped)

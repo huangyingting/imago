@@ -719,7 +719,7 @@ def test_apply_lokr_rejects_wrong_target_shape():
 @pytest.mark.parametrize("backend", ["native", "marlin", "kernel"])
 @pytest.mark.parametrize("strength", [-0.75, 0.75])
 def test_apply_lokr_retains_packed_base_and_factorized_update(backend, strength):
-    from imago.int8 import ConvRotSpec
+    from imago.quantization.int8 import ConvRotSpec
     from imago.loaders import FP8LoadPlan, Int8LoadPlan
 
     model = torch.nn.Module()
@@ -883,7 +883,7 @@ def test_apply_lora_keeps_fp8_base_and_registers_packed_adapter(backend):
 
 
 def test_apply_lora_reuses_quantized_adapter_for_int8_base():
-    from imago.int8 import ConvRotSpec
+    from imago.quantization.int8 import ConvRotSpec
     from imago.loaders import Int8LoadPlan
 
     model = torch.nn.Module()

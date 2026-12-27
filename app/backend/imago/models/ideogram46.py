@@ -30,7 +30,7 @@ from .. import accel
 from ..bundles import checkpoint_weight_files, checkpoint_weights_dir
 from ..loaders import attach_checkpoint_metadata, build_quantized_dit
 from ..quantization import parse_quantized_checkpoint, strip_checkpoint_prefix
-from ..int8 import (
+from ..quantization.int8 import (
     enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,

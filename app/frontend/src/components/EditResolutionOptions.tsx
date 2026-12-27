@@ -1,6 +1,6 @@
 import type { Translate } from "../i18n";
 import type { ComposerLimits } from "../types/api";
-import type { SelectOption } from "./Select";
+import type { SelectOption } from "./ui/Select";
 
 /** The edit canvas sizes the server offers, its default marked recommended. */
 export function editResolutionSelectOptions(

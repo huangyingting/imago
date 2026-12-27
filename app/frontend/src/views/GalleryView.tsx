@@ -32,9 +32,9 @@ import {
   type GallerySort,
 } from "../features/gallery/domain";
 import { useGalleryCatalog } from "../features/gallery/hooks/useGalleryCatalog";
-import { useGallerySelection } from "../hooks/useGallerySelection";
-import { useGalleryWindow } from "../hooks/useGalleryWindow";
-import { useJustifiedGalleryWindow } from "../hooks/useJustifiedGalleryWindow";
+import { useGallerySelection } from "../features/gallery/hooks/useGallerySelection";
+import { useGalleryWindow } from "../features/gallery/hooks/useGalleryWindow";
+import { useJustifiedGalleryWindow } from "../features/gallery/hooks/useJustifiedGalleryWindow";
 import type { NotificationInput } from "../hooks/useNotifications";
 import type { RouteParamPatch, RouteParams } from "../hooks/useViewNavigation";
 import { useI18n } from "../i18n";

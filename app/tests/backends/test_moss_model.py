@@ -466,7 +466,7 @@ def test_moss_and_seedvr2_can_import_concurrently_from_a_cold_process():
 
 
 def single_file_checkpoint(path, *, fused=True, quantized=False, fp8=None, prefix="model.diffusion_model.", shared=False):
-    from imago.int8 import regular_hadamard
+    from imago.quantization.int8 import regular_hadamard
 
     torch.manual_seed(91)
     model = (
@@ -735,11 +735,11 @@ def test_quantized_single_file_qkv_splits_scales_and_converts_on_cpu(tmp_path):
 
 def test_quantized_native_path_keeps_int8_weights_and_compute_dtype_activations(tmp_path, monkeypatch):
     from imago.backends.moss_image import checkpoint
-    from imago.int8 import dequantize_int8_convrot
+    from imago.quantization.int8 import dequantize_int8_convrot
 
     path = tmp_path / "finetune.safetensors"
     single_file_checkpoint(path, quantized=True)
-    from imago import int8
+    from imago.quantization import int8
 
     monkeypatch.setattr(int8, "resolve_int8_backend", lambda *args: "kernel")
     monkeypatch.setattr(
@@ -794,7 +794,7 @@ def test_fp8_single_file_preserves_scales_and_converts_on_cpu(tmp_path, fused, s
 
 
 def test_fp8_native_path_preserves_weights_and_uses_compute_dtype_activations(tmp_path, monkeypatch):
-    from imago import native_fp8
+    from imago.quantization import native_fp8
     from imago.backends.moss_image.checkpoint import load_checkpoint
     from imago.quantization import dequantize_fp8_weight
 

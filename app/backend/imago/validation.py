@@ -25,7 +25,7 @@ from . import (
     tonal_balance,
     visual_relay,
 )
-from .int8 import INT8_BACKENDS
+from .quantization.int8 import INT8_BACKENDS
 from .defaults import PIPELINE_DEFAULTS
 from .fields import identifier_field, int_field, number_field
 from .limits import (
@@ -39,7 +39,7 @@ from .limits import (
     NEGATIVE_GUIDANCE_CFG,
 )
 from .model_layout import SEEDVR2_DIR
-from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .quantization.marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .negative_prompt import validate_negative_prompt
 from .backends.registry import (
     descriptor_for,

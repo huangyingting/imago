@@ -33,7 +33,7 @@ from imago.seedvr2.parallel import (
 )
 
 from imago.seedvr2.dit import na
-from imago.marlin import WEIGHT_ONLY_FP8_BACKENDS
+from imago.quantization.marlin import WEIGHT_ONLY_FP8_BACKENDS
 
 
 def load_checkpoint_state(path: str, dtype: torch.dtype, device="cpu") -> dict[str, Tensor]:
@@ -206,7 +206,7 @@ class VideoDiffusionInfer():
             accel.tune_backends()
 
         if acceleration_mode == "turbo" and self.device.type == "cuda":
-            from imago.int8 import enable_int8_attention, quantize_turbo
+            from imago.quantization.int8 import enable_int8_attention, quantize_turbo
             from imago.seedvr2.dit.attention import FlashAttentionVarlen
 
             if selected_backend not in ("native", "marlin") and hasattr(self.dit, "blocks"):

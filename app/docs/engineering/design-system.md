@@ -183,7 +183,7 @@ Use `@media (hover: none)` / `@media (pointer: coarse)` only for touch-target si
 
 ## 7. Automated Guardrails
 
-`frontend/tests/architecture.test.ts` and `frontend/tests/theme-styles.test.ts` enforce:
+`frontend/tests/contracts/architecture.test.ts` and `frontend/tests/contracts/theme-styles.test.ts` enforce:
 1. Exact 8-layer `@layer` order and stylesheet imports in `src/styles.css`.
 2. Tailwind CSS v4 token-lock (`--color-*: initial`, `--text-*: initial`, `--radius-*: initial`, `--shadow-*: initial`, `--font-*: initial`, `--breakpoint-*: initial`), descending `@custom-variant` responsive order (`max-desktop` → `max-tablet` → `max-mobile`), and zero self-referencing CSS custom properties (`--x: var(--x)`).
 3. Zero raw color literals outside `styles/tokens/`.
@@ -192,7 +192,7 @@ Use `@media (hover: none)` / `@media (pointer: coarse)` only for touch-target si
 6. Token-only `z-index > 8` declarations.
 7. Canonical width breakpoints (`1180px`, `760px`, `480px`).
 8. Every exported component in `src/components/ui/` (and re-exported via `src/ui/index.ts`) and every core primitive family in `src/styles/primitives/` must be actively used in the application (zero dead primitives), and feature stylesheets may not define custom `::-webkit-scrollbar` blocks (use `.scroll-thin` / `.scroll-none` from `base/reset.css`).
-9. Raw primitive markup (`.button`/`.text-button`/`.icon-button`/`.image-detail__rail-btn`/`.surface-item`/`.media-thumb-btn`/`.media-hud__btn`/`.media-hud__chip`/`.media-btn--pill` on `<button>`, `<label className="... button|icon-button ...">`, `.chip`, `.badge`, `.popover-menu*`, `.empty-state`, `.notice`, `.search-input`, `.field__switch`, `.field__info`, `.field-checkbox*`, `.slider`, `.segmented__option`, `.progress-bar`, `.drawer-backdrop`/`.drawer-panel`, `.modal-layer`, and raw `<details>`, `<input type="checkbox">`, `<input type="file">`, `<input type="range">`, `role="progressbar"`, `<select>`) is forbidden in TSX files outside their canonical shared component modules — callers must compose the shared UI library instead.
+9. Raw primitive markup (`.button`/`.text-button`/`.icon-button`/`.image-detail__rail-btn`/`.surface-item`/`.media-thumb-btn`/`.media-hud__btn`/`.media-hud__chip`/`.media-btn--pill` on `<button>`, `<label className="... button|icon-button ...">`, `.chip`, `.badge`, `.popover-menu*`, `.empty-state`, `.notice`, `.search-input`, `.field__switch`, `.field__info`, `.field-checkbox*`, `.slider`, `.segmented__option`, `.progress-bar`, `.drawer-backdrop`/`.drawer-panel`, `.modal-layer`, and raw `<details>`, `<input type="checkbox">`, `<input type="file">`, `<input type="range">`, `role="progressbar"`, `<select>`) is forbidden in TSX files outside `src/components/ui/` — callers must compose the shared UI library instead.
 10. Every `block--modifier` class rendered in JSX must have a corresponding CSS rule.
 11. Inline `color-mix(...)` expressions and arbitrary Tailwind `[&...]` deep selector hacks are forbidden in TSX — use Tailwind `/opacity` semantic utilities, semantic primitive classes in `styles/primitives/`, or explicit component slot props (`headerClassName`, `contentClassName`, `bodyClassName`).
-12. Shared UI primitives (`src/components/ui/`, `src/ui/`, `Modal`, `Select`, `SegmentedControl`, `SettingsSection`, `Tooltip`) must never import from `src/features/`.
+12. Shared UI primitives (`src/components/ui/` and `src/ui/`) must never import from `src/features/`.

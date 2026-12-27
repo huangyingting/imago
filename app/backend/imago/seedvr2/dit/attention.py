@@ -65,7 +65,7 @@ def _sdpa(
         and q.dtype in (torch.bfloat16, torch.float16)
         and q.shape[-1] in (64, 128)
     ):
-        from imago.int8 import int8_attention
+        from imago.quantization.int8 import int8_attention
 
         out = int8_attention(
             q.transpose(1, 2).contiguous(),

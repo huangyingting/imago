@@ -1,7 +1,7 @@
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Tooltip } from "../Tooltip";
+import { Tooltip } from "./Tooltip";
 import { EmptyState } from "./EmptyState";
 import { RangeField } from "./RangeField";
 

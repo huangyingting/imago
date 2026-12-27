@@ -2,7 +2,7 @@ import { AlertTriangle, Info } from "lucide-react";
 
 import { useI18n, type Translate } from "../i18n";
 import type { ImageQualityReport, ImageQualityWarning } from "../types/api";
-import { Tooltip } from "./Tooltip";
+import { Tooltip } from "./ui/Tooltip";
 import { Chip, Notice } from "./ui";
 
 function localizedWarning(

@@ -2,7 +2,7 @@ import { Check, Download, Heart, MessagesSquare } from "lucide-react";
 import { memo } from "react";
 
 import { useI18n } from "../../../i18n";
-import { Tooltip } from "../../../components/Tooltip";
+import { Tooltip } from "../../../components/ui/Tooltip";
 import { IconButton } from "../../../components/ui";
 import { fileName, formatRelativeTime } from "../../../lib/format";
 import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../../../lib/images";

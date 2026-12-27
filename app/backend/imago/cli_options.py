@@ -15,8 +15,8 @@ from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
 from .backends.registry import known_samplers, known_schedulers, model_settings
 from .bundles import default_loras
 from .config import DEFAULT_SOURCE_RECONCILE_INTERVAL, config_options, load_config
-from .int8 import INT8_BACKENDS
-from .marlin import WEIGHT_ONLY_FP8_BACKENDS
+from .quantization.int8 import INT8_BACKENDS
+from .quantization.marlin import WEIGHT_ONLY_FP8_BACKENDS
 from .planning import ACCELERATION_MODES
 from .profiles import CONFIG_SCHEMA, get_profile
 from .seedvr2 import SeedVR2Config

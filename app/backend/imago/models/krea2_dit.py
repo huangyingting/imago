@@ -20,7 +20,7 @@ import torch.nn.functional as F
 from einops import rearrange
 from torch import Tensor
 
-from ..int8 import (
+from ..quantization.int8 import (
     enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,
@@ -28,7 +28,7 @@ from ..int8 import (
     swiglu_down,
     takes_swiglu_input,
 )
-from ..native_fp8 import NativeFP8Linear, linear_group
+from ..quantization.native_fp8 import NativeFP8Linear, linear_group
 
 
 # Prompt adherence: activation shaping of the stacked text taps before the

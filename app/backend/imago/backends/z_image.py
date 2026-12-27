@@ -22,7 +22,7 @@ from .base import BackendDescriptor, RenderRequest, StageTimer, model_grad_mode
 from .configuration import RuntimeEnvironment, bundle_assets, dit_component, runtime_settings, vae_component
 from .z_image_contract import DENOISE_PROGRAM_ID, DESCRIPTOR, SCHEDULER
 from .render_planning import CompiledRender, GuidancePlan, single_pass
-from ..int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
+from ..quantization.int8 import device_supports_int8_attention, fuse_parallel_linears, quantize_turbo, scaled_dot_product_attention
 
 
 if TYPE_CHECKING:

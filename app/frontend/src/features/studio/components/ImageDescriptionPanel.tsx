@@ -10,13 +10,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { useDropZone } from "../../../hooks/useDropZone";
+import { useDropZone } from "../hooks/useDropZone";
 import { fileName, formatBytes } from "../../../lib/format";
 import {
   clipboardImage,
 } from "../../../lib/imageDescription";
 import { useI18n } from "../../../i18n";
-import { Modal } from "../../../components/Modal";
+import { Modal } from "../../../components/ui/Modal";
 import { Button, Dropzone, FileButton, Notice, Textarea } from "../../../components/ui";
 
 export interface ImageDescriptionSession {

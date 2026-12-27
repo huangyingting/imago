@@ -46,9 +46,10 @@ from .qwen_chat import IMAGE_PAD, chat_conversation, chat_template
 from ..loaders import attach_checkpoint_metadata
 from ..lora import load_lora_file, lora_pairs, lora_scale
 from ..quantization import FLOAT8_DTYPES, FP8_KERNEL_BACKENDS, parse_quantized_checkpoint
-from .. import int8, loaders, marlin, native_fp8, quantization
-from ..marlin import MarlinFP8Linear, ScaledFP8Embedding
-from ..native_fp8 import NativeFP8Linear
+from .. import loaders, quantization
+from ..quantization import int8, marlin, native_fp8
+from ..quantization.marlin import MarlinFP8Linear, ScaledFP8Embedding
+from ..quantization.native_fp8 import NativeFP8Linear
 
 TOKENIZER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "qwen_tokenizer")
 

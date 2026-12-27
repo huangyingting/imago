@@ -5,7 +5,7 @@ import {
   type GenerationField,
   type GenerationFormValues,
 } from "../../../lib/generation";
-import { Select } from "../../../components/Select";
+import { Select } from "../../../components/ui/Select";
 import { Badge, Button, RangeField, Switch } from "../../../components/ui";
 import type { ComposerLimits, Dlss5Preset, NumericRange } from "../../../types/api";
 import type { ComposerTranslate } from "../text";

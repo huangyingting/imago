@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 
-import { Modal } from "../Modal";
+import { Modal } from "./Modal";
 import { Button, type ButtonVariant } from "./Button";
 
 export interface ConfirmDialogProps {

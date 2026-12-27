@@ -1,7 +1,7 @@
 import { Check, Pencil, SlidersHorizontal, X } from "lucide-react";
 import type { RefObject } from "react";
 
-import type { SelectOption } from "../../../components/Select";
+import type { SelectOption } from "../../../components/ui/Select";
 import { serviceLabel, useI18n } from "../../../i18n";
 import type {
   EditSession,

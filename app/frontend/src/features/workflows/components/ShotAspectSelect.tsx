@@ -1,4 +1,4 @@
-import { Select } from "../../../components/Select";
+import { Select } from "../../../components/ui/Select";
 import { isMessageKey, useI18n } from "../../../i18n";
 import type { WorkflowTemplateShot } from "../../../types/api";
 import { SHOT_ASPECT_PRESETS, shotAspectPresetId, withShotAspect } from "../domain";

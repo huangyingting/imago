@@ -1,6 +1,6 @@
 import { FileJson2, Images, Plus } from "lucide-react";
 
-import { SegmentedControl } from "../../../components/SegmentedControl";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { Button, Disclosure, EmptyState, FileButton, SearchInput } from "../../../components/ui";
 import { serviceLabel } from "../../../i18n";
 import type { WorkflowWizardState } from "./useWorkflowWizard";

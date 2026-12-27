@@ -15,7 +15,7 @@ import {
 } from "react";
 
 import { JobRow } from "./QueueJobRow";
-import { SegmentedControl } from "../../components/SegmentedControl";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { IdleLane, SourceLane } from "./SourceLane";
 import { Button, EmptyState, IconButton, Notice } from "../../components/ui";
 import { usePolling } from "../../hooks/usePolling";

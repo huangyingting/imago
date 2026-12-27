@@ -2,7 +2,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../src/lib/api";
-import { computeJustifiedLayout } from "../../src/lib/justifiedLayout";
+import { computeJustifiedLayout } from "../../src/features/gallery/justifiedLayout";
 import { STORAGE_KEYS } from "../../src/lib/storageKeys";
 import type { NotificationInput } from "../../src/hooks/useNotifications";
 import type { ImageRecord } from "../../src/types/api";

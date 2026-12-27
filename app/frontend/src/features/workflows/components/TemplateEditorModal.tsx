@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { Modal } from "../../../components/Modal";
-import { Select } from "../../../components/Select";
+import { Modal } from "../../../components/ui/Modal";
+import { Select } from "../../../components/ui/Select";
 import { Button, Field, Notice, Switch } from "../../../components/ui";
 import { serviceLabel, useI18n } from "../../../i18n";
 import type {

@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
-import { Tooltip } from "../Tooltip";
+import { Tooltip } from "./Tooltip";
 
 export type IconButtonVariant =
   | "default"

@@ -1,7 +1,7 @@
 import { Save } from "lucide-react";
 import type { KeyboardEvent, RefObject } from "react";
 
-import { Modal } from "../../../components/Modal";
+import { Modal } from "../../../components/ui/Modal";
 import { Button, ConfirmDialog, Field } from "../../../components/ui";
 import type { Recipe } from "../../../types/api";
 import type { ComposerTranslate } from "../text";

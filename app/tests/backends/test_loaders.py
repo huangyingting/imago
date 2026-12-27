@@ -677,8 +677,8 @@ def test_load_state_dict_preserves_unprefixed_checkpoint(tmp_path, monkeypatch):
 
 
 def test_weight_only_fp8_auto_converts_when_native_is_unavailable(monkeypatch):
-    import imago.marlin as marlin
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.marlin as marlin
+    import imago.quantization.native_fp8 as native_fp8
 
     monkeypatch.setattr(
         native_fp8,
@@ -704,7 +704,7 @@ def test_weight_only_fp8_auto_converts_when_native_is_unavailable(monkeypatch):
 
 
 def test_weight_only_fp8_auto_prefers_native(monkeypatch):
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.native_fp8 as native_fp8
 
     monkeypatch.setattr(
         native_fp8,
@@ -717,7 +717,7 @@ def test_weight_only_fp8_auto_prefers_native(monkeypatch):
 
 
 def test_native_fp8_requires_supported_device(monkeypatch):
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.native_fp8 as native_fp8
 
     monkeypatch.setattr(
         native_fp8,
@@ -730,7 +730,7 @@ def test_native_fp8_requires_supported_device(monkeypatch):
 
 
 def test_native_fp8_ada_requires_bfloat16(monkeypatch):
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.native_fp8 as native_fp8
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(
@@ -744,7 +744,7 @@ def test_native_fp8_ada_requires_bfloat16(monkeypatch):
 
 
 def test_marlin_support_requires_loadable_binary_kernels(monkeypatch):
-    import imago.marlin as marlin
+    import imago.quantization.marlin as marlin
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(
@@ -885,7 +885,7 @@ def test_int8_dit_auto_conversion_reserves_expanded_state(
     tmp_path,
     monkeypatch,
 ):
-    import imago.int8 as int8
+    import imago.quantization.int8 as int8
     import imago.quantization as quantization
 
     checkpoint_path = tmp_path / "dit.safetensors"
@@ -946,7 +946,7 @@ def test_int8_dit_auto_conversion_reserves_expanded_state(
 
 
 def test_int8_convrot_metadata_is_extracted():
-    from imago.int8 import extract_int8_convrot
+    from imago.quantization.int8 import extract_int8_convrot
 
     marker = torch.tensor(
         list(json.dumps({
@@ -972,7 +972,7 @@ def test_int8_convrot_metadata_is_extracted():
 
 
 def test_int8_convrot_requires_metadata_and_row_scales():
-    from imago.int8 import extract_int8_convrot
+    from imago.quantization.int8 import extract_int8_convrot
 
     marker = torch.tensor(
         list(json.dumps({
@@ -997,7 +997,7 @@ def test_int8_convrot_requires_metadata_and_row_scales():
 @pytest.mark.parametrize("header_prefix", ["", "model.diffusion_model.", "diffusion_model."])
 @pytest.mark.parametrize("state_prefix", ["", "model.diffusion_model.", "diffusion_model."])
 def test_int8_header_metadata_matches_layer_prefixes(header_prefix, state_prefix):
-    from imago.int8 import extract_int8_convrot
+    from imago.quantization.int8 import extract_int8_convrot
 
     key = state_prefix + "layer"
     state = {
@@ -1029,7 +1029,7 @@ def test_int8_header_metadata_matches_layer_prefixes(header_prefix, state_prefix
 
 
 def test_int8_embedded_marker_takes_precedence_over_header_metadata():
-    from imago.int8 import extract_int8_convrot
+    from imago.quantization.int8 import extract_int8_convrot
 
     marker = torch.tensor(
         list(json.dumps({"convrot": True, "convrot_groupsize": 4}).encode()),
@@ -1069,7 +1069,7 @@ def test_int8_embedded_marker_takes_precedence_over_header_metadata():
     ],
 )
 def test_int8_header_metadata_rejects_invalid_or_missing_layer_config(payload, error):
-    from imago.int8 import extract_int8_convrot
+    from imago.quantization.int8 import extract_int8_convrot
 
     state = {
         "layer.weight": torch.ones(8, 16, dtype=torch.int8),
@@ -1085,7 +1085,7 @@ def test_int8_header_metadata_rejects_invalid_or_missing_layer_config(payload, e
 
 
 def test_int8_tensorwise_scalar_scale_extracts_and_dequantizes_without_convrot():
-    from imago.int8 import dequantize_int8_convrot, extract_int8_convrot
+    from imago.quantization.int8 import dequantize_int8_convrot, extract_int8_convrot
 
     raw_weight = torch.tensor([[10, -20, 30, -40], [5, -15, 25, -35]], dtype=torch.int8)
     marker = torch.tensor(
@@ -1110,7 +1110,7 @@ def test_int8_tensorwise_scalar_scale_extracts_and_dequantizes_without_convrot()
 
 @pytest.mark.parametrize("backend", ["convert", "kernel"])
 def test_krea2_loads_header_only_int8_checkpoint(tmp_path, monkeypatch, backend):
-    from imago.int8 import regular_hadamard
+    from imago.quantization.int8 import regular_hadamard
     from imago.models.krea2_dit import Krea2Config, SingleStreamDiT
 
     model = SingleStreamDiT(Krea2Config(
@@ -1140,7 +1140,7 @@ def test_krea2_loads_header_only_int8_checkpoint(tmp_path, monkeypatch, backend)
     )
 
     if backend == "kernel":
-        monkeypatch.setattr("imago.int8.resolve_int8_backend", lambda *_args: "kernel")
+        monkeypatch.setattr("imago.quantization.int8.resolve_int8_backend", lambda *_args: "kernel")
     loaded = krea2_loading.load_dit(str(path), device="cpu", dtype=torch.bfloat16,
                               int8_backend=backend)
 
@@ -1159,7 +1159,7 @@ def test_krea2_loads_header_only_int8_checkpoint(tmp_path, monkeypatch, backend)
 
 
 def test_header_int8_metadata_survives_component_projection(tmp_path):
-    from imago.int8 import extract_int8_convrot
+    from imago.quantization.int8 import extract_int8_convrot
     from imago.quantization import parse_quantized_checkpoint
 
     path = tmp_path / "qwen.safetensors"
@@ -1194,7 +1194,7 @@ def test_header_int8_metadata_survives_component_projection(tmp_path):
 
 
 def test_int8_convrot_cpu_conversion_unrotates_weight():
-    from imago.int8 import (
+    from imago.quantization.int8 import (
         ConvRotSpec,
         dequantize_int8_convrot,
         regular_hadamard,
@@ -1224,7 +1224,7 @@ def test_int8_convrot_cpu_conversion_unrotates_weight():
 
 
 def test_int8_conversion_size_expands_only_marked_weights():
-    from imago.int8 import ConvRotSpec, converted_int8_state_nbytes
+    from imago.quantization.int8 import ConvRotSpec, converted_int8_state_nbytes
 
     state = {
         "layer.weight": torch.ones(8, 256, dtype=torch.int8),
@@ -1243,7 +1243,7 @@ def test_int8_conversion_size_expands_only_marked_weights():
 
 
 def test_legacy_scaled_fp8_metadata_is_extracted():
-    from imago.marlin import extract_fp8_scale_metadata
+    from imago.quantization.marlin import extract_fp8_scale_metadata
 
     state = {
         "model.scaled_fp8": torch.ones(2),
@@ -1263,7 +1263,7 @@ def test_legacy_scaled_fp8_metadata_is_extracted():
 
 
 def test_embedded_scaled_fp8_metadata_is_extracted():
-    from imago.marlin import extract_fp8_scale_metadata
+    from imago.quantization.marlin import extract_fp8_scale_metadata
 
     config = torch.tensor(
         list(json.dumps({
@@ -1289,7 +1289,7 @@ def test_embedded_scaled_fp8_metadata_is_extracted():
 
 
 def test_file_metadata_style_weight_scales_mark_checkpoint_as_scaled():
-    from imago.marlin import extract_fp8_scale_metadata
+    from imago.quantization.marlin import extract_fp8_scale_metadata
 
     state = {
         "model.layer.weight": torch.ones(
@@ -1306,7 +1306,7 @@ def test_file_metadata_style_weight_scales_mark_checkpoint_as_scaled():
 
 
 def test_scaled_fp8_metadata_requires_every_matrix_scale():
-    from imago.marlin import extract_fp8_scale_metadata
+    from imago.quantization.marlin import extract_fp8_scale_metadata
 
     state = {
         "model.first.weight": torch.ones(
@@ -1323,7 +1323,7 @@ def test_scaled_fp8_metadata_requires_every_matrix_scale():
 
 
 def test_scaled_fp8_embedding_dequantizes_selected_rows_only():
-    from imago.marlin import ScaledFP8Embedding
+    from imago.quantization.marlin import ScaledFP8Embedding
 
     weight = torch.arange(24, dtype=torch.float32).reshape(6, 4).to(
         torch.float8_e4m3fn
@@ -1347,7 +1347,7 @@ def test_scaled_fp8_embedding_dequantizes_selected_rows_only():
 
 
 def test_unaligned_fp8_linear_merges_lora_before_fallback():
-    from imago.marlin import convert_fp8_linears
+    from imago.quantization.marlin import convert_fp8_linears
     from imago.quantization import add_low_rank_adapter
 
     linear = torch.nn.Linear(64, 64, bias=False)
@@ -1381,7 +1381,7 @@ def test_unaligned_fp8_linear_merges_lora_before_fallback():
 
 @pytest.mark.parametrize("adapter_kind", ["lora", "lokr"])
 def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch, adapter_kind):
-    from imago.native_fp8 import NativeFP8Linear
+    from imago.quantization.native_fp8 import NativeFP8Linear
     from imago.quantization import KroneckerAdapter, LowRankAdapter
 
     weight = torch.randn(16, 16).to(torch.float8_e4m3fn)
@@ -1438,7 +1438,7 @@ def test_native_fp8_linear_applies_scales_bias_and_adapter(monkeypatch, adapter_
 
 
 def test_native_fp8_scalar_scale_expands_for_rowwise_kernel():
-    from imago.native_fp8 import _linear_weight_scale
+    from imago.quantization.native_fp8 import _linear_weight_scale
 
     scale = _linear_weight_scale(
         torch.tensor(0.125),
@@ -1454,7 +1454,7 @@ def test_native_fp8_scalar_scale_expands_for_rowwise_kernel():
 
 
 def test_native_fp8_conversion_falls_back_for_block_scales():
-    from imago.native_fp8 import convert_native_fp8_linears
+    from imago.quantization.native_fp8 import convert_native_fp8_linears
 
     linear = torch.nn.Linear(32, 16, bias=False)
     linear.weight = torch.nn.Parameter(
@@ -1476,8 +1476,8 @@ def test_native_fp8_conversion_falls_back_for_block_scales():
 
 
 def test_native_fp8_finalization_preserves_packed_buffer_dtypes(monkeypatch):
-    import imago.native_fp8 as native_fp8
-    from imago.native_fp8 import NativeFP8Conversion, NativeFP8Linear
+    import imago.quantization.native_fp8 as native_fp8
+    from imago.quantization.native_fp8 import NativeFP8Conversion, NativeFP8Linear
 
     model = torch.nn.Module()
     model.layer = NativeFP8Linear(
@@ -1518,7 +1518,8 @@ def test_spandrel_dat_bf16_and_scunet_eager_fp16_policies():
     (True, "float8_e5m2", None),
 ])
 def test_auto_fp8_marlin_fallback_is_opt_in_and_needs_e4m3fn(monkeypatch, fallback, weight_dtype, expected):
-    from imago import marlin, native_fp8, quantization
+    from imago import quantization
+    from imago.quantization import marlin, native_fp8
 
     monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda device, dtype=None: False)
     monkeypatch.setattr(marlin, "device_supports_marlin", lambda device, dtype=None: True)
@@ -1540,7 +1541,8 @@ def test_auto_fp8_marlin_fallback_is_opt_in_and_needs_e4m3fn(monkeypatch, fallba
 
 @pytest.mark.skipif(not hasattr(torch, "float8_e5m2"), reason="PyTorch build has no float8 dtype")
 def test_explicit_marlin_rejects_fp8_formats_it_cannot_run(monkeypatch):
-    from imago import marlin, quantization
+    from imago import quantization
+    from imago.quantization import marlin
 
     monkeypatch.setattr(marlin, "device_supports_marlin", lambda device, dtype=None: True)
     checkpoint = quantization.parse_quantized_checkpoint({"weight": torch.ones(2, 2).to(torch.float8_e5m2)})
@@ -1554,7 +1556,8 @@ def test_explicit_marlin_rejects_fp8_formats_it_cannot_run(monkeypatch):
 
 @pytest.mark.skipif(not hasattr(torch, "float8_e4m3fn"), reason="PyTorch build has no float8 dtype")
 def test_mixed_storage_keeps_checkpoint_dtypes_on_a_kernel_backend(monkeypatch):
-    from imago import native_fp8, quantization
+    from imago import quantization
+    from imago.quantization import native_fp8
 
     monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda device, dtype=None: True)
     monkeypatch.setattr(

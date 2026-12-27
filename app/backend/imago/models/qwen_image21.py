@@ -21,7 +21,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch import Tensor
 
-from ..int8 import (
+from ..quantization.int8 import (
     ConvRotInt8Linear,
     enable_int8_attention,
     fuse_parallel_linears,

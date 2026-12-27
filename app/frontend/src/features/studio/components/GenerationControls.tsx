@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Dices } from "lucide-react";
 
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Select } from "../../../components/Select";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { Select } from "../../../components/ui/Select";
 import { Button, RangeField, Switch } from "../../../components/ui";
 import {
   clampSteps,

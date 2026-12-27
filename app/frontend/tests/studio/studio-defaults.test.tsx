@@ -2,7 +2,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { api } from "../../src/lib/api";
-import { useStudioDraft } from "../../src/hooks/useStudioDraft";
+import { useStudioDraft } from "../../src/features/studio/hooks/useStudioDraft";
 import { STORAGE_KEYS } from "../../src/lib/storageKeys";
 import { INITIAL_GENERATION_FORM, type PendingGenerationRemix } from "../../src/lib/generation";
 import type { ComposerOptions, GenerationDefaults, Recipe } from "../../src/types/api";

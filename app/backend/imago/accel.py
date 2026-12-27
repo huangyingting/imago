@@ -19,9 +19,9 @@ import types
 from typing import Any, TypeVar
 
 import torch
-from .native_fp8 import device_supports_native_fp8
-from .marlin import device_supports_marlin
-from .int8 import device_supports_int8, device_supports_int8_attention
+from .quantization.native_fp8 import device_supports_native_fp8
+from .quantization.marlin import device_supports_marlin
+from .quantization.int8 import device_supports_int8, device_supports_int8_attention
 
 logger = logging.getLogger(__name__)
 

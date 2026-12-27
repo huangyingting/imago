@@ -18,7 +18,8 @@ import pytest
 import torch
 from omegaconf import OmegaConf
 
-from imago import loaders, marlin, native_fp8, quantization
+from imago import loaders, quantization
+from imago.quantization import marlin, native_fp8
 from imago.quantization import AUTO_CONVERT_HEADROOM_BYTES, FLOAT8_DTYPES
 
 pytestmark = pytest.mark.skipif(

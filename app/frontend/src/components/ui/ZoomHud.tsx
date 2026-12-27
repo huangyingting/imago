@@ -1,7 +1,7 @@
 import { Minus, Plus, RotateCcw } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
-import { Tooltip } from "../Tooltip";
+import { Tooltip } from "./Tooltip";
 import type { TooltipPlacement } from "./IconButton";
 
 export interface HudButtonProps

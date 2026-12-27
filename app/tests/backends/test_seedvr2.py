@@ -335,9 +335,9 @@ def test_dit_assign_loading_finishes_on_the_configured_device_and_dtype(monkeypa
 
 def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
     import imago.loaders as loaders
-    import imago.marlin as marlin
+    import imago.quantization.marlin as marlin
 
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.native_fp8 as native_fp8
 
     monkeypatch.setattr(native_fp8, "device_supports_native_fp8", lambda _device, _dtype=None: False)
     monkeypatch.setattr(
@@ -354,7 +354,7 @@ def test_forced_float8_backends_reject_unsupported_devices(monkeypatch):
 
 
 def test_marlin_fp8_scale_bias_adjustment():
-    from imago.marlin import _fuse_fp8_exponent_bias
+    from imago.quantization.marlin import _fuse_fp8_exponent_bias
 
     bf16 = _fuse_fp8_exponent_bias(torch.ones(1, dtype=torch.bfloat16))
     fp16 = _fuse_fp8_exponent_bias(torch.ones(1, dtype=torch.float16))

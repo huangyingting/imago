@@ -1,7 +1,7 @@
 import { Layers, Wand2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { SegmentedControl } from "../components/SegmentedControl";
+import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { Badge, EmptyState, HelpTip, Notice } from "../components/ui";
 import { TemplateEditorModal } from "../features/workflows/components/TemplateEditorModal";
 import { WorkflowRunMonitor } from "../features/workflows/components/WorkflowRunMonitor";

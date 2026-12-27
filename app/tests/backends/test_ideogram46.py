@@ -314,7 +314,7 @@ def test_diffusers_key_fusion_and_sharded_and_single_file_loading(tmp_path: Path
 
 
 def test_prequantized_int8_convrot_checkpoint_loading(tmp_path: Path):
-    from imago.int8 import regular_hadamard
+    from imago.quantization.int8 import regular_hadamard
 
     torch.manual_seed(7)
     cfg = _tiny_config()

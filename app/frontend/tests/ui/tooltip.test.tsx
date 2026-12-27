@@ -1,7 +1,7 @@
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Tooltip } from "../../src/components/Tooltip";
+import { Tooltip } from "../../src/components/ui/Tooltip";
 import { render } from "../harness";
 
 function bubbles() {

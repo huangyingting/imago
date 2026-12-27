@@ -16,8 +16,8 @@ import type {
   RefObject,
 } from "react";
 
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Tooltip } from "../../../components/Tooltip";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { Tooltip } from "../../../components/ui/Tooltip";
 import {
   Badge,
   EmptyState,

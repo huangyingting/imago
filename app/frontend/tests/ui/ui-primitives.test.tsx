@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SegmentedControl } from "../../src/components/SegmentedControl";
+import { SegmentedControl } from "../../src/components/ui/SegmentedControl";
 import {
   BeforeAfterStage,
   Button,

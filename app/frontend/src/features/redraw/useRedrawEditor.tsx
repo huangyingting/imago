@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 
-import { type SelectOption } from "../../components/Select";
+import { type SelectOption } from "../../components/ui/Select";
 import { useI18n } from "../../i18n";
 import { api, errorMessage, exactSeed } from "../../lib/api";
 import { type CanvasRect, canvasPngDataUrl, canvasPointerCoords, loadImage, newCanvas } from "../../lib/canvas";

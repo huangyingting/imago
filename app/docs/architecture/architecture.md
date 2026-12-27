@@ -60,7 +60,7 @@ flowchart TB
         RES[components.py, residency.py, memory_admission.py]
         LOAD[loaders.py and lora.py]
         MODELS[models]
-        QUANT[quantization.py, marlin.py, int8.py]
+        QUANT[quantization/ package]
     end
 
     subgraph Artifacts
@@ -556,10 +556,10 @@ before model-specific loading. The backend layers are:
 
 | Module | Responsibility |
 | --- | --- |
-| `quantization.py` | format classification, storage estimate, reservations, adapters |
-| `marlin.py` | FP8 W8A16 packed linears and dequantization |
-| `native_fp8.py` | native CUDA FP8 linears with dynamic activation quantization |
-| `int8.py` | ConvRot metadata, conversion, and W8A8 kernel linears |
+| `quantization/__init__.py` | format classification, storage estimate, reservations, adapters |
+| `quantization/marlin.py` | FP8 W8A16 packed linears and dequantization |
+| `quantization/native_fp8.py` | native CUDA FP8 linears with dynamic activation quantization |
+| `quantization/int8.py` | ConvRot metadata, conversion, and W8A8 kernel linears |
 | `loaders.py` | per-model backend decision and strict state assignment |
 
 Every DiT, SeedVR2's included, loads through the same path:

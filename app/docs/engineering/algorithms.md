@@ -731,7 +731,7 @@ group sizes 32, 64, or 128.
 `auto` selects native FP8 where the device runs it and otherwise converts to
 the compute dtype under a conversion reservation.
 
-Native FP8 (`native_fp8.py`) keeps FP8 weights and quantizes activations to
+Native FP8 (`quantization/native_fp8.py`) keeps FP8 weights and quantizes activations to
 FP8 E4M3 per row at run time, then runs `torch._scaled_mm` with the row
 scales; the bias is added afterwards. It requires CUDA compute capability at
 least 8.9 (on 8.9, BF16 compute only) and in- and out-features divisible by 16;
@@ -1127,8 +1127,8 @@ but not to guarantee platform-independent identical pixels.
 | Krea 2 Identity Edit geometry and attention | `backends/krea2/edit.py` |
 | Krea 2 style reference, visual relay and structure control | `backends/krea2/style_reference.py`, `backends/krea2/relay.py` |
 | Depth estimation | `depth_estimation.py` |
-| Checkpoint classification and reservations | `quantization.py` |
-| FP8 and INT8 kernels | `native_fp8.py`, `marlin.py`, `int8.py` |
+| Checkpoint classification and reservations | `quantization/__init__.py` |
+| FP8 and INT8 kernels | `quantization/{native_fp8,marlin,int8}.py` |
 | Model loading and LoRA | `loaders.py`, `lora.py` |
 | Generic resize and tiled accumulation | `image_ops.py`, `upscale.py`, `tiling.py` |
 | Tiled redraw | `backends/refine_tiling.py`, `tiled_redraw.py` (settings) |

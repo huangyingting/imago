@@ -569,7 +569,7 @@ def test_single_image_output_does_not_copy_and_batches_still_concatenate(monkeyp
 
 @pytest.mark.parametrize("native", [False, True])
 def test_fp8_auto_native_hardware_precedes_conversion_reservation(monkeypatch, native):
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.native_fp8 as native_fp8
     import imago.quantization as quantization
 
     class TinyDiT(nn.Linear):
@@ -616,8 +616,8 @@ def test_fp8_auto_native_hardware_precedes_conversion_reservation(monkeypatch, n
 def test_native_auto_reservation_gate_passes_compute_dtype(
     monkeypatch, capability, dtype, native
 ):
-    import imago.marlin as marlin
-    import imago.native_fp8 as native_fp8
+    import imago.quantization.marlin as marlin
+    import imago.quantization.native_fp8 as native_fp8
     import imago.quantization as quantization
 
     class TinyDit(nn.Linear):

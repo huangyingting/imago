@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { editResolutionSelectOptions } from "../components/EditResolutionOptions";
-import type { SelectOption } from "../components/Select";
+import type { SelectOption } from "../components/ui/Select";
 import { EditCompareStage } from "../features/edit/EditCompareStage";
 import { EditChatHeader } from "../features/edit/components/EditChatHeader";
 import { EditEmptyCreator } from "../features/edit/components/EditEmptyCreator";

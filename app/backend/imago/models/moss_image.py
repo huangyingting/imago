@@ -15,7 +15,7 @@ from diffusers.configuration_utils import ConfigMixin, register_to_config
 from diffusers.models.modeling_utils import ModelMixin
 from torch import Tensor, nn
 
-from ..int8 import (
+from ..quantization.int8 import (
     enable_int8_attention,
     fuse_parallel_linears,
     quantize_turbo,

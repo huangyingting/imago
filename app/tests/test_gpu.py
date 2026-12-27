@@ -205,7 +205,7 @@ def test_seedvr2_gpu_color_correction_preserves_numerics(monkeypatch):
 
 @pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float16])
 def test_marlin_fp8_linear_matches_compute_dtype(dtype):
-    from imago.marlin import (
+    from imago.quantization.marlin import (
         MarlinFP8Linear,
         device_supports_marlin,
     )
@@ -241,7 +241,7 @@ def test_marlin_fp8_linear_matches_compute_dtype(dtype):
 
 
 def test_marlin_fp8_linear_applies_channel_scales():
-    from imago.marlin import MarlinFP8Linear, device_supports_marlin
+    from imago.quantization.marlin import MarlinFP8Linear, device_supports_marlin
 
     if not device_supports_marlin("cuda", torch.bfloat16):
         pytest.skip("optional Marlin kernels are not installed")
@@ -269,7 +269,7 @@ def test_marlin_fp8_linear_applies_channel_scales():
 
 
 def test_marlin_fp8_linear_applies_group_scales():
-    from imago.marlin import MarlinFP8Linear, device_supports_marlin
+    from imago.quantization.marlin import MarlinFP8Linear, device_supports_marlin
 
     if not device_supports_marlin("cuda", torch.bfloat16):
         pytest.skip("optional Marlin kernels are not installed")
@@ -301,7 +301,7 @@ def test_marlin_fp8_linear_applies_group_scales():
 
 
 def test_convrot_int8_linear_matches_dequantized_weight():
-    from imago.int8 import (
+    from imago.quantization.int8 import (
         ConvRotInt8Linear,
         ConvRotSpec,
         dequantize_int8_convrot,
@@ -353,7 +353,7 @@ def test_convrot_int8_linear_matches_dequantized_weight():
 def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
     from imago.backends.krea2 import loading as krea2_loading
-    from imago.marlin import MarlinFP8Linear
+    from imago.quantization.marlin import MarlinFP8Linear
 
     checkpoint = (
         Path(model_root)
@@ -417,7 +417,7 @@ def test_public_scaled_fp8_krea2_dit_matches_conversion_with_lora(model_root):
     [(256, 128, False), (8192, 3072, True)],
 )
 def test_native_fp8_linear_matches_dequantized_reference(width, output_width, with_bias):
-    from imago.native_fp8 import NativeFP8Linear
+    from imago.quantization.native_fp8 import NativeFP8Linear
 
     torch.manual_seed(18)
     source = torch.randn(output_width, width, device="cuda", dtype=torch.bfloat16)
@@ -455,7 +455,7 @@ def test_native_fp8_linear_matches_dequantized_reference(width, output_width, wi
 
 
 def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
-    from imago.marlin import MarlinFP8Linear
+    from imago.quantization.marlin import MarlinFP8Linear
     from imago.models.text_encoder import Qwen3VLTextEncoder
     from imago.backends.krea2 import conditioning as krea2_conditioning
 
@@ -490,7 +490,7 @@ def test_public_scaled_fp8_qwen_encodes_with_marlin(model_root):
 def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
     from imago import loaders, lora
     from imago.backends.krea2 import loading as krea2_loading
-    from imago.int8 import ConvRotInt8Linear
+    from imago.quantization.int8 import ConvRotInt8Linear
 
     checkpoint = (
         Path(model_root)
@@ -545,7 +545,7 @@ def test_public_int8_convrot_krea2_matches_conversion_with_lora(model_root):
 
 
 def test_public_int8_convrot_qwen_encodes(model_root):
-    from imago.int8 import ConvRotInt8Linear
+    from imago.quantization.int8 import ConvRotInt8Linear
     from imago.models.text_encoder import Qwen3VLTextEncoder
     from imago.backends.krea2 import conditioning as krea2_conditioning
 

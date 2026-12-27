@@ -1,7 +1,7 @@
 import { Search, X } from "lucide-react";
 import type { Ref } from "react";
 
-import { Tooltip } from "../Tooltip";
+import { Tooltip } from "./Tooltip";
 
 export interface SearchInputProps {
   value: string;

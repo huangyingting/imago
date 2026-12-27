@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { computeJustifiedLayout } from "../../src/lib/justifiedLayout";
+import { computeJustifiedLayout } from "../../src/features/gallery/justifiedLayout";
 
 describe("computeJustifiedLayout", () => {
   it("packs landscape and portrait tiles into flush equal-height rows", () => {

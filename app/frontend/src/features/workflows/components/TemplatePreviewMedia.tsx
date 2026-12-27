@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Columns2, Layers } from "lucide-react";
 
-import { Tooltip } from "../../../components/Tooltip";
+import { Tooltip } from "../../../components/ui/Tooltip";
 import { Badge, BeforeAfterStage } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { TemplatePreview, TemplatePreviewFrame } from "../../../types/api";

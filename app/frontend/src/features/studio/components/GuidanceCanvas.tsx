@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { ArrowLeftRight, Compass, Layers, LoaderCircle, Palette, Upload, X } from "lucide-react";
 
-import { useDropZone } from "../../../hooks/useDropZone";
-import { ImageFileInput } from "../../../components/ImageFileInput";
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Select } from "../../../components/Select";
+import { useDropZone } from "../hooks/useDropZone";
+import { ImageFileInput } from "../../../components/ui/ImageFileInput";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { Select } from "../../../components/ui/Select";
 import { Button, Disclosure, Dropzone, FileButton, IconButton, RangeField } from "../../../components/ui";
 import type {
   IdentityReference,

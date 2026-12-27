@@ -13,7 +13,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { createPortal } from "react-dom";
 
-import { Select, type SelectOption } from "./Select";
+import { Select, type SelectOption } from "./ui/Select";
 import type { NotificationInput } from "../hooks/useNotifications";
 import { useDialogFocus, useScrollLock } from "../hooks/useOverlay";
 import { zoomKeyAction } from "../hooks/useZoomPan";

@@ -5,7 +5,7 @@ import { formatDuration } from "../lib/format";
 import { describeService, laneProgress } from "../lib/service";
 import { useI18n } from "../i18n";
 import type { JobCounts, ServiceStatus, StreamState } from "../types/api";
-import { Tooltip } from "./Tooltip";
+import { Tooltip } from "./ui/Tooltip";
 
 interface StatusBarProps {
   status: ServiceStatus | null;

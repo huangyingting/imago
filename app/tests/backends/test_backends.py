@@ -426,7 +426,13 @@ def test_shared_code_does_not_import_model_family_internals(name):
 
 # Shared adapter and weight code takes a family's key mapper and targets as
 # arguments, so it names no family at all, not even in comments.
-_FAMILY_NEUTRAL = ("lora.py", "asset_checks.py", "quantization.py", "int8.py", "loaders.py")
+_FAMILY_NEUTRAL = (
+    "lora.py",
+    "asset_checks.py",
+    "quantization/__init__.py",
+    "quantization/int8.py",
+    "loaders.py",
+)
 
 
 def _family_terms() -> set[str]:

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { STUDIO_DRAFT_DELAY_MS, useStudioDraft } from "../../src/hooks/useStudioDraft";
+import { STUDIO_DRAFT_DELAY_MS, useStudioDraft } from "../../src/features/studio/hooks/useStudioDraft";
 import { STORAGE_KEYS } from "../../src/lib/storageKeys";
 import { render, renderHook } from "../harness";
 import { act } from "react";

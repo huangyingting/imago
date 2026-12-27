@@ -3,8 +3,8 @@ import type { KeyboardEvent } from "react";
 
 import { GalleryCard } from "./GalleryCard";
 import { Button, EmptyState } from "../../../components/ui";
-import type { useGalleryWindow } from "../../../hooks/useGalleryWindow";
-import type { useJustifiedGalleryWindow } from "../../../hooks/useJustifiedGalleryWindow";
+import type { useGalleryWindow } from "../hooks/useGalleryWindow";
+import type { useJustifiedGalleryWindow } from "../hooks/useJustifiedGalleryWindow";
 import { useI18n } from "../../../i18n";
 import { errorMessage } from "../../../lib/api";
 import type { ImageRecord } from "../../../types/api";

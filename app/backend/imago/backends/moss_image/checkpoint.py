@@ -12,7 +12,7 @@ import torch
 from safetensors import SafetensorError, safe_open
 from torch import Tensor
 
-from ...int8 import (
+from ...quantization.int8 import (
     ConvRotSpec,
 )
 from ...models.moss_image import MOSSImageTransformer

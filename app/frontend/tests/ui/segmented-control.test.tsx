@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { SegmentedControl } from "../../src/components/SegmentedControl";
+import { SegmentedControl } from "../../src/components/ui/SegmentedControl";
 import { render } from "../harness";
 
 function SizeProbe({ initial = "m" }: { initial?: string }) {

@@ -10,8 +10,8 @@ import {
 } from "lucide-react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import { SegmentedControl } from "../../components/SegmentedControl";
-import { Tooltip } from "../../components/Tooltip";
+import { SegmentedControl } from "../../components/ui/SegmentedControl";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { Badge, Button, Disclosure, IconButton, KeyValueGrid, Textarea } from "../../components/ui";
 import { useI18n } from "../../i18n";
 import { fileName, formatBytes, formatDate } from "../../lib/format";

@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 
-import { Select } from "../../../components/Select";
+import { Select } from "../../../components/ui/Select";
 import { Button, RangeField, Switch } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import {

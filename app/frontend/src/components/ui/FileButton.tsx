@@ -1,8 +1,8 @@
 import type { InputHTMLAttributes, ReactNode, Ref } from "react";
 import { LoaderCircle } from "lucide-react";
 
-import { IMAGE_UPLOAD_TYPES } from "../ImageFileInput";
-import { Tooltip } from "../Tooltip";
+import { IMAGE_UPLOAD_TYPES } from "./ImageFileInput";
+import { Tooltip } from "./Tooltip";
 import type { ButtonSize, ButtonVariant } from "./Button";
 import type { TooltipPlacement } from "./IconButton";
 

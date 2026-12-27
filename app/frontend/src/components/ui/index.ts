@@ -1,4 +1,4 @@
-export { Modal } from "../Modal";
+export { Modal } from "./Modal";
 export { Badge, type BadgeTone } from "./Badge";
 export {
   BeforeAfterStage,
@@ -20,6 +20,7 @@ export { Dropzone } from "./Dropzone";
 export { EmptyState } from "./EmptyState";
 export { Field, fieldControlDescription, type FieldProps } from "./Field";
 export { FileButton, type FileButtonProps } from "./FileButton";
+export { HeaderPopover } from "./HeaderPopover";
 export { HelpTip, type HelpTipProps } from "./HelpTip";
 export {
   IconButton,
@@ -30,6 +31,7 @@ export {
   type IconButtonVariant,
   type TooltipPlacement,
 } from "./IconButton";
+export { ImageFileInput } from "./ImageFileInput";
 export {
   InlineConfirmButton,
   type InlineConfirmButtonProps,
@@ -57,12 +59,16 @@ export {
 export { ProgressBar, type ProgressBarProps } from "./ProgressBar";
 export { RangeField, type RangeFieldProps } from "./RangeField";
 export { SearchInput, type SearchInputProps } from "./SearchInput";
+export { SegmentedControl } from "./SegmentedControl";
+export { Select } from "./Select";
 export {
   SelectableItem,
   type SelectableItemProps,
   type SelectableItemVariant,
 } from "./SelectableItem";
+export { SettingsSection } from "./SettingsSection";
 export { Switch, type SwitchProps } from "./Switch";
+export { Tooltip } from "./Tooltip";
 export {
   HudButton,
   HudChip,

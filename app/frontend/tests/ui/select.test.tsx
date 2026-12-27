@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { Select } from "../../src/components/Select";
+import { Select } from "../../src/components/ui/Select";
 import { render } from "../harness";
 
 const OPTIONS = [

@@ -30,8 +30,9 @@ from safetensors.torch import load_file
 
 from .fields import bool_field
 from .lru import LruCache
-from . import accel, asset_checks, int8, marlin, native_fp8, quantization
-from .int8 import ConvRotSpec
+from . import accel, asset_checks, quantization
+from .quantization import int8, marlin, native_fp8
+from .quantization.int8 import ConvRotSpec
 from .quantization import FLOAT8_DTYPES, FP8_KERNEL_BACKENDS, CheckpointState
 
 logger = logging.getLogger(__name__)

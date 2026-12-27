@@ -5,9 +5,9 @@ import { type MessageKey, useI18n } from "../i18n";
 import { api, errorMessage, isAbortError } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type { AccessToken, AccessTokenScope } from "../types/api";
-import { Modal } from "./Modal";
-import { SegmentedControl } from "./SegmentedControl";
-import { Select } from "./Select";
+import { Modal } from "./ui/Modal";
+import { SegmentedControl } from "./ui/SegmentedControl";
+import { Select } from "./ui/Select";
 import { Button, EmptyState, Field, Notice } from "./ui";
 
 const EXPIRY_OPTIONS: readonly { value: string; label: MessageKey; days: number | null }[] = [

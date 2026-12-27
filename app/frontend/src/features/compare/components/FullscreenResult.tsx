@@ -20,7 +20,7 @@ import {
   type ZoomRect,
 } from "../../../hooks/useZoomPan";
 import { useI18n } from "../../../i18n";
-import { calculateComparisonViewerLayout } from "../../../lib/comparisonViewer";
+import { calculateComparisonViewerLayout } from "../comparisonViewer";
 import { isEditableTarget } from "../../../lib/keyboard";
 import type { ComparisonReview, ComparisonRun } from "../../../types/api";
 import {

@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Select } from "../../../components/Select";
+import { Select } from "../../../components/ui/Select";
 import { useI18n } from "../../../i18n";
 import type { ComparisonLoraTarget } from "../../../types/api";
 import { type ComparisonLoraDraft, categoryLabel, targetLabel } from "../domain";

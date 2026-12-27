@@ -216,7 +216,7 @@ changes), so the difference shows across nodes and after a recompile.
 
 ---
 
-## 3. Quantization & projection fusion (`int8.py`, `native_fp8.py`, the DiTs in `models/`)
+## 3. Quantization & projection fusion (`quantization/int8.py`, `quantization/native_fp8.py`, the DiTs in `models/`)
 
 ### 3.1 Quantize first, fuse second
 - In `optimize_for_inference(int8_turbo=True)` (Krea 2 `SingleStreamDiT`,
@@ -233,7 +233,7 @@ changes), so the difference shows across nodes and after a recompile.
   unlocks the fused `input_act="swiglu"` epilogue on `mlp.down` when no
   adapters are attached.
 
-### 3.2 Native W8A8 INT8: ConvRot vs. plain Tensorwise (`int8.py`)
+### 3.2 Native W8A8 INT8: ConvRot vs. plain Tensorwise (`quantization/int8.py`)
 - **ConvRot INT8** (`convrot=True`, `group_size=256`, rowwise scale) applies a
   regular Hadamard rotation to suppress activation outliers, halving VRAM and
   disk size (Krea 2: `26.3 GB → 13.8 GB`; MOSS: `10.2 GB → 5.4 GB`) while
@@ -276,7 +276,7 @@ changes), so the difference shows across nodes and after a recompile.
   (`1×18×4096×256` BF16: `4.38 ms` INT8 vs `4.36 ms` SDPA, same `1.6%` relative
   error as at 128), so it falls back to lossless SDPA.
 
-### 3.4 Native FP8 bias rule (`native_fp8.py`)
+### 3.4 Native FP8 bias rule (`quantization/native_fp8.py`)
 - Always add `bias` **after** `torch._scaled_mm` in `NativeFP8Linear`. Hopper
   rejects fused bias epilogues for several rowwise FP8 shapes (including MOSS
   text FFN projections).

@@ -1,6 +1,6 @@
 import { Info } from "lucide-react";
 
-import { Tooltip } from "../Tooltip";
+import { Tooltip } from "./Tooltip";
 import type { TooltipPlacement } from "./IconButton";
 
 export interface HelpTipProps {

@@ -1,6 +1,6 @@
 import type { Locale, Translate } from "../../../i18n";
-import { SegmentedControl } from "../../../components/SegmentedControl";
-import { Select } from "../../../components/Select";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
+import { Select } from "../../../components/ui/Select";
 import type {
   ComparisonLoraTarget,
   ComparisonOptions,

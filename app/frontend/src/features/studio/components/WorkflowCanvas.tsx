@@ -1,8 +1,8 @@
 import { ImagePlus, Scissors, Sparkles, Upload, X } from "lucide-react";
 
-import { useDropZone } from "../../../hooks/useDropZone";
-import { ImageFileInput } from "../../../components/ImageFileInput";
-import { Select } from "../../../components/Select";
+import { useDropZone } from "../hooks/useDropZone";
+import { ImageFileInput } from "../../../components/ui/ImageFileInput";
+import { Select } from "../../../components/ui/Select";
 import { Badge, Button, Dropzone, FileButton, IconButton } from "../../../components/ui";
 import { maskRole } from "../../../lib/generation/references";
 import type { ComposerLimits, ModelBackend, ReferenceMode } from "../../../types/api";

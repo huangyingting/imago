@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import {
   calculateComparisonViewerLayout,
   type ComparisonViewerLayout,
-} from "../../src/lib/comparisonViewer";
+} from "../../src/features/compare/comparisonViewer";
 
 function loadStylesheet(entryPath: string): string {
   const absolute = resolve(entryPath);

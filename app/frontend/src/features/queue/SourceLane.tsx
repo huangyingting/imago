@@ -4,7 +4,7 @@ import { fileName } from "../../lib/format";
 import { laneProgress, numeric } from "../../lib/service";
 import { useI18n } from "../../i18n";
 import type { ServiceStatus } from "../../types/api";
-import { Tooltip } from "../../components/Tooltip";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { Badge, Button } from "../../components/ui";
 
 interface SourceLaneProps {

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { Modal } from "../../src/components/Modal";
-import { Select } from "../../src/components/Select";
+import { Modal } from "../../src/components/ui/Modal";
+import { Select } from "../../src/components/ui/Select";
 import { render } from "../harness";
 
 function NestedDialogs() {

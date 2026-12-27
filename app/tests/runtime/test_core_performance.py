@@ -7,7 +7,8 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from imago import native_fp8, workflow, workflow_config
+from imago import workflow, workflow_config
+from imago.quantization import native_fp8
 from imago.lru import LruCache
 from imago.backends.krea2 import edit as edit
 from imago.models.krea2_dit import (

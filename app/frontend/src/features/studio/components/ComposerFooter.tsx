@@ -1,7 +1,7 @@
 import { ImagePlus, LoaderCircle, SlidersHorizontal, Sparkles } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ImageDescriptionSession } from "./ImageDescriptionPanel";
-import { SegmentedControl } from "../../../components/SegmentedControl";
+import { SegmentedControl } from "../../../components/ui/SegmentedControl";
 import { Button } from "../../../components/ui";
 import type { Locale } from "../../../i18n";
 import type { GenerationDefaults, StudioWorkflowDefinition } from "../../../types/api";

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { memo } from "react";
 
-import { Tooltip } from "../../components/Tooltip";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { Button, IconButton, KeyValueGrid, Notice } from "../../components/ui";
 import { type MessageKey, serviceLabel, useI18n, workflowLabel } from "../../i18n";
 import { api } from "../../lib/api";

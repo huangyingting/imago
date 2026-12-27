@@ -1,6 +1,6 @@
 import { CircleAlert, Image as ImageIcon, Info, LoaderCircle } from "lucide-react";
 import { memo, useEffect, useState } from "react";
-import { Tooltip } from "../../../components/Tooltip";
+import { Tooltip } from "../../../components/ui/Tooltip";
 import { Chip, IconButton } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import { GRID_THUMBNAIL_SIDES, thumbnailSrcSet, thumbnailUrl } from "../../../lib/images";

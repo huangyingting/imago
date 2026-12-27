@@ -333,7 +333,7 @@ in [Loraholic controls](docs/models/loraholic-controls.md).
 | Execution plans and capabilities | `planning.py`, `backends/render_planning.py` |
 | Shared component residency, host parking, and derived caches | `components.py`, `residency.py`, `backends/component_backend.py` |
 | Model and LoRA loading | `loaders.py`, `lora.py`, `backends/krea2/loading.py` |
-| Shared quantized layers and adapters | `quantization.py`, `marlin.py`, `int8.py` |
+| Shared quantized layers and adapters | `quantization/` (`__init__.py`, `native_fp8.py`, `marlin.py`, `int8.py`) |
 | Qwen3-VL text conditioning | `models/text_encoder.py` |
 | Krea 2 sampling and VAE | `backends/krea2/pipeline.py`, `sampling.py`, `models/krea2_{dit,vae}.py` |
 | Krea 2 tap stacking, grounded and weighted conditioning | `backends/krea2/conditioning.py` |
@@ -357,7 +357,7 @@ deliberately does not duplicate generation settings.
 
 Quantization format parsing and packed linear implementations stay outside the
 pipeline orchestration. Compute-dtype LoRA side adapters use the shared
-`quantization.py` boundary, so FP8, INT8, and future packed linear backends can
+`quantization/` boundary, so FP8, INT8, and future packed linear backends can
 reuse them. DiT and Qwen loaders consume the same normalized checkpoint
 classification, prefix projection, conversion estimate, and memory-reservation
 policy. Shared constants drive both CLI choices and validation. Each

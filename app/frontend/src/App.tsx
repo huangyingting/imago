@@ -10,7 +10,7 @@ import {
 } from "react";
 
 import { AppShell } from "./components/AppShell";
-import { HeaderPopover } from "./components/HeaderPopover";
+import { HeaderPopover } from "./components/ui/HeaderPopover";
 import { preloadImageDetailDrawer } from "./components/LazyImageDetailDrawer";
 import { preloadRedrawEditorModal } from "./features/redraw/LazyRedrawEditorModal";
 import { NotificationCenter } from "./components/NotificationCenter";
@@ -22,7 +22,7 @@ import {
   useEventStreamBridge,
 } from "./hooks/useEventStreamBridge";
 import { type HeaderAlert, useNotifications } from "./hooks/useNotifications";
-import { useStudioDraft } from "./hooks/useStudioDraft";
+import { useStudioDraft } from "./features/studio/hooks/useStudioDraft";
 import { useViewNavigation } from "./hooks/useViewNavigation";
 import { useStudioStatus } from "./features/studio/domain/studioStatus";
 import { useI18n } from "./i18n";

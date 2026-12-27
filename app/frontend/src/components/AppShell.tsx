@@ -22,7 +22,7 @@ import { isEditableTarget } from "../lib/keyboard";
 import type { ViewId } from "../types/api";
 import { AccessTokensModal } from "./AccessTokensModal";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
-import { Tooltip } from "./Tooltip";
+import { Tooltip } from "./ui/Tooltip";
 import { Button, IconButton } from "./ui";
 
 interface AppShellProps {

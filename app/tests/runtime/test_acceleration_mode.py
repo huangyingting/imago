@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from imago.int8 import ConvRotInt8Linear, ConvRotSpec, device_supports_int8_attention
+from imago.quantization.int8 import ConvRotInt8Linear, ConvRotSpec, device_supports_int8_attention
 from imago.job_requests import JobParameters
 from imago.models.krea2_dit import Attention, SwiGLU
 from imago.planning import (
@@ -439,7 +439,7 @@ def test_qwen_image21_optimize_for_inference_does_not_double_compile():
 def test_qwen3vl_text_encoder_auto_int8_prefers_kernel_over_bf16_conversion(monkeypatch):
     import json
     import transformers
-    import imago.int8 as int8_mod
+    import imago.quantization.int8 as int8_mod
     import imago.loaders as loaders_mod
     import imago.models.text_encoder as te_mod
     import imago.quantization as quant_mod
@@ -505,7 +505,8 @@ def test_qwen3vl_text_encoder_auto_int8_prefers_kernel_over_bf16_conversion(monk
 
 def test_detect_gpu_acceleration_profile_adapts_to_hardware(monkeypatch):
     import types
-    from imago import accel, int8, marlin, native_fp8
+    from imago import accel
+    from imago.quantization import int8, marlin, native_fp8
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     cpu_profile = accel.detect_gpu_acceleration_profile("cuda")

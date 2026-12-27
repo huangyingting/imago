@@ -1,5 +1,5 @@
 import { Trash2 } from "lucide-react";
-import { Select } from "../../../components/Select";
+import { Select } from "../../../components/ui/Select";
 import { Field, IconButton } from "../../../components/ui";
 import { useI18n } from "../../../i18n";
 import type { ComparisonLoraTarget } from "../../../types/api";
