@@ -161,7 +161,7 @@ def test_service_installer_preserves_existing_deploy_behaviors():
     assert 'install -m 0755 "${BASH_SOURCE[0]}" "${SERVICE_DRIVER}"' in script
     assert 'render_unit >"${UNIT_PATH_TEMP}"' in script
     assert "<(render_unit)" not in script
-    assert 'sources = ["/data/imago/prompts/**/*.txt"]' in script
+    assert 'sources = ["%s/media/system/prompts/**/*.txt"]' in script
     assert "systemctl enable --now" in script
 
 
@@ -787,7 +787,7 @@ def test_generated_systemd_unit_has_one_restart_path_and_stable_defaults():
     assert 'ReadWritePaths=-"/data/imago"' in unit
     assert 'ReadWritePaths=-"/data/imago/state"' in unit
     assert 'ReadWritePaths=-"/data/imago/media"' in unit
-    assert unit.count("ReadWritePaths=") == 4
+    assert unit.count("ReadWritePaths=") == 3
     assert (
         "Environment=IMAGO_DEPLOY_MARKER="
         "/run/imago-deploying"

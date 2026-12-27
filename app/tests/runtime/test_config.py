@@ -73,7 +73,7 @@ def test_toml_config_supplies_service_options(tmp_path):
     )
     args = parse_args(["--config", str(file)])
     assert args.sources == ["/data/prompts"]
-    assert args.output_dir == "/data/media/workspaces/owner/batch/prompts"
+    assert args.output_dir == "/data/media/system/source"
     assert args.job_output_dir == "/data/media/workspaces/owner"
     assert args.reconcile_interval == 30
     assert args.steps == 6
@@ -296,7 +296,7 @@ def test_generate_config_writes_profile_selector_and_round_trips(tmp_path):
     assert args.prompt_adherence_strength == 0.4
     assert args.run_seedvr2 is True
     assert args.state_dir == "state"
-    assert args.output_dir == "media/workspaces/owner/batch/prompts"
+    assert args.output_dir == "media/system/source"
     assert args.job_output_dir == "media/workspaces/owner"
     assert args.idle_output_dir == "media/system/idle"
     assert args.probe_output_dir == "evaluations"
@@ -329,7 +329,7 @@ def test_profile_overrides_take_precedence_and_stay_scoped(tmp_path):
     assert args.sampler_name == "euler"
     assert args.run_tiled_redraw is False
     assert args.run_seedvr2 is True
-    assert args.output_dir == "custom-media/workspaces/owner/batch/prompts"
+    assert args.output_dir == "custom-media/system/source"
 
 
 def test_profile_rejects_managed_setting_at_top_level(tmp_path):

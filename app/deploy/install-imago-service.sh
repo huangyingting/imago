@@ -587,8 +587,7 @@ ReadWritePaths=-$(systemd_quote "${APP_HOME}")
 EOF
     for path in \
         "${UNIT_STATE_DIR}" \
-        "${UNIT_MEDIA_DIR}" \
-        "${APP_HOME}/prompts"; do
+        "${UNIT_MEDIA_DIR}"; do
         printf 'ReadWritePaths=-%s\n' "$(systemd_quote "${path}")"
     done
     if [[ -n "${UNIT_LOG_FILE}" ]]; then
@@ -913,7 +912,11 @@ choose_inactive_release() {
 configure_runtime_directories() {
     install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
         "${UNIT_STATE_DIR}" \
-        "${UNIT_MEDIA_DIR}"
+        "${UNIT_MEDIA_DIR}" \
+        "${UNIT_MEDIA_DIR}/system"
+    # The node's prompt files: the group may drop files in.
+    install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
+        "${UNIT_MEDIA_DIR}/system/prompts"
     if [[ -n "${UNIT_LOG_FILE}" ]]; then
         install -d -m 2750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
             "$(dirname -- "${UNIT_LOG_FILE}")"
@@ -1083,8 +1086,6 @@ install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
     "${CACHE_DIR}/triton" \
     "${RUNTIME_DIR}/logs" \
     "${RELEASES_DIR}"
-install -d -m 2770 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
-    "${APP_HOME}/prompts"
 
 # Runs "COMMAND... --version" and succeeds only for the required uv version.
 uv_is_required_version() {
@@ -1169,7 +1170,7 @@ runuser -u "${SERVICE_USER}" -- env \
 if [[ ! -e "${CONFIG_PATH}" ]]; then
     install -m 0660 -o "${SERVICE_USER}" -g "${SERVICE_GROUP}" \
         "${SOURCE_ROOT}/imago.toml" "${CONFIG_PATH}"
-    printf '\nsources = ["/data/imago/prompts/**/*.txt"]\n' >>"${CONFIG_PATH}"
+    printf '\nsources = ["%s/media/system/prompts/**/*.txt"]\n' "${APP_HOME}" >>"${CONFIG_PATH}"
 fi
 secure_shared_config
 validate_release_config "${STAGED_RELEASE}"
@@ -1273,7 +1274,7 @@ rm -f -- "${DEPLOY_MARKER}" "${DEPLOY_MARKER_TEMP}"
 printf 'Active release: %s\n' "${STAGED_RELEASE}"
 printf 'Configuration: %s\n' "${CONFIG_PATH}"
 printf 'State directory: %s\n' "${UNIT_STATE_DIR}"
-printf 'Prompt directory: %s\n' "${APP_HOME}/prompts"
+printf 'Prompt directory: %s\n' "${UNIT_MEDIA_DIR}/system/prompts"
 printf 'Media directory: %s\n' "${UNIT_MEDIA_DIR}"
 if gpu_summary="$(
     service_python "${PROBE_TIMEOUT}" "${STAGED_RELEASE}" -m imago.accel 2>/dev/null

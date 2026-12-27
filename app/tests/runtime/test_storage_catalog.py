@@ -50,7 +50,7 @@ def _put(catalog: ImageCatalog, key: str, data: bytes | None = None) -> str:
 def test_the_index_is_built_from_the_store_and_follows_it(tmp_path):
     catalog = _catalog(tmp_path)
     create = _put(catalog, f"{OWNER}create/2026-12/a.png", _png_bytes("silver aurora"))
-    batch = _put(catalog, f"{OWNER}batch/prompts/HOST/b.png")
+    batch = _put(catalog, f"{layout.SYSTEM_AREA}source/HOST/b.png")
     idle = _put(catalog, f"{layout.SYSTEM_AREA}idle/2026-12/c.png")
     _put(catalog, f"{OWNER}compare/run/case/d.png")
     _put(catalog, f"{OWNER}inputs/references/e.png")
@@ -58,7 +58,7 @@ def test_the_index_is_built_from_the_store_and_follows_it(tmp_path):
 
     records, _cursor, total = catalog.search()
     assert total == 3
-    assert {record.key: record.origin for record in records} == {create: "create", batch: "batch", idle: "idle"}
+    assert {record.key: record.origin for record in records} == {create: "create", batch: "source", idle: "idle"}
     assert all(record.image_id == layout.image_id(record.area, record.key[len(record.area):]) for record in records)
     # Comparison results exist but stay out of the gallery.
     assert catalog.resolve_key(f"{OWNER}compare/run/case/d.png").origin == "compare"

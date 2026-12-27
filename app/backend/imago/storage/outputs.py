@@ -1,8 +1,8 @@
 """Which blob store holds an output directory.
 
 Renders name their destination as a configured output directory
-(a workspace area such as ``media-dir/workspaces/owner``, the prompt batch
-directory below it, ``media-dir/system/idle``). The service binds
+(a workspace area such as ``media-dir/workspaces/owner``,
+``media-dir/system/source``, ``media-dir/system/idle``). The service binds
 media-dir to its store at startup; an output directory below a bound root is
 written through that store at the key prefix of its path below the root. An
 unbound directory (a one-shot CLI render, a test) is written through a disk

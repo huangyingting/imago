@@ -143,7 +143,7 @@ def _validate_names_and_text(cfg: WorkflowConfig) -> None:
         ("blend-mode", cfg.blend_mode),
         ("visual-relay-mode", cfg.visual_relay_mode),
         ("state-dir", cfg.state_dir),
-        ("prompt batch directory", cfg.output_dir),
+        ("media-dir/system/source", cfg.output_dir),
         ("workspace area", cfg.job_output_dir),
         ("filename", cfg.filename),
         ("extension", cfg.extension),
@@ -948,7 +948,7 @@ def prepare_output(cfg: WorkflowConfig) -> None:
     if not cfg.save:
         return
     prepare_writable_directory(cfg.state_dir, "state-dir")
-    path = prepare_writable_directory(cfg.output_dir, "the prompt batch directory")
+    path = prepare_writable_directory(cfg.output_dir, "media-dir/system/source")
     width, height = cfg.resolve_size()
     store, prefix, _basename = image_output.resolve_output_target(
         str(path),

@@ -14,7 +14,7 @@ from .runtime import ApiRoute
 
 #: How an image was made: the first directory of its key in its area
 #: (docs/architecture/storage.md).
-ImageOrigin = Literal["create", "workflow", "edit", "redraw", "compare", "batch", "idle"]
+ImageOrigin = Literal["create", "workflow", "edit", "redraw", "compare", "batch", "source", "idle"]
 
 
 class WireModel(BaseModel):

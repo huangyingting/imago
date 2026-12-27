@@ -342,7 +342,7 @@ def test_redraw_regions_applies_multiple_regions_sequentially(tmp_path):
 
 def _start_region_api(tmp_path: Path, *, region_redrawer=None):
     workspace = tmp_path / "media" / "workspaces" / "owner"
-    out_dir = workspace / "batch" / "prompts"
+    out_dir = workspace.parent.parent / "system" / "source"
     state_dir = tmp_path / "state"
     out_dir.mkdir(parents=True, exist_ok=True)
     state_dir.mkdir(parents=True, exist_ok=True)

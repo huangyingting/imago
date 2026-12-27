@@ -878,15 +878,15 @@ When the inherited strength is zero, submit
 
 Submitted images are written below `create/` in the workspace area
 (`media-dir/workspaces/<id>/create/`); without `output.subdir` they go to
-`create/<YYYY-MM>/`. Source and theme images use the owner workspace's
-`batch/prompts/`. `output.subdir` is optional, relative, limited to 1,024
+`create/<YYYY-MM>/`. Source and theme images use `media-dir/system/source/`.
+`output.subdir` is optional, relative, limited to 1,024
 characters, and cannot contain hidden components or `..`, or start with a
 service-owned directory (`create`, `workflows`, `edits`, `redraw`, `compare`,
 `batch`). `media-dir` and `state-dir` must not overlap, and `media-dir` cannot
 be the filesystem root.
 
-Probe and benchmark scripts use `media-dir/evaluations`, outside all three
-catalogued subdirectories, so their evidence is never indexed as user output.
+Probe and benchmark scripts use an `evaluations` directory beside
+`media-dir`, so their evidence is never indexed as user output.
 
 Submitted prompts and state are stored in
 `state-dir/.imago-submitted-job-queue.sqlite3`. On restart, a job that was
@@ -900,7 +900,7 @@ work.
 The runtime opens only canonical Imago queue and state files under `/data/imago/state`.
 
 The installer copies the repository's `imago.toml` (adding the
-`/data/imago/prompts/**/*.txt` source) only when `/data/imago/imago.toml` is
+`/data/imago/media/system/prompts/**/*.txt` source) only when `/data/imago/imago.toml` is
 absent, and never rewrites an existing file. Validation accepts only numeric
 loopback `api-host`/`mcp-host`, and source service mode requires
 `reconcile-interval` greater than zero.

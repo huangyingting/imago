@@ -28,8 +28,11 @@ WORKSPACE_ORIGINS = {
     "compare": "compare",
     "batch": "batch",
 }
-#: First directory of the system area → origin.
-SYSTEM_ORIGINS = {"idle": "idle"}
+#: First directory of the system area → origin: images rendered from the
+#: node's prompt files, and idle generation.
+SYSTEM_ORIGINS = {"source": "source", "idle": "idle"}
+#: The node's prompt files (text, not images) sit beside their renders.
+SYSTEM_PROMPTS = "prompts"
 ORIGINS = frozenset({*WORKSPACE_ORIGINS.values(), *SYSTEM_ORIGINS.values()})
 #: Origins whose images the gallery lists (comparison results have their own page).
 GALLERY_ORIGINS = ORIGINS - {"compare"}

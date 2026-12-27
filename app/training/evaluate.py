@@ -231,9 +231,9 @@ def score_images(
 
 
 def rendered_prompts(media_dir: Path) -> Path:
-    """Where imago writes ``--prompt`` renders below media-dir: the owner
-    workspace's prompt batch directory (app/docs/architecture/storage.md)."""
-    return media_dir / "workspaces" / "owner" / "batch" / "prompts"
+    """Where imago writes ``--prompt`` renders below media-dir: the system
+    area's source directory (app/docs/architecture/storage.md)."""
+    return media_dir / "system" / "source"
 
 
 def contact_sheet(

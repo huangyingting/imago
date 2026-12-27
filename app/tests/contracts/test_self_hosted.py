@@ -18,7 +18,7 @@ from imago.storage import layout
 
 def config(tmp_path):
     root = write_model_root(tmp_path / "models")
-    return workflow_config.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"))
+    return workflow_config.WorkflowConfig(model_root=root, loras=[], width=32, height=32, device="cpu", dtype=torch.float32, save=False, run_seedvr2=False, run_blend=False, output_dir=str(tmp_path / "media" / "system" / "source"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"))
 
 
 def draft_base(cfg, name="base.png", color=(0, 0, 0)):
@@ -107,11 +107,11 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
     Image.new("RGB", (32,32)).save(image)
     other = Path(cfg.output_dir) / "not-selected.png"
     Image.new("RGB", (32,32), (9, 9, 9)).save(other)
-    key = "workspaces/owner/batch/prompts/selected.png"
-    image_id = layout.image_id("workspaces/owner/", "batch/prompts/selected.png")
+    key = "system/source/selected.png"
+    image_id = layout.image_id("system/", "source/selected.png")
     catalog = image_catalog.ImageCatalog.on_disk(media, state)
     try:
-        assert catalog.favorites.add(image_id, area="workspaces/owner/")
+        assert catalog.favorites.add(image_id, area="system/")
     finally:
         catalog.close()
     with jobs.SubmittedJobQueue(state) as queue:
@@ -120,7 +120,7 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
         manifest = backup.create_backup(config_path, state, media, destination)
         assert manifest["images"] == [{"id": image_id, "key": key}]
         assert manifest["missing_favorites"] == []
-    assert not (destination / "images" / "workspaces" / "owner" / "batch" / "prompts" / "not-selected.png").exists()
+    assert not (destination / "images" / "system" / "source" / "not-selected.png").exists()
     restored = tmp_path / "restored"
     restored_state = restored / "state"
     restored_media = restored / "media"
@@ -128,7 +128,7 @@ def test_backup_restores_consistent_state_and_selected_images(tmp_path):
     assert (restored / "config.toml").read_text() == "test config"
     assert (restored_media / key).read_bytes() == image.read_bytes()
     # The restored image is a favourite again.
-    assert (restored_media / "workspaces" / "owner" / ".favorites" / image_id).is_file()
+    assert (restored_media / "system" / ".favorites" / image_id).is_file()
     with jobs.SubmittedJobQueue(restored_state) as queue:
         assert queue.get(job.job_id).prompt == "queued"
     config_path.unlink()
@@ -193,7 +193,7 @@ def test_backup_covers_workflow_templates_and_their_previews(tmp_path):
 
 
 def test_restore_preflights_all_conflicts_before_replacing_state(tmp_path):
-    key = "workspaces/owner/batch/prompts/a.png"
+    key = "system/source/a.png"
     backup_root = tmp_path / "backup"
     (backup_root / "state").mkdir(parents=True)
     (backup_root / "images" / key).parent.mkdir(parents=True)
@@ -202,7 +202,7 @@ def test_restore_preflights_all_conflicts_before_replacing_state(tmp_path):
     (backup_root / "images" / key).write_bytes(b"backup image")
     (backup_root / "manifest.json").write_text(json.dumps({
         "schema": 2, "files": ["recipes.json"],
-        "images": [{"id": layout.image_id("workspaces/owner/", "batch/prompts/a.png"), "key": key}],
+        "images": [{"id": layout.image_id("system/", "source/a.png"), "key": key}],
     }))
     state = tmp_path / "live-state"
     state.mkdir()
@@ -559,7 +559,7 @@ def test_difference_blend_returns_absolute_difference():
 
 
 def test_catalog_reconcile_keeps_replaced_image_in_the_index(tmp_path):
-    output = tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"
+    output = tmp_path / "media" / "system" / "source"
     state = tmp_path / "state"
     output.mkdir(parents=True)
     state.mkdir(parents=True)

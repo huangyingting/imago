@@ -192,12 +192,12 @@ def _idle_output_dir_from_args(
         return value
     roots = {
         "the workspace area": Path(cfg.job_output_dir).expanduser().resolve(),
-        "the prompt batch directory": Path(cfg.output_dir).expanduser().resolve(),
+        "media-dir/system/source": Path(cfg.output_dir).expanduser().resolve(),
         "media-dir/system/idle": Path(value).expanduser().resolve(),
     }
     pairs = (
         ("the workspace area", "media-dir/system/idle"),
-        ("the prompt batch directory", "media-dir/system/idle"),
+        ("media-dir/system/source", "media-dir/system/idle"),
     )
     for first_name, second_name in pairs:
         first = roots[first_name]

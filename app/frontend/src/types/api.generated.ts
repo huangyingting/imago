@@ -300,7 +300,7 @@ export interface components {
       format: string;
       height: number;
       id: string;
-      origin: "create" | "workflow" | "edit" | "redraw" | "compare" | "batch" | "idle";
+      origin: "create" | "workflow" | "edit" | "redraw" | "compare" | "batch" | "source" | "idle";
       relative_path: string;
       revision: string;
       size: number;
@@ -538,7 +538,7 @@ export interface components {
       favorite: boolean;
       id: string;
       image_id: string;
-      origin: "create" | "workflow" | "edit" | "redraw" | "compare" | "batch" | "idle";
+      origin: "create" | "workflow" | "edit" | "redraw" | "compare" | "batch" | "source" | "idle";
       path: string;
       size: number;
       urls: components["schemas"]["TrashEntryUrls"];

@@ -1275,4 +1275,5 @@ export const ZH_CN: Record<MessageKey, string> = {
   "Loading settings": "正在加载设置",
   "Create": "创作",
   "Batch": "批量",
+  "Prompt files": "提示词文件",
 };

@@ -16,6 +16,7 @@ const ORIGIN_INFO: Record<ImageOrigin, OriginInfo> = {
   redraw: { id: "redraw", label: "Region redraw", tone: "bg-accent text-accent-contrast" },
   compare: { id: "compare", label: "Compare", tone: "bg-media/72" },
   batch: { id: "batch", label: "Batch", tone: "bg-media/72" },
+  source: { id: "source", label: "Prompt files", tone: "bg-media/72" },
   idle: { id: "idle", label: "Idle", tone: "bg-ink text-paper" },
 };
 
@@ -26,6 +27,7 @@ export const GALLERY_ORIGINS: readonly OriginInfo[] = [
   ORIGIN_INFO.edit,
   ORIGIN_INFO.redraw,
   ORIGIN_INFO.batch,
+  ORIGIN_INFO.source,
   ORIGIN_INFO.idle,
 ];
 

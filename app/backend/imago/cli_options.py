@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection
 from dataclasses import fields
 from pathlib import Path
 
-from .output_paths import BATCH_OUTPUT_DIRECTORY, IDLE_OUTPUT_DIRECTORY
+from .output_paths import IDLE_OUTPUT_DIRECTORY, SOURCE_OUTPUT_DIRECTORY
 from .storage.layout import OWNER_WORKSPACE_ID
 from . import blend, color_match, dlss5, enhancers, final_cleanup, loaders, restoration, tonal_balance, visual_relay
 from .backends.base import BACKEND_TOGGLES, FEATURE_SETTINGS
@@ -526,7 +526,7 @@ def _add_output_options(g: argparse._ArgumentGroup, d: WorkflowConfig) -> None:
     g.add_argument("--filename", default=d.filename,
                    help="filename template; supports %%time, %%date, %%width, %%height, %%counter")
     g.add_argument("--subdir", default=d.subdir,
-                   help="subdirectory below media-dir/workspaces/owner/batch/prompts; supports %%hostname; empty writes there directly")
+                   help="subdirectory below media-dir/system/source; supports %%hostname; empty writes there directly")
     g.add_argument("--extension", default=d.extension,
                    choices=OUTPUT_EXTENSIONS,
                    help="output image format: %(choices)s")
@@ -768,10 +768,10 @@ def _resolve_media_dir(args: argparse.Namespace) -> None:
     ):
         raise SystemExit("media-dir and state-dir must not overlap")
     # media-dir is the blob store's root (docs/architecture/storage.md): jobs
-    # write below the owner's workspace area, the prompt directory is the
-    # owner's "prompts" batch, and idle generation belongs to the system area.
+    # write below the owner's workspace area; the node's prompt files and idle
+    # generation are system features, rendered into the system area.
     owner = media / "workspaces" / OWNER_WORKSPACE_ID
-    args.output_dir = os.fspath(owner / BATCH_OUTPUT_DIRECTORY / "prompts")
+    args.output_dir = os.fspath(media / "system" / SOURCE_OUTPUT_DIRECTORY)
     args.job_output_dir = os.fspath(owner)
     args.idle_output_dir = os.fspath(media / "system" / IDLE_OUTPUT_DIRECTORY)
     # Probe and benchmark evidence is not image storage: it sits beside media-dir.

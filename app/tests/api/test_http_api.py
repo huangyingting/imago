@@ -679,7 +679,7 @@ def test_http_api_rejects_a_truncated_put_body(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     body = json.dumps({"recipe_id": "default"}).encode()
@@ -732,7 +732,7 @@ def test_http_api_guards_managed_reference_submission_through_queue_commit(
     state = tmp_path / "state"
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
 
@@ -1655,7 +1655,7 @@ def test_composer_blend_presets_filter_to_installed_models():
 def test_http_api_capabilities_and_preview_do_not_enqueue(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
-    config = WorkflowConfig(output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
+    config = WorkflowConfig(output_dir=str(tmp_path / "media" / "system" / "source"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
                             loras=[], run_seedvr2=False, run_blend=False)
     with SubmittedJobQueue(tmp_path / "state") as jobs, HttpApiServer("127.0.0.1", 0, catalog, runtime, jobs, config) as server:
         base = f"http://{server.address[0]}:{server.address[1]}"
@@ -1687,7 +1687,7 @@ def test_http_api_submits_and_reports_jobs(tmp_path):
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     workspace = tmp_path / "media" / "workspaces" / "owner"
     config = WorkflowConfig(
-        output_dir=str(workspace / "batch" / "prompts"),
+        output_dir=str(workspace.parent.parent / "system" / "source"),
         job_output_dir=str(workspace),
         seed=100,
         width=1024,
@@ -1794,7 +1794,7 @@ def test_http_api_creates_persists_and_resolves_comparison_runs(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
     job_output = tmp_path / "media" / "workspaces" / "owner"
-    output = job_output / "batch" / "prompts"
+    output = job_output.parent.parent / "system" / "source"
     model_root = tmp_path / "models"
     models = model_root / "diffusion_models" / "krea2"
     models.mkdir(parents=True)
@@ -2238,7 +2238,7 @@ def test_http_api_retention_removes_terminal_comparison_outputs(tmp_path):
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
     job_output = tmp_path / "media" / "workspaces" / "owner"
-    output = job_output / "batch" / "prompts"
+    output = job_output.parent.parent / "system" / "source"
     catalog = catalog_for(output, state)
     config = WorkflowConfig(
         output_dir=str(output),
@@ -2289,7 +2289,7 @@ def test_http_api_retention_rechecks_active_candidate_before_deletion(
     runtime = RuntimeStatus("source")
     state = tmp_path / "state"
     job_output = tmp_path / "media" / "workspaces" / "owner"
-    output = job_output / "batch" / "prompts"
+    output = job_output.parent.parent / "system" / "source"
     catalog = catalog_for(output, state)
     config = WorkflowConfig(
         output_dir=str(output),
@@ -2353,7 +2353,7 @@ def test_http_api_prepares_and_queues_identity_references(tmp_path):
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     model_root = tmp_path / "models"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(model_root),
         width=1_408,
@@ -2474,7 +2474,7 @@ def test_http_api_uploads_and_queues_depth_structure_control(tmp_path):
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     model_root = tmp_path / "models"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(model_root),
         width=1_024,
@@ -2635,7 +2635,7 @@ def test_http_api_uploads_and_queues_ordered_style_references(
     state = tmp_path / "state"
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", state)
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     monkeypatch.setattr(
@@ -2713,7 +2713,7 @@ def test_http_api_publishes_the_generation_defaults(tmp_path):
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     workspace = tmp_path / "media" / "workspaces" / "owner"
     config = WorkflowConfig(
-        output_dir=str(workspace / "batch" / "prompts"),
+        output_dir=str(workspace.parent.parent / "system" / "source"),
         job_output_dir=str(workspace),
         seed=100,
         width=1024,
@@ -2800,7 +2800,7 @@ def test_defaults_discovery_does_not_block_submissions(tmp_path, monkeypatch):
 
     monkeypatch.setattr(composer_options, "build_composer_options", options)
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
+        output_dir=str(tmp_path / "media" / "system" / "source"), job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(tmp_path / "models"), loras=[],
     )
     with SubmittedJobQueue(tmp_path / "state") as jobs, HttpApiServer(
@@ -2888,7 +2888,7 @@ def test_http_api_crud_for_generation_recipes(tmp_path):
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     store = RecipeStore(tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     with HttpApiServer(
@@ -3032,7 +3032,7 @@ def test_http_api_rejects_incomplete_and_duplicate_recipes(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     with HttpApiServer(
@@ -3340,7 +3340,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
         model_root=write_model_root(
             tmp_path / "models", ["grain.safetensors", "detail.safetensors"],
         ),
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         prompt="Independent service prompt",
         steps=8,
@@ -3479,7 +3479,7 @@ def test_http_api_persists_default_selection_without_mutating_original(
     }
     assert _original_recipe(reopened) == original
     restarted_config = WorkflowConfig(
-        output_dir=str(tmp_path / "restarted" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "restarted" / "system" / "source"),
         job_output_dir=str(tmp_path / "restarted" / "workspaces" / "owner"),
         prompt="Restarted independent prompt",
         steps=6,
@@ -3513,7 +3513,7 @@ def test_http_api_selects_defaults_without_a_writable_config(tmp_path):
         model_root=write_model_root(
             tmp_path / "models", ["grain.safetensors", "detail.safetensors"],
         ),
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         prompt="Independent service prompt",
     )
@@ -3558,7 +3558,7 @@ def test_http_api_rejects_incomplete_recipe_without_persisting(
 ):
     state = tmp_path / "state"
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     payload = _recipe_payload()
@@ -3645,7 +3645,7 @@ def test_http_api_defaults_describe_what_the_deployment_offers(tmp_path):
     hidden.mkdir()
     (hidden / "vendor-hidden__v1.0.0.safetensors").write_bytes(b"")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         model_root=str(model_root),
     )
@@ -3908,7 +3908,7 @@ def test_http_api_accepts_a_lora_stack_on_a_job(tmp_path, strength):
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
         model_root=write_model_root(tmp_path / "models", ["grain.safetensors"]),
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
 
@@ -4841,7 +4841,7 @@ def test_http_api_compresses_and_revalidates_configuration_json(tmp_path):
     runtime = RuntimeStatus("source")
     catalog = catalog_for(tmp_path / "media" / "workspaces" / "owner" / "batch", tmp_path / "state")
     config = WorkflowConfig(
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
     )
     with (

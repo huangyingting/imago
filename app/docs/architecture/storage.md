@@ -30,19 +30,24 @@ media-dir/
     edits/<session>/...             chat edits                       origin "edit"
     redraw/...                      saved region redraws             origin "redraw"
     compare/<run>/<case>/...        comparisons (not in the gallery) origin "compare"
-    batch/<batch>/...               prompt-file batches              origin "batch"
+    batch/<batch>/...               a user's prompt-file batches     origin "batch"
     inputs/...                      uploaded inputs (not catalogued)
     .thumbnails/<id[:2]>/<id>-<revision>-<side>.webp
     .favorites/<id>                 zero-byte marker
     .trash/<deleted-ns>-<id>/<path in the area>
   system/
+    prompts/...                     the node's prompt files (text, not catalogued)
+    source/<host>/...               images rendered from them        origin "source"
     idle/<yyyy-mm>/...              idle generation                  origin "idle"
     .thumbnails/  .favorites/  .trash/
 ```
 
 - An installation without sign-in has one workspace, `owner`; its first
-  administrator inherits it when sign-in is enabled. The node's prompt
-  directory is the owner's `batch/prompts/` batch.
+  administrator inherits it when sign-in is enabled.
+- The node's prompt files and idle generation are system features an
+  administrator runs: source mode reads `system/prompts/` (the `sources`
+  setting) and writes `system/source/` (`subdir`, `%hostname` by default).
+  A workspace's `batch/` is only for the batches its user submits.
 - The first directory of an image's path in its area is its origin. The image
   ID is a hash of the area and that path, so it is unique across areas and an
   image moved or renamed by hand becomes a new image.
@@ -115,15 +120,18 @@ An operator step before installing the release that introduces this layout
 
 - renames `media/jobs/*` into `media/workspaces/owner/`, each first directory
   into its feature's (`comparisons` becomes `compare`, everything else goes below
-  `create/`), `media/source/*` into `media/workspaces/owner/batch/prompts/` and
-  `media/idle/*` into `media/system/idle/` (renames on one disk: nothing is
-  copied);
+  `create/`), `media/source/*` into `media/system/source/`, `media/idle/*`
+  into `media/system/idle/` and the prompt files (`/data/imago/prompts`) into
+  `media/system/prompts/` (renames on one disk: nothing is copied);
+- points `sources` in the configuration at `media/system/prompts/` and re-keys
+  the source index to it: the index files completions under a hash of the
+  `sources` setting, so a plain move would render every prompt again;
 - turns `state/favorites.json` into `.favorites/` markers under the new IDs and
   moves the earlier trash entries into their area's `.trash/`;
 - on nodes that ran the database catalog, moves images that are only in
-  `state/blobs/` (its trash) into `.trash/`, then deletes `state/blobs/`,
-  `state/thumbnails/` and the control-plane database (schema 2 has no image
-  table);
+  `state/blobs/` (its trash) into `.trash/`, sets aside `state/blobs/` and
+  `state/thumbnails/`, and drops the control-plane database's image table
+  (schema 2; accounts and tokens are kept);
 - moves `media/evaluations/` beside media-dir;
 - resets the job queues (AGENTS.md, Stored Data): job records name output
   keys instead of file paths. The source index is kept.

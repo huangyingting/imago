@@ -7,7 +7,7 @@ versioned profile, e.g.::
     config-schema = 6
     pipeline-profile = "balanced"
     profile-revision = 1
-    sources = ["/data/prompts/**/*.txt", "!/data/prompts/archive/**"]
+    sources = ["/data/media/system/prompts/**/*.txt", "!/data/media/system/prompts/archive/**"]
     state-dir = "/data/state"
     media-dir = "/data/media"
     reconcile-interval = 300 # Safety scan every five minutes
@@ -84,10 +84,10 @@ _TEMPLATE_HIDE: set[str] = {
 }
 _PLACEHOLDERS: dict[str, Any] = {
     "sources": [
-        "/data/imago/prompts/**/*.txt",
+        "/data/imago/media/system/prompts/**/*.txt",
         "/data/imago/special.prompts",
-        "!/data/imago/prompts/archive/**",
-        "!/data/imago/prompts/**/draft-?.txt",
+        "!/data/imago/media/system/prompts/archive/**",
+        "!/data/imago/media/system/prompts/**/draft-?.txt",
     ],
     "theme": "A visual theme for the resident vision-language model to expand into varied prompts",
     "prompt_count": 0,
@@ -115,9 +115,9 @@ _HELP_OVERRIDES = {
     "references": "ROLE=PATH images for reference-mode, by the roles the mode declares",
     "edit_prompt_prefix": "Text prepended once in reference modes that take a prompt prefix, such as identifying the reference person as the main character; omitted uses the mode's own prefix and an empty string disables it",
     "state_dir": "Persistent operational state root containing the SQLite source queue, theme progress, and process lock; keep it separate from disposable image output; relative paths resolve from the working directory",
-    "media_dir": "Media root and the blob store's root: workspaces/<id>/ holds each workspace's images and system/idle holds idle renders; uncatalogued evaluations sit beside it; relative paths resolve from the working directory",
+    "media_dir": "Media root and the blob store's root: workspaces/<id>/ holds each workspace's images; system/ holds the node's prompt files (system/prompts), their renders (system/source) and idle renders (system/idle); uncatalogued evaluations sit beside it; relative paths resolve from the working directory",
     "filename": "Filename template supporting %time, %date, %width, %height, and %counter; collisions are resolved safely",
-    "subdir": "Subdirectory below the prompt batch directory (media-dir/workspaces/owner/batch/prompts); supports %hostname; an empty string writes directly to it",
+    "subdir": "Subdirectory below media-dir/system/source, where source-mode images go; supports %hostname; an empty string writes directly to it",
     "quality": "JPEG/WebP quality from {} to {}; PNG ignores this value".format(*QUALITY_RANGE),
     "run_tonal_balance": "After every enhancement stage, expand CIELAB lightness and correct a conservative global color cast without removing color",
     "run_final_cleanup": "After blend, suppress low-contrast high-frequency artifacts while protecting structural edges",
@@ -177,7 +177,7 @@ _GROUP_INTROS = {
     ),
     "output": (
         "PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible parameters.",
-        "Set media-dir once; each workspace, idle renders and uncatalogued evaluations get their own managed directories.",
+        "Set media-dir once; each workspace, the node's prompt files and their renders, idle renders and uncatalogued evaluations get their own managed directories.",
         "Relative state and output paths resolve from the process working directory, not from the TOML file location.",
     ),
     "HTTP service": (

@@ -59,7 +59,7 @@ def _base_config(tmp_path: Path) -> WorkflowConfig:
     return WorkflowConfig(prompt_adherence_strength=0.0, 
         model_root=str(model_root),
         dit_model_name=QWEN_MODEL,
-        output_dir=str(tmp_path / "media" / "workspaces" / "owner" / "batch" / "prompts"),
+        output_dir=str(tmp_path / "media" / "system" / "source"),
         job_output_dir=str(tmp_path / "media" / "workspaces" / "owner"),
         width=1024,
         height=1024,

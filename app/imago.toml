@@ -62,10 +62,10 @@ prompt-mode = "source"
 # are included regardless of extension; relative entries resolve from the process
 # working directory
 # sources = [
-#   "/data/imago/prompts/**/*.txt",
+#   "/data/imago/media/system/prompts/**/*.txt",
 #   "/data/imago/special.prompts",
-#   "!/data/imago/prompts/archive/**",
-#   "!/data/imago/prompts/**/draft-?.txt",
+#   "!/data/imago/media/system/prompts/archive/**",
+#   "!/data/imago/media/system/prompts/**/draft-?.txt",
 # ]
 # SOURCE MODE ONLY: filesystem events ingest new files immediately; this full metadata
 # scan recovers missed events, and 0 consumes current files then exits
@@ -171,8 +171,9 @@ seedvr2-seed = "random"
 # PNG, JPEG, and WebP include the versioned generation manifest and A1111-compatible
 # parameters.
 # media-dir is the image store: each workspace has media-dir/workspaces/<id>/
-# (create, workflows, edits, redraw, compare, batch); source/theme images use the
-# owner workspace's batch/prompts; idle images use media-dir/system/idle. Probe and
+# (create, workflows, edits, redraw, compare, batch); the node's prompt files live in
+# media-dir/system/prompts, source/theme images in media-dir/system/source and idle
+# images in media-dir/system/idle. Probe and
 # benchmark evidence goes to an evaluations directory beside media-dir and is never
 # catalogued by Studio.
 # Relative state and output paths resolve from the process working directory, not
@@ -191,8 +192,8 @@ media-dir = "media"
 # Filename recipe supporting %time, %date, %width, %height, and %counter; collisions
 # are resolved safely
 filename = "%time"
-# Subdirectory below media-dir/workspaces/owner/batch/prompts; supports %hostname; an
-# empty string writes directly to it
+# Subdirectory below media-dir/system/source; supports %hostname; an empty string
+# writes directly to it
 subdir = "%hostname"
 # Output image format: png, jpg, jpeg, or webp
 extension = "jpg"

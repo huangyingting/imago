@@ -856,9 +856,10 @@ The supplied installer targets a Debian/Ubuntu systemd host:
           web/           prebuilt Imago Studio static bundle
   imago.toml             preserved installation config
   state/                 queue and API state, including comparison plans
-  prompts/               default source root
   media/                 image store (docs/architecture/storage.md)
     workspaces/owner/    create, workflows, edits, redraw, compare, batch
+    system/prompts/      the node's prompt files (default source root)
+    system/source/       images rendered from them
     system/idle/         lowest-priority generated images
   evaluations/           uncatalogued probe and benchmark evidence
 

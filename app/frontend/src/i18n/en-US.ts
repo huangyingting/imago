@@ -1312,6 +1312,7 @@ export const EN_US = {
   "Loading settings": "Loading settings",
   "Create": "Create",
   "Batch": "Batch",
+  "Prompt files": "Prompt files",
 } as const;
 
 export type MessageKey = keyof typeof EN_US;

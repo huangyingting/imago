@@ -11,10 +11,10 @@ from imago import batch, image_output, render_loops, runtime_status, workflow, w
 from imago.storage.disk import DiskBlobStore
 
 
-def _batch_dir(tmp_path, name="prompts"):
-    """A batch directory in a media-dir below ``tmp_path``; its renders' keys
-    are relative to ``tmp_path / "media"``."""
-    return tmp_path / "media" / "workspaces" / "owner" / "batch" / name
+def _source_dir(tmp_path):
+    """The source-mode output directory of a media-dir below ``tmp_path``; its
+    renders' keys are relative to ``tmp_path / "media"``."""
+    return tmp_path / "media" / "system" / "source"
 
 
 def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tmp_path):
@@ -63,7 +63,7 @@ def test_cpu_saves_serialize_without_blocking_the_next_inference(monkeypatch, tm
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
     cfg = workflow_config.WorkflowConfig(
         prompt="first", width=8, height=8, device="cpu",
-        output_dir=str(_batch_dir(tmp_path)), filename="same", subdir="", extension="png",
+        output_dir=str(_source_dir(tmp_path)), filename="same", subdir="", extension="png",
         save=True, save_intermediates=False,
     )
     media = tmp_path / "media"
@@ -109,7 +109,7 @@ def test_service_writer_overlaps_next_inference_and_bounds_pending_saves(monkeyp
         return original(image, index)
 
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
-    cfg = workflow_config.WorkflowConfig(prompt="first", width=8, height=8, device="cpu", output_dir=str(_batch_dir(tmp_path)), filename="same", subdir="", save=True, save_intermediates=False)
+    cfg = workflow_config.WorkflowConfig(prompt="first", width=8, height=8, device="cpu", output_dir=str(_source_dir(tmp_path)), filename="same", subdir="", save=True, save_intermediates=False)
     with workflow.OutputWriter() as writer:
         first = workflow.run_workflow(cfg, output_writer=writer)
         assert saving.wait(10)
@@ -127,7 +127,7 @@ def test_service_writer_overlaps_next_inference_and_bounds_pending_saves(monkeyp
         first.output_future.result(10)
         second.output_future.result(10)
         assert first.paths != second.paths
-        assert all(key.startswith("workspaces/owner/batch/prompts/") for key in first.paths + second.paths)
+        assert all(key.startswith("system/source/") for key in first.paths + second.paths)
         assert all((tmp_path / "media" / key).is_file() for key in first.paths + second.paths)
 
 
@@ -140,10 +140,10 @@ def test_sync_and_async_saving_preserve_fixed_seed_pixels(monkeypatch, tmp_path)
         return workflow._WorkflowOutput(result, cfg, workflow.resolve_execution_plan(cfg), {}, cfg.prompt)
 
     monkeypatch.setattr(workflow, "_run_workflow", infer)
-    cfg = workflow_config.WorkflowConfig(prompt="same", seed=73, width=8, height=8, device="cpu", output_dir=str(_batch_dir(tmp_path, "sync")), filename="same", subdir="", save=True, save_intermediates=False)
+    cfg = workflow_config.WorkflowConfig(prompt="same", seed=73, width=8, height=8, device="cpu", output_dir=str(_source_dir(tmp_path) / "sync"), filename="same", subdir="", save=True, save_intermediates=False)
     direct = workflow.run_workflow(cfg)
     with workflow.OutputWriter() as writer:
-        queued = workflow.run_workflow(replace(cfg, output_dir=str(_batch_dir(tmp_path, "async"))), output_writer=writer)
+        queued = workflow.run_workflow(replace(cfg, output_dir=str(_source_dir(tmp_path) / "async")), output_writer=writer)
         queued.output_future.result(10)
     media = tmp_path / "media"
     with Image.open(media / direct.paths[0]) as first, Image.open(media / queued.paths[0]) as second:
@@ -175,7 +175,7 @@ def test_source_skips_inflight_save_and_marks_only_after_disk(monkeypatch, tmp_p
         return original(image, index)
 
     monkeypatch.setattr(image_output, "tensor_to_pil", convert)
-    cfg = workflow_config.WorkflowConfig(width=8, height=8, device="cpu", output_dir=str(_batch_dir(tmp_path)), filename="image", subdir="", save=True, save_intermediates=False)
+    cfg = workflow_config.WorkflowConfig(width=8, height=8, device="cpu", output_dir=str(_source_dir(tmp_path)), filename="image", subdir="", save=True, save_intermediates=False)
     runtime = runtime_status.RuntimeStatus("source")
     with batch.SourceQueue(source, tmp_path / "state") as queue, workflow.OutputWriter() as writer:
         runtime.output_writer = writer
@@ -270,15 +270,15 @@ def test_saves_that_pick_the_same_name_never_overwrite_each_other(tmp_path, monk
     monkeypatch.setattr(
         DiskBlobStore, "_target_path", lambda self, key: RacingPath(target_path(self, key)),
     )
-    output_dir = _batch_dir(tmp_path)
+    output_dir = _source_dir(tmp_path)
     first = image_output.save_image_batch(
         torch.zeros(1, 8, 8, 3), str(output_dir), filename="same", extension="png",
     )
     second = image_output.save_image_batch(
         torch.ones(1, 8, 8, 3), str(output_dir), filename="same", extension="png",
     )
-    assert first == ["workspaces/owner/batch/prompts/same.png"]
-    assert second == ["workspaces/owner/batch/prompts/same_01.png"]
+    assert first == ["system/source/same.png"]
+    assert second == ["system/source/same_01.png"]
     with Image.open(tmp_path / "media" / first[0]) as image:
         assert image.getpixel((0, 0)) == (0, 0, 0)
     with Image.open(tmp_path / "media" / second[0]) as image:
@@ -296,7 +296,7 @@ def test_a_failed_batch_save_leaves_no_partial_outputs(tmp_path, monkeypatch):
 
     monkeypatch.setattr(image_output, "tensor_to_pil", fail_second)
     try:
-        image_output.save_image_batch(torch.zeros(2, 8, 8, 3), str(_batch_dir(tmp_path)), filename="batch", extension="jpg")
+        image_output.save_image_batch(torch.zeros(2, 8, 8, 3), str(_source_dir(tmp_path)), filename="batch", extension="jpg")
     except OSError as exc:
         assert "disk full" in str(exc)
     else:
@@ -311,7 +311,7 @@ def test_metadata_the_gallery_could_not_read_fails_before_writing(tmp_path, monk
     manifest = {"schema": "imago.generation", "prompt": {"positive": "x" * 200}}
     try:
         image_output.save_image_batch(
-            torch.zeros(1, 8, 8, 3), str(_batch_dir(tmp_path)), filename="big", extension="png",
+            torch.zeros(1, 8, 8, 3), str(_source_dir(tmp_path)), filename="big", extension="png",
             generation_manifest=manifest,
         )
     except ValueError as exc:
@@ -324,7 +324,7 @@ def test_metadata_the_gallery_could_not_read_fails_before_writing(tmp_path, monk
 def test_a_failed_intermediate_save_removes_every_file_the_render_wrote(monkeypatch, tmp_path):
     cfg = workflow_config.WorkflowConfig(
         prompt="p", width=8, height=8, device="cpu",
-        output_dir=str(_batch_dir(tmp_path)), filename="render", subdir="", extension="png",
+        output_dir=str(_source_dir(tmp_path)), filename="render", subdir="", extension="png",
         save=True, save_intermediates=True,
     )
     result = workflow.WorkflowResult(torch.zeros(1, 2, 2, 3), "p", 2, 2)

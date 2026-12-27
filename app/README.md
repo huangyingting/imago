@@ -847,10 +847,10 @@ generated together for each line:
 ```toml
 prompt-mode = "source"
 sources = [
-  "/data/imago/prompts/**/*.txt",
+  "/data/imago/media/system/prompts/**/*.txt",
   "/data/imago/campaign.prompts",
-  "!/data/imago/prompts/archive/**",
-  "!/data/imago/prompts/**/draft-?.txt",
+  "!/data/imago/media/system/prompts/archive/**",
+  "!/data/imago/media/system/prompts/**/draft-?.txt",
 ]
 batch-size = 2
 state-dir = "/data/imago/state"
@@ -936,8 +936,9 @@ SQLite uses WAL with `synchronous=NORMAL`, so status commits do not fsync every
 image. Process crashes remain transactional; an abrupt power loss may replay a
 recent prompt rather than incorrectly skipping unfinished work. Keep
 `state-dir` persistent. `media-dir` is the image store: each workspace's
-images live in `media-dir/workspaces/<id>/` (source/theme renders in the owner
-workspace's `batch/prompts/`) and idle images in `media-dir/system/idle/`; an
+images live in `media-dir/workspaces/<id>/`, the node's prompt files in
+`media-dir/system/prompts/`, source/theme renders in `media-dir/system/source/`
+and idle images in `media-dir/system/idle/`; an
 `evaluations` directory beside `media-dir` holds uncatalogued probe evidence.
 The media directory may be removed while the service is idle without losing
 queue completion state.
@@ -1067,8 +1068,8 @@ Application code and its locked environment occupy alternating
 state, prompts, outputs, caches (`/data/imago/runtime/cache`), logs
 (`/data/imago/runtime/logs`), and the application-local `uv` binary
 (`/data/imago/runtime/bin/uv`) stay outside those replaceable slots. Prompt
-files placed under `/data/imago/prompts` are consumed recursively and images are
-written under `/data/imago/media/workspaces/owner/batch/prompts/<hostname>`;
+files placed under `/data/imago/media/system/prompts` are consumed recursively
+and images are written under `/data/imago/media/system/source/<hostname>`;
 submitted jobs use `/data/imago/media/workspaces/owner/create` and idle
 generation uses `/data/imago/media/system/idle`. The
 portable `%hostname` subdirectory token is resolved when each source/theme image
@@ -1238,7 +1239,7 @@ import socket
 from imago.metadata import read_generation_manifest
 
 settings = read_generation_manifest(
-    f"/data/imago/media/workspaces/owner/batch/prompts/{socket.gethostname()}/image.png"
+    f"/data/imago/media/system/source/{socket.gethostname()}/image.png"
 )
 ```
 

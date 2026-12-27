@@ -182,7 +182,7 @@ def test_service_preflight_leaves_no_probe_in_the_workspace_area(tmp_path):
     cfg.state_dir = str(tmp_path / "state")
     workspace = tmp_path / "media" / "workspaces" / "owner"
     cfg.job_output_dir = str(workspace)
-    cfg.output_dir = str(workspace / "batch" / "prompts")
+    cfg.output_dir = str(workspace.parent.parent / "system" / "source")
 
     validation.preflight(cfg)
 
@@ -190,12 +190,12 @@ def test_service_preflight_leaves_no_probe_in_the_workspace_area(tmp_path):
     assert not [path for path in (tmp_path / "media").rglob("*") if path.is_file()]
 
 
-def test_service_accepts_the_prompt_batch_directory_inside_the_workspace_area():
-    # The node's prompt directory is the owner workspace's batch/prompts batch.
+def test_service_accepts_source_renders_in_the_system_area():
+    # Source mode is a system feature: its renders go to media-dir/system/source.
     validation.validate_settings(
         WorkflowConfig(
             service_mode=True,
-            output_dir="media/workspaces/owner/batch/prompts",
+            output_dir="media/system/source",
             job_output_dir="media/workspaces/owner",
         )
     )
