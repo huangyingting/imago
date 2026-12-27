@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import logging
 import mimetypes
 import os
 import tempfile
@@ -280,6 +281,8 @@ class DiskBlobStore:
         """
         from watchfiles import Change, watch as watch_files
 
+        # watchfiles logs every batch of changes at INFO: one per render and thumbnail.
+        logging.getLogger("watchfiles").setLevel(logging.WARNING)
         validated = validate_prefix(prefix)
         directory = self.root / validated.rstrip("/") if validated else self.root
         directory.mkdir(parents=True, exist_ok=True)
