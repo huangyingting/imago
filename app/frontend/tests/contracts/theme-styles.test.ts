@@ -416,14 +416,20 @@ describe("shared theme styles", () => {
       /\.image-detail__drawer\s*\{[^}]*position:\s*absolute;[^}]*backdrop-filter:\s*blur\(/s,
     );
     expect(styles).toMatch(
-      /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto/s,
+      /\[hidden\]:where\(:not\(\[hidden="until-found"\]\)\)\s*\{[^}]*display:\s*none\s*!important/s,
+    );
+    expect(styles).toMatch(
+      /\.image-detail__scroll\s*\{[^}]*display:\s*flex;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain/s,
     );
     expect(styles).toMatch(
       /\.image-detail__section\.is-open\s*\{[^}]*display:\s*grid;[^}]*grid-template-rows:\s*auto auto/s,
     );
-    expect(styles).toMatch(
-      /\.image-detail__section-content\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*overscroll-behavior:\s*contain;[^}]*scrollbar-gutter:\s*stable/s,
-    );
+    const sectionContentRule = styles.match(
+      /\.image-detail__section-content\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(sectionContentRule).toBeTruthy();
+    expect(sectionContentRule).not.toContain("overflow: auto");
+    expect(sectionContentRule).not.toContain("overscroll-behavior: contain");
     expect(styles).toMatch(
       /\.image-information__content\s*\{[^}]*display:\s*grid;[^}]*grid-auto-rows:\s*max-content;[^}]*align-content:\s*start/s,
     );

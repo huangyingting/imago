@@ -129,7 +129,7 @@ export function LightboxInfoPanel({
           </IconButton>
         </header>
 
-        <div className="image-detail__scroll">
+        <div className="image-detail__scroll scroll-thin">
           <Disclosure
             as="section"
             key={`information-${imageRevision}`}
@@ -140,7 +140,7 @@ export function LightboxInfoPanel({
             onToggle={(next) => onSetSectionOpen("information", next)}
             className={`${DETAIL_SECTION_CLASS} image-information`}
             toggleClassName="image-detail__section-head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
-            contentClassName="image-detail__section-content scroll-thin image-information__content"
+            contentClassName="image-detail__section-content image-information__content"
           >
               <div className="image-information__identity grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 min-w-0">
                 <div className="surface-row image-detail__headline col-[1/3]">
@@ -260,7 +260,7 @@ export function LightboxInfoPanel({
             className={`${DETAIL_SECTION_CLASS} prompt-panel`}
             headerClassName="prompt-panel__bar"
             toggleClassName="prompt-panel__head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
-            contentClassName="image-detail__section-content scroll-thin prompt-panel__content grid p-2.5 max-tablet:p-[9px] content-start gap-2 border-t border-t-line"
+            contentClassName="image-detail__section-content prompt-panel__content grid p-2.5 max-tablet:p-[9px] content-start gap-2 border-t border-t-line"
             action={
               promptCopyValue ? (
                 <IconButton
@@ -404,7 +404,7 @@ export function LightboxInfoPanel({
             onToggle={(next) => onSetSectionOpen("raw", next)}
             className={`${DETAIL_SECTION_CLASS} raw-metadata`}
             toggleClassName="image-detail__section-head min-h-9 py-[7px] px-[9px] text-ink-soft font-mono text-2xs font-semibold tracking-[0.08em] uppercase"
-            contentClassName="image-detail__section-content scroll-thin raw-metadata__content bg-surface border-t border-t-line"
+            contentClassName="image-detail__section-content raw-metadata__content bg-surface border-t border-t-line"
           >
               {metadataLoading ? (
                 <div className="skeleton skeleton--block m-2.5" />

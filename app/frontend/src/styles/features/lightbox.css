@@ -380,10 +380,8 @@
 }
 
 .image-detail__section-content {
+  min-width: 0;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
 
 .image-detail__section-content[hidden] {
@@ -476,10 +474,6 @@
 
   .image-detail__head {
     min-height: 40px;
-  }
-
-  .image-detail__section-content {
-    overflow: visible;
   }
 
   .image-detail__stage-hud {

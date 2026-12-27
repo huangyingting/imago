@@ -34,6 +34,10 @@ body.modal-open {
   overflow: hidden;
 }
 
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none !important;
+}
+
 p {
   margin: 0;
 }
