@@ -109,7 +109,7 @@ Always use the shared React primitives in `src/components/ui/` (also re-exported
 | Boolean setting toggle | `<Switch checked onChange label id? compact? disabled? invalid? describedBy?>` | Unified accessible labeled checkbox toggle (`.field__switch`, `.field__switch--compact`). |
 | Filter / search text box | `<SearchInput value onChange placeholder ariaLabel clearLabel? compact?>` | Unified `.search-input` with search icon, clear button, and focus-return behavior across Gallery, Compare, Workflows, and Pickers. |
 
-### Status, Metadata & Selection (`components/ui/Badge.tsx`, `Chip.tsx`, `KeyValueGrid.tsx`, `ProgressBar.tsx`, `SelectableItem.tsx`, `MediaThumb.tsx`, `primitives/badge.css`, `components/SegmentedControl.tsx`)
+### Status, Metadata & Selection (`components/ui/Badge.tsx`, `Chip.tsx`, `KeyValueGrid.tsx`, `ProgressBar.tsx`, `SelectableItem.tsx`, `MediaThumb.tsx`, `SegmentedControl.tsx`, `primitives/badge.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Read-only status, category, or count | `<Badge tone="neutral\|accent\|teal\|amber\|danger\|overlay" mono? live?>` | Non-interactive pill. Set `live` for pulsing running/active indicator; set `tone="overlay"` over images. |
@@ -136,7 +136,7 @@ Always use the shared React primitives in `src/components/ui/` (also re-exported
 | Collapsible section / drawer panel | `<Disclosure as="div\|section\|details" title open? defaultOpen? onToggle? icon? meta? action? headerClassName?>` | Accessible `aria-expanded` / `aria-controls` toggle (or native `<details className="surface-disclosure">`) with shared `.surface-disclosure__chevron` rotation across Studio settings, Workflows, Edit, Compare, and Lightbox. |
 | Drag-and-drop / click file upload area | `<Dropzone as="label\|div\|button" compact? dragging?>` | Unified dashed drop target with hover and drag-active spring states. |
 
-### Containers, Overlays & Media Stages (`components/Modal.tsx`, `components/ui/Drawer.tsx`, `ConfirmDialog.tsx`, `ZoomHud.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
+### Containers, Overlays & Media Stages (`components/ui/Modal.tsx`, `Drawer.tsx`, `ConfirmDialog.tsx`, `ZoomHud.tsx`, `primitives/overlay.css`, `surface.css`, `media.css`)
 | Situation | Component / Class | Notes |
 |---|---|---|
 | Destructive or irreversible confirmation modal | `<ConfirmDialog title onClose onConfirm cancelLabel confirmLabel confirmVariant? confirmIcon? busy? error?>` | Wraps `<Modal size="sm">` with initial focus on the safe cancel button, `<Button>` footer, and inline error display. |

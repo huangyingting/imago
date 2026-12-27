@@ -8,7 +8,7 @@
   - `frontend/` — Studio UI (React 19, TypeScript, Vite, TanStack Query + SSE cache bridge, Zustand `workspaceStore`, feature slices under `src/features/`, shared primitives in `src/components/ui/` and `src/styles/primitives/`). `npm run build` writes into `backend/imago/web/`.
   - `tests/` (categorized under `api/`, `backends/`, `contracts/`, `imaging/`, `runtime/`, `workflows/`, plus `test_gpu.py`), `deploy/`, `tools/`
   - `training/` — LoKR training automation for model families whose descriptor declares a training profile
-  - `docs/` — categorized engineering documentation (`architecture/`, `engineering/`, `models/`, `evaluations/`, `proposals/`):
+  - `docs/` — categorized engineering documentation (`architecture/`, `engineering/`, `models/`, `evaluations/`, `reference/`, `proposals/`):
     - `docs/engineering/design-system.md` — Studio UI design system: 8-layer Tailwind CSS v4 cascade, Studio-as-template unification, typography scale, shared UI primitives, motion rules, and CI guardrails
     - `docs/engineering/performance.md` — verified H100 tuning, plus anti-patterns that were tested and rejected
     - `docs/engineering/engineering-lessons.md` — how to verify that a change keeps the pixels, find where renders diverge, and the defect patterns and practices from past review passes; read it before a large review or refactor
@@ -17,7 +17,7 @@
 - Per-model defaults (steps, sampler, scheduler) are server presets. The UI reads them from `/v1/defaults` and never hardcodes them.
 
 ### API & Frontend contract
-HTTP routes live under `backend/imago/api/routes/` with Pydantic v2 wire schemas in `backend/imago/api/schemas.py` and shared domain logic in `backend/imago/services/` (`ControlPlane`). Both HTTP and MCP call `ControlPlane` rather than duplicating business logic. After changing API routes or schemas, regenerate the contract files in order (tests fail while either is stale):
+HTTP routes live under `backend/imago/api/routes/` with Pydantic v2 wire schemas in `backend/imago/api/schemas.py` and shared domain logic in `backend/imago/services/` (`ControlPlane`). HTTP routes delegate to `ControlPlane` rather than embedding business logic in handlers, and the MCP server (`:8790/mcp`) calls the same local HTTP API. After changing API routes or schemas, regenerate the contract files in order (tests fail while either is stale):
 1. `backend/imago/openapi.json`: `cd app && .venv/bin/python tools/export_openapi.py` (`--check` to verify).
 2. `frontend/src/types/api.generated.ts`: `cd app && npm run api:types` (`npm run api:types:check` to verify).
 

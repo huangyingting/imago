@@ -1,5 +1,7 @@
 # Automatic queue-empty shutdown
 
+## Scope and eligibility
+
 The `imago-queue-stop.timer` on the local monitor host checks the VMs currently managed by the
 local `imago-monitor` or the Azure Function monitor every five minutes. It does
 not add VMs that an operator has already removed or suspended. A VM configured
@@ -7,6 +9,8 @@ in both monitors is skipped until that overlap is resolved. Function VMs in
 `observe` or `suspended` mode, or already locked out or disabled, are not
 changed by this policy. For local VMs, this queue-empty policy also applies to
 VMs whose service-recovery policy uses `observe_only`.
+
+## Empty-queue verification
 
 A VM becomes a shutdown candidate only after two empty checks at least five
 minutes apart, with the same imago instance. Each check requires:
@@ -25,12 +29,16 @@ An unavailable API, SSH failure, unrecognized source configuration, malformed
 response, changed file or inconsistent index is indeterminate and never counts
 as an empty queue. The watcher checks again before requesting shutdown.
 
+## Coordination with prompt distribution
+
 The scheduled `t2i-prompt-distributor` runs through a coordination wrapper. The
 wrapper and watcher share an exclusive lock; the wrapper records assignments
 before copying and excludes VMs with a durable shutdown reservation. This
 prevents scheduled distribution from assigning files during or after the
 shutdown decision. Manual copies or submissions made outside this coordinated
 service are not serialized with it.
+
+## Shutdown execution
 
 For local-monitor VMs, the watcher rechecks the queue and writes `suspended`
 with desired power `deallocated` to the configured local control file. The VM
@@ -50,6 +58,8 @@ arrive before the VM powers off.
 The coordination state is `/var/lib/imago-queue-stop/state.json`; scheduled
 assignment times are in its `assignments/last.json` sibling.
 
+## Configuration and credentials
+
 The Function key is stored as a host-encrypted systemd credential. The watcher
 reads `/etc/imago-monitor/config.yaml` and its access settings from
 `/etc/imago-monitor/queue-stop.env` (template:
@@ -65,6 +75,8 @@ reads `/etc/imago-monitor/config.yaml` and its access settings from
 | `IMAGO_QUEUE_STOP_SSH_KEY`, `IMAGO_QUEUE_STOP_KNOWN_HOSTS` | Default to `~<operator>/.ssh/imago-queue-stop` and `~<operator>/.ssh/imago-queue-stop-known-hosts` |
 | `IMAGO_QUEUE_STOP_ENTRA_SCOPE` | Optional Entra scope; when set, the watcher calls the Function with an Azure CLI access token for that scope instead of the Function key |
 | `IMAGO_MONITOR_CONFIG` | Monitor configuration path |
+
+## Probe key and distributor wiring
 
 The watcher refuses to start without the required values. The probe key is
 restricted on each guest to the fixed, root-owned queue-proof program; it
@@ -96,7 +108,11 @@ The prompt distributor needs a separate credential with permission to transfer
 files; the read-only queue proof key cannot be used for that purpose. A missing
 or invalid distribution credential causes delivery to fail rather than making
 the queue proof key writable. The watcher fails closed if its state or Function
-inventory cannot be read. Inspect status and logs with:
+inventory cannot be read.
+
+## Operations and recovery
+
+Inspect status and logs with:
 
 ```bash
 systemctl status imago-queue-stop.timer imago-queue-stop.service

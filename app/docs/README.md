@@ -33,14 +33,21 @@ and future proposals.
 
 ## Evaluations & probes
 
-Retained empirical evidence from upstream evaluations and controlled adapter
-probes.
+Retained empirical evidence from upstream evaluations, historical hardware
+baselines, and controlled adapter probes.
 
 | Document | Primary question | Recommended audience |
 | --- | --- | --- |
+| [A100 80 GB baseline benchmarks](evaluations/a100-baseline-benchmarks.md) | What were the baseline A100 stage timings, conditioning/edit/style probe findings, and rejected kernel measurements? | Performance engineers comparing hardware generations |
 | [Eric Image Processing Nodes evaluation](evaluations/eric-image-processing-nodes.md) | Which restoration ideas and checkpoints are safe and useful to adopt? | Maintainers and model evaluators |
 | [Loraholic probe evidence](evaluations/loraholic-probes.md) | How are adapter-off, negative, and positive strengths compared and retained? | Model-library operators and reviewers |
 | [Style and GirlsLike probe evidence](evaluations/style-character-probes.md) | How were the public style and character adapters probed, and what was retained? | Model-library operators and reviewers |
+
+## Reference
+
+| Document | Primary question | Recommended audience |
+| --- | --- | --- |
+| [Local HTTP service API and MCP server reference](reference/http-and-mcp-api.md) | What are the HTTP API routes, request/response schemas, SSE events, Studio contracts, and MCP tools? | Integrators, operators, and API consumers |
 
 ## Proposals
 

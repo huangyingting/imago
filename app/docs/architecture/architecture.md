@@ -31,7 +31,8 @@ bundle and GPU can be reused safely.
 flowchart TB
     subgraph Interfaces
         CLI[cli.py]
-        API[http_api.py]
+        API[http_api.py, api/, services/ControlPlane]
+        MCP[mcp_server.py]
         PY[Python workflow API]
     end
 
@@ -71,6 +72,7 @@ flowchart TB
     end
 
     CLI --> CFG
+    MCP --> API
     API --> BATCH
     API --> JOBS
     PY --> FLOW
@@ -135,11 +137,14 @@ result includes:
 
 ### HTTP API
 
-`HttpApiServer` wraps `ThreadingHTTPServer` in a context manager. It serves
-health, runtime status, image listing/download, thumbnails, generation
-metadata, deletion to the trash, and parameterized job submission/status. HTTP request
-threads validate and snapshot jobs but never invoke `run_workflow()`; the
-single main worker claims and renders them.
+`HttpApiServer` (`http_api.py`) runs a loopback-only Starlette + Uvicorn ASGI
+application (`api/`) backed by the transport-agnostic `ControlPlane`
+(`services/`), with Pydantic v2 wire schemas (`api/schemas.py`) and an exported
+OpenAPI 3.1 contract (`openapi.json`). It serves health, runtime status, SSE
+events, image listing/download, thumbnails, generation metadata, deletion to
+the trash, and parameterized job submission/status. HTTP request handlers
+validate and snapshot jobs through `ControlPlane` but never invoke
+`run_workflow()`; the single main worker claims and renders them.
 
 `SubmittedJobQueue` is a separate lock-protected SQLite store. It atomically
 claims the oldest `queued` job, records running/succeeded/failed transitions,
@@ -570,184 +575,6 @@ checkpoints alike.
 `auto` conversion reservations are shared so simultaneously loading the DiT and
 text encoder cannot both assume all free VRAM is available.
 
-## Image-stage architecture
-
-Stage implementations use semantic tensor boundaries:
-
-- pipeline/model internals: mostly channel-first latent or image tensors;
-- workflow stage outputs: `BHWC`, float, nominally in `[0, 1]`;
-- PIL/output boundary: CPU byte images plus embedded metadata.
-
-`image_ops.py` owns tensor/PIL conversion, Lanczos and interpolated resizing,
-and generic tiled scaling. `tiling.py` holds what every tiled pass shares: tile
-start rules, overlap fades, and the float32 weighted `Stitcher`. Its callers
-are the tiled VAE decode (`vae_decode.py`), the tiled image models
-(`upscale.apply_tiled_model`, which runs upscalers and 1x restorers and steps
-down tile batch, stitch device and tile size after an out-of-memory error),
-SeedVR2's VAE tiles, and the redraw tiles (`backends/refine_tiling.py`).
-`image_output.py` owns destination resolution, collision handling, metadata
-construction, encoding, fsync, and publication without overwriting.
-
-Planning (`planning._finish`) and the workflow are the only modules that decide
-stage ordering. Individual stages operate on explicit inputs and do not
-discover or dispatch a graph.
-
-## Output and metadata architecture
-
-Every saved image receives a shared run manifest plus image-specific stage,
-batch index, dimensions, and format. PNG uses text chunks. JPEG and WebP use
-EXIF `UserComment` for A1111 parameters and `ImageDescription` for JSON.
-
-Output paths support time/date, dimensions, counter, and hostname expansion.
-The saver resolves collisions safely and writes atomically so catalog scans do
-not expose a partially encoded image.
-
-`ImageCatalog` derives opaque IDs from relative output paths and caches file
-metadata. A disposable SQLite gallery index persists revision-keyed records and
-search documents, so a cold restart can validate by stat without reopening
-unchanged images; an index at any other `GALLERY_INDEX_VERSION` is dropped and
-rebuilt from the files. The filesystem remains authoritative: reconciliation still
-walks configured roots, removes deleted records, and detects replacements.
-An image that cannot be opened is logged once per file revision and left out,
-so one bad file never breaks the gallery.
-Before returning an existing record, it verifies device, inode, size,
-mtime, ctime, root containment, and non-symlink status. Thumbnails include
-source metadata in their cache key, so replacing an image invalidates prior
-derivatives.
-
-The local React interface is compiled into `backend/imago/web` and served by
-the same `ThreadingHTTPServer` as the JSON API. Same-origin delivery avoids a
-CORS or token layer inside the loopback-only trust boundary. Hashed assets use
-immutable caching while the HTML shell is revalidated; a restrictive content
-security policy permits only same-origin scripts, styles, connections, and
-images. Interface typefaces are vendored into the same hashed asset directory,
-so the bundle stays self-contained and offline. Image delivery escalates on
-demand: 256/512 px WebP thumbnails for gallery tiles, a 1024 px WebP preview
-when an image is opened, and the original file only for full-resolution viewing
-or download.
-
-## Performance telemetry
-
-`GET /v1/performance` returns bounded, process-local wall and synchronized CUDA
-stage samples, queue waits, and cold model-load/switch samples. Each group reports
-sample count, P50, P95, and maximum; recent samples are capped and contain no
-prompt text or paths. Queue wait is the time between durable job creation and
-claim, or source prompt indexing and dispatch; rows without an indexing
-timestamp are not assigned a fabricated wait. Each stage sample is tagged with
-its outcome, and render-time estimates read only stages that succeeded.
-Model loads report actual cold loads, not cache hits; model switches are
-recorded per backend.
-
-Job `result.timings` records inclusive wall timings. For
-nested stages, `base_sample_exclusive` is the parent time not already covered by
-`sampling` and `decode`. When CUDA is available, `*_cuda` is the synchronized
-GPU span; `base_sample_cuda_exclusive` is its exclusive parent span. Do not sum
-inclusive and exclusive timings together. The service reports the exclusive sum
-for progress. CPU encoding, saving, and CUDA/host transfers are not GPU spans.
-
-## Concurrency model
-
-| Activity | Thread/process |
-| --- | --- |
-| Generation and queue completion | Main process thread |
-| Filesystem event collection | One daemon thread |
-| HTTP accept/requests | Server daemon thread plus request threads |
-| Interactive GPU work (region redraw, image description) | The request's thread, serialized with renders by the inference coordinator |
-| MCP endpoint | Its own server thread, calling the HTTP API |
-| Post-job prefetch of parked components | One short-lived daemon thread, under the inference coordinator |
-| `torch.compile` workers | PyTorch-managed subprocesses |
-| system service supervision | systemd |
-
-Locks protect runtime status, image catalog records, and watcher buffers.
-The submitted-job SQLite connection is shared under its own reentrant lock.
-Generation itself is intentionally single-threaded at the workflow level:
-every GPU task takes the workflow's inference coordinator, which lets a
-waiting interactive request go before the next queued render.
-Service-mode image saving uses one bounded CPU writer: a previous image can
-encode and fsync while the next inference runs. A source prompt remains pending
-until every output is saved; its in-flight ID is excluded from dispatch, and a
-separate SQLite connection commits completion from the save worker. Submitted
-and idle jobs are completed only after saving. Late outputs publish to the
-gallery without clearing a newer active render. Shutdown drains the writer
-before closing queues. Direct Python/CLI rendering remains synchronous.
-
-## Deployment topology
-
-The supplied installer targets a Debian/Ubuntu systemd host:
-
-```text
-/data/imago/
-  runtime/
-    bin/uv               application-local package manager
-    current -> releases/release-a|release-b
-    releases/
-      release-a|release-b/
-        .venv/           locked runtime environment
-        backend/imago/   deployed source
-          web/           prebuilt Imago Studio static bundle
-  imago.toml             preserved installation config
-  state/                 queue and API state, including comparison plans
-  prompts/               default source root
-  media/
-    source/              source/theme images
-    jobs/                submitted-job images
-    idle/                lowest-priority generated images
-    evaluations/         uncatalogued probe and benchmark evidence
-
-/usr/local/libexec/imago-service
-/etc/systemd/system/imago.service
-/var/cache/imago/inductor/
-```
-
-The systemd preflight waits for `/data`, the model root, NVIDIA device nodes,
-UVM, and a successful PyTorch CUDA initialization. The service runs as the
-installing account (`IMAGO_SERVICE_USER` or the `sudo` caller), has read-only model access, writable application/cache paths, and a
-single systemd restart policy.
-
-The installer preserves shared config, state, cache, prompts, and outputs. It
-builds the inactive release at its final path from `uv.lock`, validates the
-effective config, and runs the staged release's `--check-stores`, so a store
-it would reject fails the install while the old release keeps serving. It then
-drains the running worker, atomically changes `current`, starts the service,
-and waits for HTTP health. A failed deployment selects the
-previous release and restores its configuration, the state-directory stores
-that `imago.backup` lists (queues, recipes, favorites, workflow templates,
-idle and theme progress), driver, and unit. The lock therefore upgrades PyTorch and every other dependency as
-one reviewed release rather than mutating the active environment in place. A
-fsynced transaction journal preserves rollback intent across an interrupted
-installer or host; it names the installer by PID, boot ID and process start
-time, so a PID reused after a reboot does not keep it live. The next invocation
-restores the recorded snapshot before staging another release. Only a GPU
-architecture change clears `/var/cache/imago/inductor`.
-
-## External dependencies
-
-Important dependency boundaries are:
-
-- PyTorch/torchvision for tensor execution, CUDA, compilation, and image ops;
-- transformers for Qwen3-VL configuration and tokenizer/model support;
-- safetensors for strict checkpoint loading;
-- spandrel for image upscaler architectures;
-- diffusers and related libraries inside SeedVR2;
-- `sgl-kernel` for Marlin FP8;
-- `comfy-kitchen` for INT8 ConvRot operators;
-- watchfiles and pathspec for incremental source ingestion;
-- Pillow, piexif, OpenCV, SciPy, and color-matcher for image and metadata stages.
-- React for the bundled local interface; Vite and TypeScript are build-time
-  frontend dependencies only.
-
-## Verification architecture
-
-CPU tests cover parsing, profiles, state machines, queue identity, image
-operations, metadata, samplers, validation, API/UI delivery behavior, and
-deployment rendering. Frontend unit tests cover request construction and
-client behavior; TypeScript checking and the Vite production build verify the
-bundled UI. GPU tests are guarded and exercise real model/stage integration
-when the required device and checkpoints are present.
-
-The optional `tools/seedvr2_reference.py` check compares fixed tensors against
-the official SeedVR2 implementation. It is not a production dependency.
-
 ## Multi-backend integration
 
 `imago.backends` provides `ModelBackend`, `BackendDescriptor`,
@@ -913,3 +740,183 @@ ordered finishing, admission, and OOM eviction without loading weights.
 identity. Existing workflow, finishing, performance, and relay tests continue
 to cover the main rendering paths. This integration does not introduce or claim
 golden-image/GPU parity suites.
+
+## Image-stage architecture
+
+Stage implementations use semantic tensor boundaries:
+
+- pipeline/model internals: mostly channel-first latent or image tensors;
+- workflow stage outputs: `BHWC`, float, nominally in `[0, 1]`;
+- PIL/output boundary: CPU byte images plus embedded metadata.
+
+`image_ops.py` owns tensor/PIL conversion, Lanczos and interpolated resizing,
+and generic tiled scaling. `tiling.py` holds what every tiled pass shares: tile
+start rules, overlap fades, and the float32 weighted `Stitcher`. Its callers
+are the tiled VAE decode (`vae_decode.py`), the tiled image models
+(`upscale.apply_tiled_model`, which runs upscalers and 1x restorers and steps
+down tile batch, stitch device and tile size after an out-of-memory error),
+SeedVR2's VAE tiles, and the redraw tiles (`backends/refine_tiling.py`).
+`image_output.py` owns destination resolution, collision handling, metadata
+construction, encoding, fsync, and publication without overwriting.
+
+Planning (`planning._finish`) and the workflow are the only modules that decide
+stage ordering. Individual stages operate on explicit inputs and do not
+discover or dispatch a graph.
+
+## Output and metadata architecture
+
+Every saved image receives a shared run manifest plus image-specific stage,
+batch index, dimensions, and format. PNG uses text chunks. JPEG and WebP use
+EXIF `UserComment` for A1111 parameters and `ImageDescription` for JSON.
+
+Output paths support time/date, dimensions, counter, and hostname expansion.
+The saver resolves collisions safely and writes atomically so catalog scans do
+not expose a partially encoded image.
+
+`ImageCatalog` derives opaque IDs from relative output paths and caches file
+metadata. A disposable SQLite gallery index persists revision-keyed records and
+search documents, so a cold restart can validate by stat without reopening
+unchanged images; an index at any other `GALLERY_INDEX_VERSION` is dropped and
+rebuilt from the files. The filesystem remains authoritative: reconciliation still
+walks configured roots, removes deleted records, and detects replacements.
+An image that cannot be opened is logged once per file revision and left out,
+so one bad file never breaks the gallery.
+Before returning an existing record, it verifies device, inode, size,
+mtime, ctime, root containment, and non-symlink status. Thumbnails include
+source metadata in their cache key, so replacing an image invalidates prior
+derivatives.
+
+The local React interface is compiled into `backend/imago/web` and served by
+the same Starlette + Uvicorn ASGI server as the JSON API. Same-origin delivery avoids a
+CORS or token layer inside the loopback-only trust boundary. Hashed assets use
+immutable caching while the HTML shell is revalidated; a restrictive content
+security policy permits only same-origin scripts, styles, connections, and
+images. Interface typefaces are vendored into the same hashed asset directory,
+so the bundle stays self-contained and offline. Image delivery escalates on
+demand: 256/512 px WebP thumbnails for gallery tiles, a 1024 px WebP preview
+when an image is opened, and the original file only for full-resolution viewing
+or download.
+
+## Performance telemetry
+
+`GET /v1/performance` returns bounded, process-local wall and synchronized CUDA
+stage samples, queue waits, and cold model-load/switch samples. Each group reports
+sample count, P50, P95, and maximum; recent samples are capped and contain no
+prompt text or paths. Queue wait is the time between durable job creation and
+claim, or source prompt indexing and dispatch; rows without an indexing
+timestamp are not assigned a fabricated wait. Each stage sample is tagged with
+its outcome, and render-time estimates read only stages that succeeded.
+Model loads report actual cold loads, not cache hits; model switches are
+recorded per backend.
+
+Job `result.timings` records inclusive wall timings. For
+nested stages, `base_sample_exclusive` is the parent time not already covered by
+`sampling` and `decode`. When CUDA is available, `*_cuda` is the synchronized
+GPU span; `base_sample_cuda_exclusive` is its exclusive parent span. Do not sum
+inclusive and exclusive timings together. The service reports the exclusive sum
+for progress. CPU encoding, saving, and CUDA/host transfers are not GPU spans.
+
+## Concurrency model
+
+| Activity | Thread/process |
+| --- | --- |
+| Generation and queue completion | Main process thread |
+| Filesystem event collection | One daemon thread |
+| HTTP accept/requests | Server daemon thread plus request threads |
+| Interactive GPU work (region redraw, image description) | The request's thread, serialized with renders by the inference coordinator |
+| MCP endpoint | Its own server thread, calling the HTTP API |
+| Post-job prefetch of parked components | One short-lived daemon thread, under the inference coordinator |
+| `torch.compile` workers | PyTorch-managed subprocesses |
+| system service supervision | systemd |
+
+Locks protect runtime status, image catalog records, and watcher buffers.
+The submitted-job SQLite connection is shared under its own reentrant lock.
+Generation itself is intentionally single-threaded at the workflow level:
+every GPU task takes the workflow's inference coordinator, which lets a
+waiting interactive request go before the next queued render.
+Service-mode image saving uses one bounded CPU writer: a previous image can
+encode and fsync while the next inference runs. A source prompt remains pending
+until every output is saved; its in-flight ID is excluded from dispatch, and a
+separate SQLite connection commits completion from the save worker. Submitted
+and idle jobs are completed only after saving. Late outputs publish to the
+gallery without clearing a newer active render. Shutdown drains the writer
+before closing queues. Direct Python/CLI rendering remains synchronous.
+
+## Deployment topology
+
+The supplied installer targets a Debian/Ubuntu systemd host:
+
+```text
+/data/imago/
+  runtime/
+    bin/uv               application-local package manager
+    current -> releases/release-a|release-b
+    releases/
+      release-a|release-b/
+        .venv/           locked runtime environment
+        backend/imago/   deployed source
+          web/           prebuilt Imago Studio static bundle
+  imago.toml             preserved installation config
+  state/                 queue and API state, including comparison plans
+  prompts/               default source root
+  media/
+    source/              source/theme images
+    jobs/                submitted-job images
+    idle/                lowest-priority generated images
+    evaluations/         uncatalogued probe and benchmark evidence
+
+/usr/local/libexec/imago-service
+/etc/systemd/system/imago.service
+/var/cache/imago/inductor/
+```
+
+The systemd preflight waits for `/data`, the model root, NVIDIA device nodes,
+UVM, and a successful PyTorch CUDA initialization. The service runs as the
+installing account (`IMAGO_SERVICE_USER` or the `sudo` caller), has read-only model access, writable application/cache paths, and a
+single systemd restart policy.
+
+The installer preserves shared config, state, cache, prompts, and outputs. It
+builds the inactive release at its final path from `uv.lock`, validates the
+effective config, and runs the staged release's `--check-stores`, so a store
+it would reject fails the install while the old release keeps serving. It then
+drains the running worker, atomically changes `current`, starts the service,
+and waits for HTTP health. A failed deployment selects the
+previous release and restores its configuration, the state-directory stores
+that `imago.backup` lists (queues, recipes, favorites, workflow templates,
+idle and theme progress), driver, and unit. The lock therefore upgrades PyTorch and every other dependency as
+one reviewed release rather than mutating the active environment in place. A
+fsynced transaction journal preserves rollback intent across an interrupted
+installer or host; it names the installer by PID, boot ID and process start
+time, so a PID reused after a reboot does not keep it live. The next invocation
+restores the recorded snapshot before staging another release. Only a GPU
+architecture change clears `/var/cache/imago/inductor`.
+
+## External dependencies
+
+Important dependency boundaries are:
+
+- PyTorch/torchvision for tensor execution, CUDA, compilation, and image ops;
+- transformers for Qwen3-VL configuration and tokenizer/model support;
+- safetensors for strict checkpoint loading;
+- spandrel for image upscaler architectures;
+- diffusers and related libraries inside SeedVR2;
+- `sgl-kernel` for Marlin FP8;
+- `comfy-kitchen` for INT8 ConvRot operators;
+- Starlette, Uvicorn, Pydantic v2, and `mcp` for the loopback ASGI HTTP/SSE
+  API, OpenAPI 3.1 schemas, and first-party MCP server;
+- watchfiles and pathspec for incremental source ingestion;
+- Pillow, piexif, OpenCV, SciPy, and color-matcher for image and metadata stages;
+- React 19, TanStack Query, and Zustand for the bundled local Studio interface;
+  Vite, Tailwind CSS v4, and TypeScript are build-time frontend dependencies only.
+
+## Verification architecture
+
+CPU tests cover parsing, profiles, state machines, queue identity, image
+operations, metadata, samplers, validation, API/UI delivery behavior, and
+deployment rendering. Frontend unit tests cover request construction and
+client behavior; TypeScript checking and the Vite production build verify the
+bundled UI. GPU tests are guarded and exercise real model/stage integration
+when the required device and checkpoints are present.
+
+The optional `tools/seedvr2_reference.py` check compares fixed tensors against
+the official SeedVR2 implementation. It is not a production dependency.
